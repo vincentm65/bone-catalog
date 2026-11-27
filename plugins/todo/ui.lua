@@ -39,6 +39,21 @@ local function list()
   return scan(bone.chat.items({ kind = "tool", name = "todo" }) or {})
 end
 
+-- In the desktop app (and on the phone) the drawer starts collapsed to the
+-- current item and a count; a click on it shows the whole list, and a click
+-- on any entry of the whole list collapses it again. The terminal keeps the
+-- whole list.
+local expanded = false
+
+local function gui()
+  return bone.has_capability and bone.has_capability("gui.window_nodes") and bone.gui ~= nil
+end
+
+local function toggle()
+  expanded = not expanded
+  if bone.gui and bone.gui.invalidate then pcall(bone.gui.invalidate) end
+end
+
 -- The drawer: the list as a checklist. Clicks do not edit.
 local function view()
   local items = list()
@@ -48,7 +63,27 @@ local function view()
   end
   local checks = {}
   for i, it in ipairs(items) do checks[i] = { text = tostring(it.text), state = STATE[it.status] } end
-  return { kind = "checklist", items = checks }
+  if not gui() then return { kind = "checklist", items = checks } end
+  if expanded or #checks == 1 then
+    if #checks > 1 then
+      for _, c in ipairs(checks) do c.on_press = toggle end
+    end
+    return { kind = "checklist", items = checks }
+  end
+  -- Collapsed: the active item, else the first one still to do.
+  local cur
+  for _, c in ipairs(checks) do
+    if c.state == "active" then cur = c break end
+  end
+  if not cur then
+    for _, c in ipairs(checks) do
+      if c.state == "todo" then cur = c break end
+    end
+  end
+  cur = cur or checks[1]
+  return { kind = "checklist", items = {
+    { text = cur.text .. "   ▸ " .. (#checks - 1) .. " more", state = cur.state, on_press = toggle },
+  } }
 end
 
 local function sync()

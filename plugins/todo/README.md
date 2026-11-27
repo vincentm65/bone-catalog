@@ -16,7 +16,11 @@ each: in the terminal a blank row above the title and progress count, in the
 desktop app a card with the same title, above the prompt. It
 hides when the list is empty or every item is completed. `/todo` shows an
 unfinished list again. The drawer is as tall as the list, up to the panel
-cap of 10 rows. Pointer clicks do not edit the list.
+cap of 10 rows. In the desktop app (and the phone app) the drawer starts
+collapsed to the current item and how many more there are ("▸ 3 more"):
+click it to show the whole list, and click any entry of the whole list to
+collapse it again. The terminal always shows the whole list. Pointer clicks
+do not edit the list.
 Completed items have checkmarks in the theme's green (its Success color) and muted,
 struck-through text; the active item is bold with an accent-colored arrow. A
 colorscheme or config that defines `TodoCheck`, `TodoDone` or `TodoActive`
