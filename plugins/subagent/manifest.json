@@ -1,5 +1,5 @@
 {
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Delegate tasks to sub-agents that run in sessions of their own",
   "capabilities": [
     "tool",
@@ -29,6 +29,13 @@
       "default": 8,
       "min": 0,
       "desc": "Global limit across sessions, including nested agents. Extra calls wait for a free slot (nested ones fail instead); 0 means unlimited."
+    },
+    {
+      "key": "prefer_reuse",
+      "label": "Prefer reuse",
+      "type": "boolean",
+      "default": false,
+      "desc": "Tell the agent to message an existing agent for follow-ups on its work (it keeps its context) and start new ones only for separate work."
     },
     {
       "key": "cross_session",

@@ -521,6 +521,11 @@ bone.hook("request", function(ev)
         if deep then
           t.description = t.description .. "\n\nYou cannot start new sub-agents: "
             .. "use to to message the ones list shows."
+        elseif setting("prefer_reuse") == true then
+          t.description = t.description .. "\n\nPrefer reuse: for more work on something an agent "
+            .. "already worked on (a follow-up, a fix, a related question), message it with to: it "
+            .. "keeps what it read and found. list = true shows them. Start a new agent only for "
+            .. "separate work."
         end
         t.parameters.properties.agent = next(all) and not deep and {
           type = "string", description = "One of the agent setups listed, if it fits the task.",

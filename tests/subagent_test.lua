@@ -240,6 +240,16 @@ assert(model_tool.description:find("- claude_code: claude-opus-5-5 (default), cl
 assert(model_tool.description:find("shorthands: fast = claude_code/claude-haiku-5-5.", 1, true))
 bone.config.providers, settings.provider, settings.aliases = nil, nil, nil
 
+-- Prefer reuse is a toggle: off, the tool says nothing about it.
+local reuse_tool = { name = "subagent", description = "delegate", parameters = { properties = {} } }
+hooks.request({ session_id = "root", tools = { reuse_tool } })
+assert(not reuse_tool.description:find("Prefer reuse", 1, true))
+settings.prefer_reuse = true
+reuse_tool.description = "delegate"
+hooks.request({ session_id = "root", tools = { reuse_tool } })
+assert(reuse_tool.description:find("Prefer reuse: for more work", 1, true))
+settings.prefer_reuse = nil
+
 -- Invalid numeric settings fall back instead of crashing.
 limit, settings.max_concurrent = "invalid", false
 assert(visible("root") and not visible(grandchild))

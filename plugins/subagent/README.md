@@ -75,6 +75,7 @@ Configure defaults in `/config` → **Subagents**. Settings are saved under
 | Default provider | blank | Configured provider entry name; blank uses the child session's provider. |
 | Default model | blank | Model ID supported by that provider; blank uses its configured model. |
 | Default instructions | blank | Prepended to the normal system prompt; blank uses the built-in subagent role. |
+| Prefer reuse | off | The tool tells the agent to message an existing agent for follow-ups on its work (it keeps what it read and found) and start new agents only for separate work. |
 | Message other chats | off | A chat's agent can list and message your other running chats. |
 | Recent chats window | 30 | Minutes: idle chats older than this are left out of the list. |
 | List size | 10 | At most this many agents, and chats, in a list. |
