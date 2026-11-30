@@ -16,8 +16,15 @@
 -- cross_session on). Agents started by agents, and messages from one agent
 -- to an idle one, wait for the answer: an agent has no user to answer
 -- meanwhile.
--- `provider` / `model` pick what the agent runs on; an unknown provider, or
--- one that fails, falls back to the agent's defaults.
+-- `provider` / `model` pick what the agent runs on. The tool lists each
+-- provider's saved models (providers.<name>.model and .models), and `model`
+-- takes the user's own words: an exact ID, a provider's name, a shorthand
+-- from subagent.aliases ({ fast = "provider/model" }), "provider/model", or
+-- words that one saved model holds all of ("sonnet"). The provider then
+-- follows from the model. Words that match several are an error listing
+-- them; words that match none go as-is to the provider, with a note. A
+-- provider or model that fails falls back to the agent's defaults. Answers
+-- name the provider/model the agent ran on.
 --
 -- Optional agent setups, in core.lua (or /subagents):
 --   bone.config.subagents.reviewer = {
@@ -161,14 +168,107 @@ local function providers()
   return names, seen
 end
 
--- The provider/model a call asked for, or nil and why it fell back.
+-- A provider's saved models: its own model first, then its models list.
+local function models_of(entry)
+  local out, seen = {}, {}
+  if type(entry) ~= "table" then return out end
+  local function add(m)
+    if text(m) and not seen[m] then
+      seen[m] = true
+      out[#out + 1] = m
+    end
+  end
+  add(entry.model)
+  if type(entry.models) == "table" then
+    for _, m in ipairs(entry.models) do add(m) end
+  else
+    add(entry.models)
+  end
+  return out
+end
+
+-- The provider agents run on when nothing names one.
+local function default_provider()
+  return text(setting("provider")) or text(bone.config.provider)
+end
+
+-- The user's own shorthands: subagent.aliases = { fast = "provider/model" }.
+local function aliases()
+  local a = setting("aliases")
+  return type(a) == "table" and a or {}
+end
+
+-- Every saved provider/model pair (only provider `only`'s when given).
+local function choices(only)
+  local names, entries = providers()
+  local out = {}
+  for _, p in ipairs(names) do
+    if not only or p == only then
+      for _, m in ipairs(models_of(entries[p])) do out[#out + 1] = { provider = p, model = m } end
+    end
+  end
+  return out
+end
+
+-- Words that match several saved models: the agent picks one or asks.
+local function ambiguous(model, list)
+  local out = {}
+  for i, c in ipairs(list) do out[i] = c.provider .. "/" .. c.model end
+  return '"' .. model .. '" matches ' .. table.concat(out, ", ")
+    .. ": pass one of these as model, or ask the user which"
+end
+
+-- What the words `model` mean (on `provider` when given): a saved model
+-- with that exact ID, a provider's name (its own model), "provider/model",
+-- or the one saved model holding every word. Returns the choice and a note
+-- when it went as-is, or nil, nil and why it can't tell.
+local function resolve(provider, model)
+  local entries = select(2, providers())
+  local lower = model:lower()
+  local exact = {}
+  for _, c in ipairs(choices(provider)) do
+    if c.model:lower() == lower then exact[#exact + 1] = c end
+  end
+  if #exact == 1 then return exact[1] end
+  if #exact > 1 then return nil, nil, ambiguous(model, exact) end
+  if not provider and entries[model] then return { provider = model } end
+  local p, m = model:match("^%s*([^/]-)%s*/%s*(.-)%s*$")
+  if p and entries[p] and text(m) and (not provider or provider == p) then return resolve(p, m) end
+  local words, hits = {}, {}
+  for w in lower:gmatch("%w+") do words[#words + 1] = w end
+  if #words > 0 then
+    for _, c in ipairs(choices(provider)) do
+      local hay, all = (c.provider .. "/" .. c.model):lower(), true
+      for _, w in ipairs(words) do
+        if not hay:find(w, 1, true) then
+          all = false
+          break
+        end
+      end
+      if all then hits[#hits + 1] = c end
+    end
+  end
+  if #hits == 1 then return hits[1] end
+  if #hits > 1 then return nil, nil, ambiguous(model, hits) end
+  local to = provider or default_provider()
+  return { provider = to, model = model },
+    '"' .. model .. "\" isn't a saved model; sent as-is" .. (to and (" to " .. to) or "")
+end
+
+-- The provider/model a call asked for and a note on it, or nil, nil and
+-- why the call can't go ahead.
 local function requested(args)
   local provider, model = text(args.provider), text(args.model)
   if not provider and not model then return nil end
+  provider, model = provider and trim(provider), model and trim(model)
+  local short = aliases()
+  if model and text(short[model]) then model = trim(short[model]) end
   if provider and not select(2, providers())[provider] then
-    return nil, "provider " .. provider .. " isn't configured; used the default"
+    return nil, nil, "no provider " .. provider .. "; the configured ones are "
+      .. table.concat((providers()), ", ")
   end
-  return { provider = provider, model = model }
+  if not model then return { provider = provider } end
+  return resolve(provider, model)
 end
 
 -- What a new agent's session runs on, so it reports its own model: its
@@ -181,6 +281,42 @@ local function pin(spec)
   end
   if not model then return nil end
   return { provider = provider, model = model }
+end
+
+-- What agent `c` runs on, for its answers: "provider/model".
+local function runs_on(c)
+  local spec = spec_for(c)
+  local provider = spec.provider or text(bone.config.provider)
+  local model = spec.model
+  if not model and provider then
+    local entry = select(2, providers())[provider]
+    model = type(entry) == "table" and text(entry.model) or nil
+  end
+  if provider and model then return provider .. "/" .. model end
+  return model or provider
+end
+
+-- Every provider's saved models for the tool description, the user's
+-- shorthands, and how model is matched.
+local function catalog()
+  local names, entries = providers()
+  if #names == 0 then return "" end
+  local lines, short = {}, {}
+  for _, p in ipairs(names) do
+    local models = models_of(entries[p])
+    if models[1] then models[1] = models[1] .. " (default)" end
+    lines[#lines + 1] = "- " .. p .. (#models > 0 and (": " .. table.concat(models, ", ")) or "")
+  end
+  for name, to in pairs(aliases()) do
+    if type(name) == "string" and text(to) then short[#short + 1] = name .. " = " .. to end
+  end
+  table.sort(short)
+  local d = default_provider()
+  return "\n\nProviders and their saved models" .. (d and (" (agents run on " .. d .. " unless asked)") or "")
+    .. ":\n" .. table.concat(lines, "\n")
+    .. (#short > 0 and ("\nThe user's shorthands: " .. table.concat(short, ", ") .. ".") or "")
+    .. "\nFor model, pass the user's own words (\"sonnet\", \"haiku\", a shorthand) or a model listed: "
+    .. "they are matched to a saved model and its provider, so provider can be left out."
 end
 
 -- The agent called `name` on task `root`.
@@ -323,6 +459,8 @@ local function answer(name, c, status, message, body)
   body = trim(body or "")
   local note = c and c.note and ("\n\n(" .. c.note .. ")") or ""
   if c then c.note = nil end
+  local on = c and runs_on(c)
+  if on then name = name .. " (" .. on .. ")" end
   if status == "failed" or status == "cancelled" then
     local head = status == "failed" and (name .. " failed: " .. tostring(message)) or (name .. " was stopped")
     if body ~= "" then head = head .. "\n\nIts work so far:\n" .. body end
@@ -374,9 +512,7 @@ bone.hook("request", function(ev)
         -- Nothing here changes from turn to turn, so the provider's
         -- prompt cache keeps the tool definitions: who is running is
         -- asked for with list instead.
-        local names = providers()
-        t.description = t.description .. roster(all)
-          .. (#names > 0 and ("\n\nProviders: " .. table.concat(names, ", ") .. ".") or "")
+        t.description = t.description .. roster(all) .. catalog()
         if c then
           t.description = t.description .. "\n\nYou are the sub-agent " .. (c.name or "agent")
             .. ". Agents you start, and idle ones you message, answer in the call itself. "
@@ -505,7 +641,11 @@ local function turn(nested, parent, make, body)
     return nil, err or "the sub-agent was cancelled"
   end
   if r.background then
-    return "Started " .. c.name .. ". Its answer arrives in a message together with those of the "
+    -- A note on the model is told now; its answer only adds later ones.
+    local on, note = runs_on(c), c.note
+    c.note = nil
+    return "Started " .. c.name .. (on and (" on " .. on) or "")
+      .. (note and (" (" .. note .. ")") or "") .. ". Its answer arrives in a message together with those of the "
       .. "other agents you start this turn, once all are done. Message it meanwhile with to = \""
       .. c.name .. "\"."
   end
@@ -570,8 +710,8 @@ bone.tool.register({
       prompt = { type = "string", description = "The full task, with all the context it needs, or the message for to." },
       to = { type = "string", description = "An agent's name, main, or a chat from list: message it instead of starting an agent." },
       list = { type = "boolean", description = "Only show the agents and chats you can message." },
-      provider = { type = "string", description = "Only when the user asks: one of the providers listed." },
-      model = { type = "string", description = "Only when the user asks: a model ID for that provider." },
+      provider = { type = "string", description = "Only when the user asks: one of the providers listed. Optional when model names a saved model." },
+      model = { type = "string", description = "Only when the user asks: their words for the model (sonnet, haiku, a shorthand) or a saved model listed; matched for you." },
     },
     -- No required list: an empty Lua table would go out as {} (not []).
   },
@@ -585,7 +725,8 @@ bone.tool.register({
     if caller and not allowed(spec_for(caller), "subagent") then
       return nil, "tool subagent is not allowed for this sub-agent"
     end
-    local over, note = requested(args)
+    local over, note, bad = requested(args)
+    if bad then return nil, bad end
     if text(args.to) then return message(args, ctx, caller, over, note) end
     local setup = text(args.agent)
     local all, err = agents()

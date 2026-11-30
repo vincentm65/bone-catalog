@@ -40,12 +40,27 @@ one (or select it and press enter) to open its transcript.
 
 ## Choosing the provider and model
 
-The model may pass `provider` and `model` when you ask for them ("use the fast
-provider for this"); the tool lists your configured providers. The call wins
-over the agent setup's settings, which win over the defaults below. A provider
-that isn't configured, or one that fails while the agent runs, falls back to
-those defaults, and the answer says so. The agent's session is made on that
-model, so its row in the chat and its own status line name it.
+The model may pass `provider` and `model` when you ask for them ("use sonnet
+for this"). The tool lists each configured provider with its saved models
+(`providers.<name>.model`, the default, then `providers.<name>.models`), so the
+model passes your own words and the plugin matches them:
+
+- an exact saved model ID (`claude-sonnet-5-5`);
+- a provider's name (`grok`): that provider's own model;
+- one of your shorthands, `subagent.aliases` in settings.json, e.g.
+  `{ "fast": "claude_code/claude-haiku-5-5", "smart": "codex" }`;
+- `provider/model` (`codex/gpt-6.1-sol`);
+- words that one saved model holds all of (`sonnet`, `haiku 5.5`).
+
+The provider follows from the model, so it can be left out. Words that match
+several saved models are an error listing them, so the model picks one or asks
+you; words that match none go as-is to the provider asked for (or the default),
+with a note. An unknown provider is an error. The call wins over the agent
+setup's settings, which win over the defaults below. A provider or model that
+fails while the agent runs falls back to those defaults, and the answer says
+so. The agent's session is made on that model, so its row in the chat and its
+own status line name it, and its answer is headed with it
+(`reviewer (claude_code/claude-sonnet-5-5) finished:`).
 
 ## Defaults
 

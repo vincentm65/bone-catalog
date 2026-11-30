@@ -194,6 +194,52 @@ assert(done(tool.run({ agent = "none", prompt = "test" }, { session_id = "root" 
 assert(hooks.tool_call({ session_id = "child" .. created, name = "read_file" }).deny)
 settings.tools, settings.agents = nil, nil
 
+-- The user's words for a model resolve against the saved models, and the
+-- provider follows the model.
+bone.config.providers = {
+  claude_code = { model = "claude-opus-5-5", models = { "claude-haiku-5-5", "claude-sonnet-5-5", "claude" } },
+  codex = { model = "gpt-6.1-sol" },
+  openrouter = { model = "openai/gpt-6.2-sol" },
+}
+settings.provider, settings.aliases = "codex", { fast = "claude_code/claude-haiku-5-5" }
+local function pick(args)
+  args.prompt = "test"
+  local r, e = tool.run(args, { session_id = "root" })
+  if not r then return nil, e end
+  return hooks.request({ session_id = "child" .. created, tools = {} }), r
+end
+local function on(args, provider, model)
+  local req, r = pick(args)
+  assert(req, r)
+  assert(req.provider == provider and req.model == model,
+    tostring(req.provider) .. "/" .. tostring(req.model))
+  return r
+end
+assert(on({ model = "sonnet" }, "claude_code", "claude-sonnet-5-5"):find("on claude_code/claude-sonnet-5-5", 1, true))
+on({ model = "Haiku 5.5" }, "claude_code", "claude-haiku-5-5")
+on({ model = "claude" }, "claude_code", "claude")
+on({ model = "codex" }, "codex", nil)
+on({ model = "openai/gpt-6.2-sol" }, "openrouter", "openai/gpt-6.2-sol")
+on({ model = "codex/gpt-6.1-sol" }, "codex", "gpt-6.1-sol")
+on({ provider = "claude_code", model = "opus" }, "claude_code", "claude-opus-5-5")
+on({ model = "fast" }, "claude_code", "claude-haiku-5-5")
+-- The mock runs the turn at once, so the note is in its answer, not in Started.
+local told = on({ model = "gpt-9" }, "codex", "gpt-9") .. results[#results].text
+assert(told:find("isn't a saved model; sent as-is to codex", 1, true), told)
+assert(results[#results].text:find("(codex/gpt-9) finished", 1, true), results[#results].text)
+local _, why = pick({ model = "gpt" })
+assert(why and why:find("matches codex/gpt-6.1-sol, openrouter/openai/gpt-6.2-sol", 1, true), why)
+_, why = pick({ provider = "nope", model = "x" })
+assert(why and why:find("no provider nope", 1, true), why)
+_, why = pick({ provider = "nope" })
+assert(why and why:find("no provider nope", 1, true), why)
+local model_tool = { name = "subagent", description = "delegate", parameters = { properties = {} } }
+hooks.request({ session_id = "root", tools = { model_tool } })
+assert(model_tool.description:find("(agents run on codex unless asked)", 1, true))
+assert(model_tool.description:find("- claude_code: claude-opus-5-5 (default), claude-haiku-5-5, claude-sonnet-5-5, claude", 1, true))
+assert(model_tool.description:find("shorthands: fast = claude_code/claude-haiku-5-5.", 1, true))
+bone.config.providers, settings.provider, settings.aliases = nil, nil, nil
+
 -- Invalid numeric settings fall back instead of crashing.
 limit, settings.max_concurrent = "invalid", false
 assert(visible("root") and not visible(grandchild))
