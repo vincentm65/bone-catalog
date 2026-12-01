@@ -1,6 +1,6 @@
 {
   "title": "Files",
-  "version": "3.8.3",
+  "version": "3.9.0",
   "description": "A file manager, a file viewer, a text editor and a CSV table in one docked sidebar, in the terminal and the desktop app: a folder tree kept up to date as files change, copy, move, Trash and undo for several files at once, Git's own markers and what the agent changed, search through the folder, and an editor that will not write over a file someone else changed",
   "capabilities": [
     "command",
@@ -102,7 +102,7 @@
       "key": "link_files",
       "label": "Open files named in the chat",
       "type": "boolean",
-      "default": true,
+      "default": false,
       "desc": "Under each reply in the desktop app, the files it names as chips that open them in the panel; and a line asking the agent to write paths as path:line"
     },
     {

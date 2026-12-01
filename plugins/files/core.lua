@@ -184,7 +184,7 @@ end)
 --- reply in the desktop app each one is a chip that does (files.link_files).
 bone.hook("system", function(ev)
   local ok, on = pcall(bone.settings.get, "files.link_files")
-  if ok and on == false then return nil end
+  if not (ok and on == true) then return nil end -- off unless turned on
   return { prompt = (ev.prompt or "") .. "\n\nWhen you mention a file of the project, write its path in backticks, "
     .. "relative to the working directory, with the line when it matters: `src/app.lua:42` or `src/app.lua:12-40`. "
     .. "The user can open it from there in their files panel." }

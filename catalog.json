@@ -291,7 +291,7 @@
     "name": "files",
     "title": "Files",
     "kind": "plugin",
-    "version": "3.8.3",
+    "version": "3.9.0",
     "description": "A file manager, a file viewer, a text editor and a CSV table in one docked sidebar, in the terminal and the desktop app: a folder tree kept up to date as files change, copy, move, Trash and undo for several files at once, Git's own markers and what the agent changed, search through the folder, and an editor that will not write over a file someone else changed",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -304,11 +304,11 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "f4bd304a4fcb06f2123d6604a30d0b3f97cc12f142776991e8a4e36120f271c1"
+        "sha256": "74444373b81fabd86501a0103017e4545f4c4c4b89710139c56fffc9ef582e89"
       },
       {
         "path": "core.lua",
-        "sha256": "274f33c95ffa395e2aeb0b69ceb8b37c3425d5b26c580e30cc67a73610325fb0"
+        "sha256": "fbb01708a9cf55df4eb523d36cf88e3f3cf120578be56fab2b98d7df4ec28645"
       },
       {
         "path": "lua/files/buffer.lua",
@@ -408,11 +408,11 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "ddb899ed29eace44f7ec1a98326d4a2b11dd08416a922ec0c24409811f978492"
+        "sha256": "432719574e3d897a15a211e713196df7ac7d20c8029ef8b894a94b09b372c586"
       },
       {
         "path": "ui.lua",
-        "sha256": "e873756f82890253dab2b58b872e9ab99dc060aecb496bb38209a903b4ea6eee"
+        "sha256": "c16088cd236aca733b2acb5e889d255f40b3953b5b50bd14fd7a031bd74102ae"
       }
     ]
   },

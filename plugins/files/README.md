@@ -252,7 +252,8 @@ link. In a terminal the paths a reply names are drawn as links
 (`FilesTLink`, the scheme's path color underlined) and a press on one does the
 same. `/files links` (or `L` in the tree) lists the files the last reply named, to
 open one, in either. So that the agent writes them that way, the core half adds a
-line to its system prompt. The `link_files` setting turns these off.
+line to its system prompt. All of this is off by default: the `link_files` setting
+(*Open files named in the chat*) turns it on.
 
 **GIFs, videos and 3D models.** A GIF plays in the panel, at its own frame times,
 with the picture's zoom and checkerboard (`space` stops and starts it): the plugin

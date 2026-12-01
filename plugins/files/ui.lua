@@ -83,7 +83,7 @@ local SETTINGS = {
   show_git = setting("show_git", true) and true or false,
   autorefresh = setting("autorefresh", true) and true or false,
   follow = setting("follow_agent", false) and true or false,
-  link_files = setting("link_files", true) and true or false,
+  link_files = setting("link_files", false) and true or false,
   tui_look = tostring(setting("tui_look", "drawn")),
   -- With a file open beside it, the tree's side: left (as editors have it) or right.
   tree_left = tostring(setting("tree_side", "left")) ~= "right",
