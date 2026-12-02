@@ -191,6 +191,13 @@ local function undo_live()
   return undo
 end
 
+-- The two lines under the search (hints, a delete question, an undo) are
+-- only there when they say something: no gap while the sidebar hasn't the
+-- keys. render() builds the list again when this changes.
+local function footer_shown()
+  return state.focused or state.confirm ~= nil or (state.page == "chats" and undo_live() ~= nil)
+end
+
 local function offer_undo(id, title, seconds)
   undo = { id = id, title = title, expires = bone.now() + seconds * 1000 }
 end
@@ -265,8 +272,11 @@ local function filter_running()
   append("tabs")
   append("underline")
   append("blank")
-  append("help")
-  append("keys")
+  state.footer = footer_shown()
+  if state.footer then
+    append("help")
+    append("keys")
+  end
   if #state.items == 0 then append("status") end
   local previous
   for i, j in ipairs(state.items) do
@@ -359,8 +369,11 @@ local function layout()
   append("underline")
   append("blank")
   append("search")
-  append("help")
-  append("keys")
+  state.footer = footer_shown()
+  if state.footer then
+    append("help")
+    append("keys")
+  end
   if state.loading or #state.items == 0 then
     append("status")
     if not state.loading and state.query ~= "" then append("status_clear") end
@@ -494,6 +507,10 @@ local function render(ctx)
     state.save_width = nil
     bone.state.save("sessions-width", { width = ctx.width })
   end
+  -- A rename or a delete question ends when the panel loses the keyboard.
+  state.focused = ctx.focused or false
+  if not ctx.focused then state.renaming, state.confirm = nil, nil end
+  if (state.footer or false) ~= footer_shown() then state.filter_dirty = true end
   -- Include starting turns and background chats already known by this TUI.
   if chats.note_running() then
     state.filter_dirty = true
@@ -502,8 +519,6 @@ local function render(ctx)
       or state.filter_minute ~= math.floor(os.time() / 60) then
     filter()
   end
-  -- A rename or a delete question ends when the panel loses the keyboard.
-  if not ctx.focused then state.renaming, state.confirm = nil, nil end
   -- Wait for both list ordering and viewport geometry, then reveal only once.
   if state.initial and state.page == "chats" and not state.loading
       and not state.stats_loading and ctx.height > 0 then

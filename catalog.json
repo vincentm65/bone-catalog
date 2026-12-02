@@ -291,7 +291,7 @@
     "name": "dev-preview",
     "title": "Dev Preview",
     "kind": "tui",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "description": "The standard UI with the TUI UX fixes before they ship: drafts are never lost (esc keeps, ctrl+c clears, ctrl+z restores), an esc ladder, a sidebar that floats when narrow, alias rows in the / menu, a ctx \u00b7 session status line",
     "min_bone_version": "3.0.13",
     "capabilities": [],
@@ -378,7 +378,7 @@
       },
       {
         "path": "lua/bone/ui/sessions.lua",
-        "sha256": "365f99208b3d04ec36b2cac6239c4927dc9fba379f75e251e61ca0fdfc559700"
+        "sha256": "f159f3688a3c3bfafc38a11b2bb6e068022c1208d9987e6d923f96a3e1e3d677"
       },
       {
         "path": "lua/bone/ui/statusline.lua",
@@ -402,7 +402,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "0caa2d39f791284572afc5f3e5b3ee01a44a923483f37ccdbb14d38840bd50c9"
+        "sha256": "980263356619a1d96bd290d15ab4bc4b0cf9742cfdb7a07f1d610e3ce215918a"
       },
       {
         "path": "tui/defaults.lua",
