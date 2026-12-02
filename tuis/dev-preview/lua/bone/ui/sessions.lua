@@ -376,7 +376,6 @@ local function layout()
     state.lines[i], state.hits[line] = line, i
     if r.kind == "chat" and i == state.selected then
       state.hits[append("meta", i)] = i
-      state.hits[append("folder", i)] = i
     end
   end
 end
@@ -572,14 +571,12 @@ local function render(ctx)
     end
     if kind == "help" then
       if u then return row(titled("Archived ", u.title, " · u undo"), "Accent") end
-      if not ctx.focused then
-        return row(state.page == "running" and "  click one to open its chat" or "  click a chat to open it", "Dim")
-      end
+      if not ctx.focused then return row("", "Dim") end
       if state.page == "running" then return row(hints({ "↵ open", "x stop", "tab chats" }), "Dim") end
       local delete = (state.picked and state.query == "") and "d delete" or "del delete"
       return row(hints({ "↵ open", delete, "tab processes" }), "Dim")
     end
-    if not ctx.focused then return row("  ctrl+o select · twice close", "Dim") end
+    if not ctx.focused then return row("", "Dim") end
     if panel and panel.floating then
       if state.query ~= "" and state.page == "chats" then
         return row(hints({ "esc clears", "ctrl+o close" }), "Dim")
@@ -708,17 +705,6 @@ local function render(ctx)
           title = bone.text.width(base) > room - #fork and bone.text.truncate(base, math.max(1, room - #fork)) or base
         end
         formatted = spread({ { title, hl }, fork and { fork, active and "SessionCardMeta" or "SessionDim" } or nil }, right, hl)
-      elseif kind == "folder" then
-        local hl = active and "SessionCardMeta" or "Dim"
-        local dir, room = bone.util.short_dir(s.cwd or "") or "", math.max(1, ctx.width - 6)
-        -- A long path keeps its end.
-        if bone.text.width(dir) > room then
-          while bone.text.width(dir) > room - 1 and dir ~= "" do
-            dir = dir:gsub("^[%z\1-\127\194-\244][\128-\191]*", "", 1)
-          end
-          dir = "…" .. dir
-        end
-        formatted = spread({ { "  " .. dir, hl } }, {}, hl)
       else
         local meta = state.stats[s.session_id]
         local hl = active and "SessionCardMeta" or "Dim"

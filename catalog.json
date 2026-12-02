@@ -291,7 +291,7 @@
     "name": "dev-preview",
     "title": "Dev Preview",
     "kind": "tui",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "description": "The standard UI with the TUI UX fixes before they ship: drafts are never lost (esc keeps, ctrl+c clears, ctrl+z restores), an esc ladder, a sidebar that floats when narrow, alias rows in the / menu, a ctx \u00b7 session status line",
     "min_bone_version": "3.0.13",
     "capabilities": [],
@@ -307,6 +307,10 @@
       {
         "path": "colors/graphite.lua",
         "sha256": "12eccdcbd9182717cd081ccb8e576a41e9a4f5787c38ed41e1586d4dd3569e05"
+      },
+      {
+        "path": "lua/bone/agents.lua",
+        "sha256": "8fe750bbc731ca181290f6eea5d301de4685d4e2f8c631219a29ab5c101590b6"
       },
       {
         "path": "lua/bone/background.lua",
@@ -374,11 +378,11 @@
       },
       {
         "path": "lua/bone/ui/sessions.lua",
-        "sha256": "6d14ed80c82e6c320fd7d935ea5b1a36612b7d8f0147447fde99f397ebeddb6d"
+        "sha256": "365f99208b3d04ec36b2cac6239c4927dc9fba379f75e251e61ca0fdfc559700"
       },
       {
         "path": "lua/bone/ui/statusline.lua",
-        "sha256": "51317c8f31bf6d635f8d0accfb3749eab61ef0afad31b411adfc29ccbdf1690b"
+        "sha256": "74e8acc1831c013bb7dbbd7eb6e56d6b5c47df9d8bf6ef6cc67a7e1267fc4269"
       },
       {
         "path": "lua/bone/ui/tray.lua",
@@ -386,7 +390,7 @@
       },
       {
         "path": "lua/bone/ui/views.lua",
-        "sha256": "156f096a36a04d493702cb26e21dc7ad5a59c6c32fb1703bc1689bb81c3cc748"
+        "sha256": "a42408466fce0e4f1ffc3c7aa707c7404be7d5a3cf978f1e2c8512f44a9b9626"
       },
       {
         "path": "lua/bone/ui.lua",
@@ -398,7 +402,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "2b6da0f765553ec0475fcb85c3ffa277e7f7fe96afbfa7365778c346076f8efa"
+        "sha256": "0caa2d39f791284572afc5f3e5b3ee01a44a923483f37ccdbb14d38840bd50c9"
       },
       {
         "path": "tui/defaults.lua",
