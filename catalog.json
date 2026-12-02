@@ -288,6 +288,125 @@
     ]
   },
   {
+    "name": "dev-preview",
+    "title": "Dev Preview",
+    "kind": "tui",
+    "version": "1.0.0",
+    "description": "The standard UI with the TUI UX fixes before they ship: drafts are never lost (esc keeps, ctrl+c clears, ctrl+z restores), an esc ladder, a sidebar that floats when narrow, alias rows in the / menu, a ctx \u00b7 session status line",
+    "min_bone_version": "3.0.13",
+    "capabilities": [],
+    "files": [
+      {
+        "path": "README.md",
+        "sha256": "f94914989504e6b1a96ccd4d88aac722ac77f1639d0178259b8d208509c73069"
+      },
+      {
+        "path": "colors/black.lua",
+        "sha256": "e3a2b12aa7bfefe44b3fbb64d45676767efc2d2952656fe361aac435c3298a12"
+      },
+      {
+        "path": "colors/graphite.lua",
+        "sha256": "12eccdcbd9182717cd081ccb8e576a41e9a4f5787c38ed41e1586d4dd3569e05"
+      },
+      {
+        "path": "lua/bone/background.lua",
+        "sha256": "bbc93a3cc2be90d2bc6cdbebc7aecc7b3e20e90ee467f105a81cb2d6f12e51c3"
+      },
+      {
+        "path": "lua/bone/catalog.lua",
+        "sha256": "1dbd61c1320fbf5702a67cc7c4ecb369e1fe166a81551f1de2e3ffe7ca8cb043"
+      },
+      {
+        "path": "lua/bone/commands.lua",
+        "sha256": "ef46284b1955f7f3cb146e45a6dfc8cdeb4cb76404445f868569cc26b70ec528"
+      },
+      {
+        "path": "lua/bone/config.lua",
+        "sha256": "2fbf816d02ec630dd0d5c734195504b5cbb805cdb6ff1a1819da1c5fa35a3a47"
+      },
+      {
+        "path": "lua/bone/help.lua",
+        "sha256": "e92ad9a23f638bba9c0b52fd71a17ea03b2a3317c6ce04a2f5f6c38f25659155"
+      },
+      {
+        "path": "lua/bone/keys.lua",
+        "sha256": "82ee95541caf521f8790f237cef176b956c31bfcd0c98b2cc91bc140dd8e18c0"
+      },
+      {
+        "path": "lua/bone/menu.lua",
+        "sha256": "a3ea2a742eb2e60f9bb4f595673ce144c5ce3305ee852b7d8cff4ab303c60d84"
+      },
+      {
+        "path": "lua/bone/models.lua",
+        "sha256": "83a88e8fba1334c322d21df2d141a644a0dc61c724f42331e303be0ef596fe92"
+      },
+      {
+        "path": "lua/bone/prompt_keys.lua",
+        "sha256": "0fbac6c0aea46001168cf03d1dc33ede1dccf957c2cd8f697b7a0d63876d1ded"
+      },
+      {
+        "path": "lua/bone/resume.lua",
+        "sha256": "181461807b0cfe5249b50d66748ee3d2679b77c988878cfde1e8b203d23be3f4"
+      },
+      {
+        "path": "lua/bone/settings_page.lua",
+        "sha256": "a8644bb10eaaccd35ebadd35db7d4aaa55e498081f1c4abf926c9745c978a575"
+      },
+      {
+        "path": "lua/bone/setup.lua",
+        "sha256": "ba393aa3e7402cbdf47a9572101e7ec5dcb962007b4e35b7099e5d6779be7868"
+      },
+      {
+        "path": "lua/bone/theme_picker.lua",
+        "sha256": "a3b3ce076d2e4e482e7ce2c6bb9efde2c0c88ee1f519ced7e06ad696fc0f771d"
+      },
+      {
+        "path": "lua/bone/ui/change_count.lua",
+        "sha256": "8e7168d995f4d5159c2190a17d3912ec6bcc878abbb6ef0e16f35267d890b862"
+      },
+      {
+        "path": "lua/bone/ui/dot_matrix.lua",
+        "sha256": "508a9cf2bd8a3064c4fb6bb2e8f3c733c051ae21a3e43efd617521571f3ee9a7"
+      },
+      {
+        "path": "lua/bone/ui/layout.lua",
+        "sha256": "64339642b17ae8c35740f382f38455ee346680abe43ad55227f0c052c56afa9c"
+      },
+      {
+        "path": "lua/bone/ui/sessions.lua",
+        "sha256": "6d14ed80c82e6c320fd7d935ea5b1a36612b7d8f0147447fde99f397ebeddb6d"
+      },
+      {
+        "path": "lua/bone/ui/statusline.lua",
+        "sha256": "51317c8f31bf6d635f8d0accfb3749eab61ef0afad31b411adfc29ccbdf1690b"
+      },
+      {
+        "path": "lua/bone/ui/tray.lua",
+        "sha256": "36b31dc9121e3392adf648881b67e962988dd635078c9a1fb056d5511eca416c"
+      },
+      {
+        "path": "lua/bone/ui/views.lua",
+        "sha256": "156f096a36a04d493702cb26e21dc7ad5a59c6c32fb1703bc1689bb81c3cc748"
+      },
+      {
+        "path": "lua/bone/ui.lua",
+        "sha256": "17ae277880c78fd4e2cf6cd64308e9d1be4df62c2d5bc1589352d0503803787a"
+      },
+      {
+        "path": "lua/bone/update.lua",
+        "sha256": "ae9db8f021097ece5070ba8bc0bef0553b140d30a500550fa8964c083fa6a861"
+      },
+      {
+        "path": "manifest.json",
+        "sha256": "37c8fca9f25652af135bdcd7221a86dab4cee624c1711267771eee5a8fc03021"
+      },
+      {
+        "path": "tui/defaults.lua",
+        "sha256": "68533e92a3a988a55ad0e6b767c2d3a42f8a9935c4e9a00005d19af4cb46a6e4"
+      }
+    ]
+  },
+  {
     "name": "files",
     "title": "Files",
     "kind": "plugin",
