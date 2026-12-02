@@ -319,9 +319,28 @@ local function catalog()
     .. "they are matched to a saved model and its provider, so provider can be left out."
 end
 
+-- The agents a chat started, read back from its transcript after a reload
+-- or restart empties `children`: each start answer names the agent's
+-- session, and compaction keeps old messages in the transcript (the model
+-- gets a summary instead), so no name is lost and nothing is saved
+-- elsewhere. Read once per chat per load; later agents are in memory.
+local recalled = {}
+local function recall(root)
+  if recalled[root] then return end
+  local ok, messages = pcall(bone.session.messages, root)
+  if not ok or type(messages) ~= "table" then return end
+  recalled[root] = true
+  for _, m in ipairs(messages) do
+    local id = m.role == "tool" and type(m.content) == "string"
+      and m.content:match("^Started [%w_-]+ %(session ([^%s%)]+)%)")
+    if id and children[id] == nil then child_of(id) end
+  end
+end
+
 -- The agent called `name` on task `root`.
 local function find(name, root)
   name = trim(name)
+  recall(root)
   for id, c in pairs(children) do
     if c and c.root == root and (c.name == name or id == name) then return id, c end
   end
@@ -385,16 +404,18 @@ end
 local function listing(id, c)
   local max, root = integer("list_max", 10), c and c.root or id
   local out, agents_on, more = {}, {}, 0
+  recall(root)
   for other, o in pairs(children) do
     if o and other ~= id and o.root == root then
       agents_on[#agents_on + 1] = { id = other, last = o.last, name = o.name, label = o.task }
     end
   end
-  agents_on, more = newest(agents_on, max)
+  -- The whole team, however big: after compacting this is how the chat
+  -- finds agents it no longer remembers.
+  agents_on = newest(agents_on, #agents_on)
   out[#out + 1] = "Agents on this task:"
   for _, a in ipairs(agents_on) do out[#out + 1] = line(a.id, a.name, a.label) end
   if #agents_on == 0 then out[#out + 1] = "  (none)" end
-  if more > 0 then out[#out + 1] = "  +" .. more .. " older agents not shown" end
   if c then
     out[#out + 1] = "The chat this task started in:"
     out[#out + 1] = line(root, "main", '"' .. title_of(root) .. '"')
@@ -600,7 +621,7 @@ end)
 -- slot, so waiting there could deadlock.
 local function reserve(nested, parent)
   while true do
-    local count, cap = 0, integer("max_concurrent", 8)
+    local count, cap = 0, integer("max_concurrent", 0)
     for _ in pairs(active) do count = count + 1 end
     if cap == 0 or count < cap then break end
     if nested then return nil, "maximum concurrent sub-agents reached; finish an existing task before delegating again" end
@@ -649,7 +670,8 @@ local function turn(nested, parent, make, body)
     -- A note on the model is told now; its answer only adds later ones.
     local on, note = runs_on(c), c.note
     c.note = nil
-    return "Started " .. c.name .. (on and (" on " .. on) or "")
+    -- The session id stays in the chat's transcript: recall() reads it.
+    return "Started " .. c.name .. " (session " .. id .. ")" .. (on and (" on " .. on) or "")
       .. (note and (" (" .. note .. ")") or "") .. ". Its answer arrives in a message together with those of the "
       .. "other agents you start this turn, once all are done. Message it meanwhile with to = \""
       .. c.name .. "\"."

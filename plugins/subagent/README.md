@@ -25,9 +25,15 @@ one (or select it and press enter) to open its transcript.
   the same way; messages read `From <name>:`. An agent too deep to start new
   agents can still message.
 - **List:** `list = true` shows who the caller can message, busy or idle: the
-  agents on its task, plus `main` for an agent. It is asked for, not put in
-  the tool description, so the provider's prompt cache is not broken each
-  time an agent starts.
+  agents on its task (all of them, however many), plus `main` for an agent.
+  It is asked for, not put in the tool description, so the provider's
+  prompt cache is not broken each time an agent starts.
+- **A team lasts:** an agent's start answer names its session, and the
+  chat's transcript keeps it even after compacting (the model gets a summary
+  instead; the old messages stay). After a reload or restart the plugin reads
+  the names back from there, so `list` and messaging by name keep working.
+  Nothing is saved anywhere else. Agents started before 3.3.0 have no session
+  in their start answer and are not found after a restart.
 - **Other chats:** with **Message other chats** on (`subagent.cross_session`,
   off by default), a chat's agent can also list and message your other chats
   on the same core, by the handle the list shows. The list shows busy chats
@@ -71,19 +77,19 @@ Configure defaults in `/config` → **Subagents**. Settings are saved under
 | --- | --- | --- |
 | Maximum nesting depth | 2 | 0 disables delegation; 1 direct children only; 2 permits grandchildren. |
 | Allow nested delegation | on | Turning off clamps depth to 1; it never overrides depth 0. |
-| Maximum concurrent subagents | 8 | Global across sessions, including nested children. 0 means unlimited. An extra call from the main agent waits for a free slot before it returns; extra nested calls fail immediately, since waiting there could deadlock. |
+| Maximum concurrent subagents | 0 (unlimited) | Global across sessions, including nested children. 0 means unlimited. An extra call from the main agent waits for a free slot before it returns; extra nested calls fail immediately, since waiting there could deadlock. |
 | Default provider | blank | Configured provider entry name; blank uses the child session's provider. |
 | Default model | blank | Model ID supported by that provider; blank uses its configured model. |
 | Default instructions | blank | Prepended to the normal system prompt; blank uses the built-in subagent role. |
 | Prefer reuse | off | The tool tells the agent to message an existing agent for follow-ups on its work (it keeps what it read and found) and start new agents only for separate work. |
 | Message other chats | off | A chat's agent can list and message your other running chats. |
 | Recent chats window | 30 | Minutes: idle chats older than this are left out of the list. |
-| List size | 10 | At most this many agents, and chats, in a list. |
+| List size | 10 | At most this many other chats in a list. Agents on the task are all listed. |
 | Allowed tools | blank | Comma-separated names; blank or `*` allows all, `none` or `[]` allows none. Include `subagent` to allow nested delegation. |
 
 Defaults only affect child sessions, not the main agent. Tool restrictions are
-both hidden from the model and enforced on tool calls. The concurrency cap does
-not change Bone's separate limit of eight parallel tool calls per model reply.
+both hidden from the model and enforced on tool calls. Bone's limit of eight parallel tool calls per model reply does not apply to
+`subagent` calls.
 Lowering the cap does not cancel existing children, but blocks new launches.
 Cancelled children retain their slots until their turns finish.
 
