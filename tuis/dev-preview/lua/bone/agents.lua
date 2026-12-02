@@ -167,6 +167,12 @@ function M.hydrate(list, before)
   redraw()
 end
 
+--- Whether the core reports a session's live turn (SessionInfo.active): a
+--- session listed without it is idle only then.
+function M.reports_active()
+  return reports_active
+end
+
 --- Ask the core for its sessions and hydrate running sub-agents; concurrent
 --- callers share one in-flight request.
 function M.sync(done)
