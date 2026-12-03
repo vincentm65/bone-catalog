@@ -1,1 +1,1 @@
-{"title":"Todo","version":"1.4.0","description":"A checklist the model keeps for multi-step work, shown under that chat in the terminal and the desktop app","capabilities":["tool","ui"],"min_bone_version":"3.0.4"}
+{"title":"Todo","version":"1.5.0","description":"A checklist the model keeps for multi-step work, shown under that chat in the terminal and the desktop app","capabilities":["tool","ui"],"min_bone_version":"3.0.4"}

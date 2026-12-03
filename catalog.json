@@ -3,7 +3,7 @@
     "name": "ask_user",
     "title": "Ask User",
     "kind": "plugin",
-    "version": "1.2.3",
+    "version": "1.3.0",
     "description": "Ask the user questions in the terminal prompt or a desktop window, like the first bone",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -18,7 +18,7 @@
       },
       {
         "path": "core.lua",
-        "sha256": "c5e228bd4245749824931339e39f60adc5c7e51e8714008e94bc5aefe0e73b3a"
+        "sha256": "0afc9c31e277a5f87bf5ffd2ea9fe8c4584edba81fc0958234c054327c480e1d"
       },
       {
         "path": "gui.lua",
@@ -26,7 +26,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "77314b875d44bbab18ef1d9b9a0568dfacbad34b26a42641da06c443c529696c"
+        "sha256": "f8d073b16945741b22d7e25f7e37171f7e347a5f274b759a9d41fd65688c5b5b"
       },
       {
         "path": "tui.lua",
@@ -693,7 +693,7 @@
     "name": "mcp",
     "title": "MCP",
     "kind": "plugin",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "description": "Manage MCP servers: add, sign in (OAuth), browse tools, turn them on and off, and load them on demand",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -710,11 +710,11 @@
       },
       {
         "path": "core.lua",
-        "sha256": "13b544092a2f9728565cf6004bb0c023a73c56c9eea389f2808b69d4273b9d0b"
+        "sha256": "9078b8ac7ffe42f4c28650c0a3125f74c2860261d3ac2f7045cf5881b60ab65a"
       },
       {
         "path": "manifest.json",
-        "sha256": "77d25602b7af0d147424481ddb0709809911540eacf649c80ff9c62f00015bc3"
+        "sha256": "99e3fd1ef76c0adae214dc6ff0998a51c627f5a2a1f2548ff85c9394ac90e1e6"
       },
       {
         "path": "ui.lua",
@@ -942,7 +942,7 @@
     "name": "skill",
     "title": "Skills",
     "kind": "plugin",
-    "version": "1.2.1",
+    "version": "1.3.0",
     "description": "Inject and load skills from configured directories",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -957,11 +957,11 @@
       },
       {
         "path": "core.lua",
-        "sha256": "6efc2bd5ea87832b80fbd99ee24ae81c02313424b8bc53443aa57f6a92868ae2"
+        "sha256": "fbb5f6678fa33dec83d94a2897c843daa99de7b0a1f932ebe5b2c301823ebed8"
       },
       {
         "path": "manifest.json",
-        "sha256": "62cd5bc3714cb68e47c9a0c5ab79ca26b0d59e6334b2644ceb564df70e61693e"
+        "sha256": "c79ef4a393779dca028373dedb2c6eccf9e6a95e388e3662470fca9d7f0df18a"
       },
       {
         "path": "ui.lua",
@@ -1016,7 +1016,7 @@
     "name": "subagent",
     "title": "Subagents",
     "kind": "plugin",
-    "version": "3.3.0",
+    "version": "3.4.0",
     "description": "Delegate tasks to sub-agents that run in sessions of their own",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -1030,15 +1030,15 @@
       },
       {
         "path": "core.lua",
-        "sha256": "30c17cb82d255f24b3141e87949a08517322108be92a275afc76d2489caf859a"
+        "sha256": "f20eb16c9128ede411c2a7d02d18b26ca4f8b0fb2eaa185159ca8f88ac811b9b"
       },
       {
         "path": "manifest.json",
-        "sha256": "d31dc41c270b6922fb0d345864458b0941c46f7779f71febe5e64e6558eed744"
+        "sha256": "56efee830afcf47e79f24e14a2957d94eea2966f8e0f86b37f0433f5e8a7326e"
       },
       {
         "path": "ui.lua",
-        "sha256": "e92febebe0ca920b9f5c568471c6bc154d76ce715ea70e30e72170e3f5f28b8d"
+        "sha256": "27fc8d2eaa42c55a27d58277f1ed7c82b8e461c99946168e6654aeb9c25ab6c4"
       }
     ]
   },
@@ -1164,7 +1164,7 @@
     "name": "todo",
     "title": "Todo",
     "kind": "plugin",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "description": "A checklist the model keeps for multi-step work, shown under that chat in the terminal and the desktop app",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -1178,11 +1178,11 @@
       },
       {
         "path": "core.lua",
-        "sha256": "b9856b09d63f3f6e8fcf81bedecd5a710ace185a5294be91bceec0c554085185"
+        "sha256": "86f89964d251e7c0858372f1538c2db1ae476f702d1a708953baca35c008c4ac"
       },
       {
         "path": "manifest.json",
-        "sha256": "ee463923d6218fdd877f6a41543ae4cd7c2f66b27c70244fd6f24952e3f12e27"
+        "sha256": "c5cfc9feba791a6fcf0e8d9d6b832bc0ba1fbf6a08f436c1f08c7a18070f4e15"
       },
       {
         "path": "ui.lua",
@@ -1261,7 +1261,7 @@
     "name": "web_search",
     "title": "Web Search",
     "kind": "plugin",
-    "version": "1.2.1",
+    "version": "1.3.0",
     "description": "Search the web with DuckDuckGo (real results through ddgs when uv is installed)",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -1276,11 +1276,11 @@
       },
       {
         "path": "core.lua",
-        "sha256": "6aa2e285c993f82998ece5f70ffef40a6a264de8b6a849349f593148d3abd9de"
+        "sha256": "6d3c37ed5cb45dbfe74b414d1a800775b545d70ee84e31f23f641e5a52ce8afb"
       },
       {
         "path": "manifest.json",
-        "sha256": "93d15230787b687323a6ddb96dc2f8a551714785753baa63f70001bd6b6ff9d8"
+        "sha256": "59cd6fe855700a447e8e71d20bf8f7825c1d2fc69ede50859acaeec84bf8c3a8"
       }
     ]
   },
