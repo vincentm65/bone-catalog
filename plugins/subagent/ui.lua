@@ -320,3 +320,48 @@ end
 bone.cmd.create("subagents", function(c)
   open(trim((c.args or ""):gsub("^add%s*", "")))
 end, { desc = "Create and tune named subagents: prompt, provider, model, tools" })
+
+-- A subagent call in the chat. Starting one is drawn as the agent at work
+-- (`agent`: the UI library's agent row, with its task, name, model, time
+-- and report), on a row of its own; messaging one, or listing them, is a
+-- call with its answer under it that folds into summary lines.
+local GUI = bone.side == "gui"
+
+local function str(v)
+  return type(v) == "string" and trim(v) ~= "" and trim(v) or nil
+end
+
+local function call_view(item, ctx)
+  local a = type(item.arguments) == "table" and item.arguments or {}
+  local to = str(a.to)
+  if to then
+    if ctx.summary then
+      return { summary = "messaged " .. to, many = "messaged %d agents" }
+    end
+    return {
+      title = { { GUI and "Messaged" or "message", "ToolName" }, { (GUI and "  " or " ") .. to, GUI and "ToolPath" or "ToolArgs" } },
+      output = true,
+    }
+  elseif a.list == true then
+    if ctx.summary then
+      return { summary = "listed agents" }
+    end
+    return {
+      title = GUI and { { "Listed agents", "ToolName" } } or { { "subagent", "ToolName" }, { " list", "ToolArgs" } },
+      output = true,
+    }
+  end
+  return { agent = { task = str(a.task), name = str(a.name) } }
+end
+
+-- Only a UI library that knows `agent` and `output` (bone.tool_display.agent)
+-- gets the view; an older one draws subagent calls itself.
+local has_td, td = pcall(require, "bone.tool_display")
+if has_td and type(td) == "table" and td.agent and bone.ui.tool_views then
+  bone.ui.tool_views.subagent = call_view
+  bone.plugin.on_shutdown(function()
+    if bone.ui.tool_views.subagent == call_view then
+      bone.ui.tool_views.subagent = nil
+    end
+  end)
+end
