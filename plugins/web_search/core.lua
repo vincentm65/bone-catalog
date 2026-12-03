@@ -103,6 +103,8 @@ bone.tool.register({
   },
   needs_approval = false,
   parallel = true,
+  -- How bone shows a call: by its query, said as "searched the web".
+  display = { title = "query", summary = "searched the web", running = "searching the web" },
   run = function(args)
     local query = tostring(args.query or "")
     if query:match("^%s*$") then return nil, "query must be non-empty" end

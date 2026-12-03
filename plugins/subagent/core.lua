@@ -439,8 +439,10 @@ local function listing(id, c)
     if #others == 0 then out[#out + 1] = "  (none recent)" end
     if more + older > 0 then out[#out + 1] = "  +" .. (more + older) .. " older chats not shown" end
   end
+  -- The screen shows the list; how to use it is for the model.
+  local shown = table.concat(out, "\n")
   out[#out + 1] = "Pass a name as to (with the message as prompt) to message it."
-  return table.concat(out, "\n")
+  return table.concat(out, "\n"), nil, { display = shown }
 end
 
 -- A chat `name` names that `id` may message: main (for an agent), or
@@ -635,7 +637,7 @@ end
 -- Run a turn on agent `id` (made by `make` when it is new), in a slot. From
 -- an agent it waits and returns the answer; from a chat it returns at once,
 -- and the answer joins the chat's group.
-local function turn(nested, parent, make, body)
+local function turn(nested, parent, make, body, resumed)
   local token, err = reserve(nested, parent)
   if not token then return nil, err end
   local id, c
@@ -671,10 +673,13 @@ local function turn(nested, parent, make, body)
     local on, note = runs_on(c), c.note
     c.note = nil
     -- The session id stays in the chat's transcript: recall() reads it.
+    -- The screen gets one short line: no id, no instructions.
+    local shown = (resumed and "messaged " or "started ") .. c.name .. (on and (" on " .. on) or "")
+      .. (note and (" (" .. note .. ")") or "")
     return "Started " .. c.name .. " (session " .. id .. ")" .. (on and (" on " .. on) or "")
       .. (note and (" (" .. note .. ")") or "") .. ". Its answer arrives in a message together with those of the "
       .. "other agents you start this turn, once all are done. Message it meanwhile with to = \""
-      .. c.name .. "\"."
+      .. c.name .. "\".", nil, { display = shown }
   end
   local head, failed = answer(c.name, c, r.outcome and r.outcome.status, r.outcome and r.outcome.message, r.text)
   if failed then return nil, head end
@@ -712,7 +717,7 @@ local function message(args, ctx, caller, over, note)
     return "Delivered: " .. target.name .. " is still working and reads it before its next step."
   end
   if over or note then target.override, target.note = over, note end
-  return turn(caller ~= nil, ctx.session_id, function() return id end, body)
+  return turn(caller ~= nil, ctx.session_id, function() return id end, body, true)
 end
 
 bone.tool.register({

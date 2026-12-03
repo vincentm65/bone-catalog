@@ -384,6 +384,19 @@ end
 
 local HOW = 'Run one with mcp_call: { "server": "…", "tool": "…", "arguments": { … } }'
 
+-- What the screen shows for a search: the tools found, one line each
+-- ("server › tool — what it does"), not their schemas or how to call them.
+local function listed(refs, max)
+  local out = {}
+  for i = 1, math.min(#refs, max) do
+    local ref = refs[i]
+    local d = brief(ref.e.description, 80)
+    out[#out + 1] = ref.server .. " › " .. ref.tool .. (d ~= "" and (" — " .. d) or "")
+  end
+  if #refs > max then out[#out + 1] = "+" .. (#refs - max) .. " more" end
+  return { display = table.concat(out, "\n") }
+end
+
 local function search(args, ctx)
   args, ctx = type(args) == "table" and args or {}, ctx or {}
   remember(select(2, sync()))
@@ -412,7 +425,7 @@ local function search(args, ctx)
     local out = {}
     for i = 1, math.min(#exact, 10) do out[#out + 1] = describe(exact[i], ctx.session_id) end
     out[#out + 1] = HOW
-    return table.concat(out, "\n\n")
+    return table.concat(out, "\n\n"), nil, listed(exact, 10)
   end
 
   local hits = rank(query, only)
@@ -436,7 +449,7 @@ local function search(args, ctx)
       out[#out + 1] = "… and " .. (#hits - LISTED) .. " more: narrow it with a query or `server`."
     end
     out[#out + 1] = "\nAsk again with a tool's name for its argument schema."
-    return table.concat(out, "\n")
+    return table.concat(out, "\n"), nil, listed(hits, LISTED)
   end
   for i = 1, math.min(#hits, limit) do out[#out + 1] = describe(hits[i], ctx.session_id) end
   if #hits > limit then
@@ -445,7 +458,7 @@ local function search(args, ctx)
     out[#out + 1] = table.concat(also, "\n")
   end
   out[#out + 1] = HOW
-  return table.concat(out, "\n\n")
+  return table.concat(out, "\n\n"), nil, listed(hits, limit + ALSO)
 end
 
 -- ---- running tools --------------------------------------------------------------
@@ -518,9 +531,11 @@ end
 
 -- A result the model can afford: the start and the end of a long one, the
 -- whole of it in a file it can read.
+--- Also returns what the screen shows: the same start and end, with a short
+--- note where the file is instead of instructions for the model.
 local function cap(text, id)
   local max = tonumber(setting("max_output")) or MAX_OUTPUT
-  if max <= 0 or #text <= max then return text end
+  if max <= 0 or #text <= max then return text, text end
   local last = math.min(2000, math.floor(max / 5))
   local first = max - last
   local dir = os.getenv("TMPDIR") or os.getenv("TEMP") or os.getenv("TMP") or "/tmp"
@@ -530,12 +545,14 @@ local function cap(text, id)
     f:write(text)
     f:close()
   end
-  return head(text, first)
+  local start, finish = head(text, first), tail(text, #text - last + 1)
+  return start
     .. "\n\n[… the output is " .. #text .. " bytes; this is its first " .. first .. " and last " .. last .. "."
     .. (f and (" All of it is in " .. path .. ": read parts with read_file or search it with the shell.")
       or " Ask for less at a time.")
     .. " …]\n\n"
-    .. tail(text, #text - last + 1)
+    .. finish,
+    start .. "\n\n[… cut short" .. (f and ("; all of it is in " .. path) or "") .. " …]\n\n" .. finish
 end
 
 -- Why a server cannot be used now, for the model.
@@ -615,8 +632,12 @@ local function call(args, ctx)
     return text .. "\n\n" .. name .. " takes: " .. schema
   end
 
+  -- The screen shows only what went wrong (the result's display text).
   local problem = wrong(ref.e.parameters, a)
-  if problem then return nil, with_schema(name .. ": " .. problem) end
+  if problem then
+    local why = name .. ": " .. problem
+    return nil, with_schema(why), { display = why }
+  end
   without_empty_lists(ref.e.parameters, a)
   local ok, r = pcall(bone.mcp.call, ref.server, ref.tool, next(a) ~= nil and a or nil)
   if not ok then
@@ -629,9 +650,13 @@ local function call(args, ctx)
     end
     return nil, name .. ": " .. tostring(r):gsub("^.-:%d+: ", "")
   end
-  local text = cap(tostring(r.text or ""), ctx.call_id)
-  if r.is_error then return nil, with_schema(text ~= "" and text or (name .. " failed without saying why")) end
-  return text ~= "" and text or "(no output)"
+  local text, shown = cap(tostring(r.text or ""), ctx.call_id)
+  if r.is_error then
+    local why = text ~= "" and text or (name .. " failed without saying why")
+    return nil, with_schema(why), { display = shown ~= "" and shown or why }
+  end
+  if text == "" then return "(no output)" end
+  return text, nil, shown ~= text and { display = shown } or nil
 end
 
 -- ---- what the model is sent -------------------------------------------------
@@ -739,8 +764,8 @@ local function activate()
     if ev.is_error and ev.output:find("^Unknown tool") then
       return { output = unavailable(ref.server, (sync())) }
     end
-    local text = cap(ev.output, ev.id)
-    if text ~= ev.output then return { output = text } end
+    local text, shown = cap(ev.output, ev.id)
+    if text ~= ev.output then return { output = text, display = shown } end
   end)
 end
 

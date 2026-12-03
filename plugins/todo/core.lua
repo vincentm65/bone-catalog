@@ -2,6 +2,8 @@
 -- is the latest todo call in a chat's own history, so it cannot reach
 -- another chat.
 local MARK = { pending = "[ ]", in_progress = "[>]", completed = "[x]" }
+-- The same on screen (the result's display text; the model reads MARK).
+local SHOWN = { pending = "·", in_progress = "▸", completed = "✓" }
 -- Tool results without a todo update before the list is mentioned again.
 local STALE_AFTER = 8
 
@@ -46,22 +48,26 @@ bone.tool.register({
     required = { "items" },
   },
   needs_approval = false,
+  -- How bone shows a call: by its title, said as "updated the checklist".
+  display = { title = "title", summary = "updated the checklist", running = "updating the checklist" },
   run = function(args)
     if type(args.items) ~= "table" then return nil, "items must be a list" end
     if args.title ~= nil and (type(args.title) ~= "string" or args.title:match("^%s*$")) then
       return nil, "title must be a non-empty string"
     end
-    local out, open = {}, 0
+    local out, shown, open = {}, {}, 0
     for i, it in ipairs(args.items) do
       if type(it) ~= "table" or type(it.text) ~= "string" or it.text:match("^%s*$") or not MARK[it.status] then
         return nil, "item " .. i .. " needs text and a status: pending, in_progress or completed"
       end
       out[i] = MARK[it.status] .. " " .. it.text
+      shown[i] = SHOWN[it.status] .. " " .. it.text
       if it.status ~= "completed" then open = open + 1 end
     end
     if #out == 0 then return "list cleared" end
+    -- The nudge is for the model; the screen shows the list.
     if open > 0 then out[#out + 1] = open .. " open; mark each completed as you finish it." end
-    return table.concat(out, "\n")
+    return table.concat(out, "\n"), nil, { display = table.concat(shown, "\n") }
   end,
 })
 
@@ -88,7 +94,9 @@ bone.hook("tool_result", function(ev)
   s.since = s.since + 1
   if s.since < STALE_AFTER or ev.is_error or type(ev.output) ~= "string" then return end
   s.since = 0
-  return { output = ev.output .. "\n\n" .. reminder(s, "Mark finished items completed.") }
+  -- The reminder is for the model: the screen keeps showing the result as it was.
+  local display = type(ev.display) == "string" and ev.display or ev.output
+  return { output = ev.output .. "\n\n" .. reminder(s, "Mark finished items completed."), display = display }
 end)
 
 bone.hook("turn_end", function(ev)

@@ -145,6 +145,8 @@ local skill_tool = {
     required = { "name" },
   },
   needs_approval = false,
+  -- How bone shows a call: by the skill's name, its instructions as Markdown.
+  display = { title = "name", output = "markdown" },
   run = function(args, ctx)
     local name = tostring(args.name or "")
     local sk = bone._skills[name]

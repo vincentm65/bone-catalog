@@ -16,6 +16,19 @@ end
 
 local ANSWER_FIELDS = { "value", "values", "label", "labels", "index", "custom" }
 
+-- What the screen shows for the result: each question and its answer, not
+-- the JSON the model reads.
+local function shown(answers, cancelled)
+  local out = {}
+  for _, a in ipairs(answers) do
+    local said = a.labels or a.values or a.label or a.value
+    if type(said) == "table" then said = table.concat(said, ", ") end
+    out[#out + 1] = tostring(a.question) .. " → " .. tostring(said or "")
+  end
+  if cancelled then out[#out + 1] = "cancelled" end
+  return table.concat(out, "\n")
+end
+
 bone.tool.register({
   name = "ask_user",
   description = "Ask one or more questions and return the user's answers. "
@@ -49,6 +62,8 @@ bone.tool.register({
     required = { "questions" },
   },
   needs_approval = false,
+  -- How bone shows a call: said as "asked the user".
+  display = { summary = "asked the user", running = "asking the user" },
   run = function(args)
     if type(args.questions) ~= "table" or #args.questions == 0 then
       return nil, "questions must contain at least one question"
@@ -61,7 +76,7 @@ bone.tool.register({
       local spec = question_spec(q, i, #args.questions)
       local answer = bone.ask(spec)
       if answer == nil or answer == "cancelled" or (type(answer) == "table" and answer.cancelled) then
-        return { cancelled = true, answers = answers, cancelled_at = i }
+        return { cancelled = true, answers = answers, cancelled_at = i }, nil, { display = shown(answers, true) }
       end
       local entry = { question = q.question, type = spec.type }
       if type(answer) == "table" then
@@ -73,6 +88,6 @@ bone.tool.register({
       end
       answers[#answers + 1] = entry
     end
-    return { cancelled = false, answers = answers }
+    return { cancelled = false, answers = answers }, nil, { display = shown(answers, false) }
   end,
 })
