@@ -1191,43 +1191,6 @@
     ]
   },
   {
-    "name": "toolstrip",
-    "title": "Toolstrip",
-    "kind": "plugin",
-    "version": "1.2.0",
-    "description": "Show tool timelines and fold finished turns in the TUI and GUI; history uses equal-width segments",
-    "min_bone_version": "3.0.3",
-    "capabilities": [
-      "ui"
-    ],
-    "files": [
-      {
-        "path": "README.md",
-        "sha256": "d90cced47c9446abb417ce7278dcbcd68e2346c8acc8950728702a732b2869af"
-      },
-      {
-        "path": "gui.lua",
-        "sha256": "5881699709f9dffe69a0029f53def75531f4c2f70fb72b8b8ca9debb33bfdfe1"
-      },
-      {
-        "path": "lua/toolstrip/strip.lua",
-        "sha256": "63ab93325ec3db7e9152e94b0722be1c394fca9cf868023959b30aa8f33d9e6d"
-      },
-      {
-        "path": "manifest.json",
-        "sha256": "4063ea9e801bce4ce600798b9e8de40faba8adc8138a3bbf2d8d192dae4b9a44"
-      },
-      {
-        "path": "tui.lua",
-        "sha256": "a37cdda61f5a454b7dcf23d49d1f738114f9ddeb18e3aeb654d4f885cd77d060"
-      },
-      {
-        "path": "ui.lua",
-        "sha256": "a4f4ef815a45d39f6d6157ea76a591f55f2388625a3e56fc8f66f9c9dff67dfe"
-      }
-    ]
-  },
-  {
     "name": "usage",
     "title": "Usage",
     "kind": "plugin",
