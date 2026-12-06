@@ -154,16 +154,29 @@ local function touch(dir)
   f:close()
   return true
 end
-do
-  local now = os.time()
+-- Forgets idle sessions and unused private directories: at load, then every
+-- hour while Bone is open.
+local function sweep()
+  local function stale(s)
+    return type(s) ~= "table" or (tonumber(s.used_at) or 0) < os.time() - IDLE_LIMIT
+  end
+  -- discard() waits on rm, and a turn may take a session up meanwhile: list
+  -- them first, then look again right before each one goes.
+  local old = {}
   for sid, s in pairs(sessions) do
-    if type(s) ~= "table" or (tonumber(s.used_at) or 0) < now - IDLE_LIMIT then discard(sid) end
+    if stale(s) then old[#old + 1] = sid end
+  end
+  for _, sid in ipairs(old) do
+    if sessions[sid] ~= nil and stale(sessions[sid]) then discard(sid) end
   end
   bone.system("for d in /tmp/bone3-claude-code.* " .. quote(config_dir() .. "/projects") .. "/-tmp-bone3-claude-code-*; do"
     .. ' [ -d "$d" ] && [ -z "$(find "$d" -mmin -' .. math.floor(IDLE_LIMIT / 60) .. ' -print -quit 2>/dev/null)" ]'
     .. ' && rm -rf -- "$d"; done; true', { timeout = 10000 })
   save()
 end
+sweep()
+-- bone.timer is newer than some Bones: there the sweep runs at load only.
+if bone.timer then bone.timer.every(3600 * 1000, sweep) end
 
 local function message_key(m)
   -- Ignore display-only metadata/reasoning; compare the actual Bone transcript.
