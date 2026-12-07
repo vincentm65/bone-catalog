@@ -199,11 +199,26 @@ built from it, so link it there too
 
 | Pass | Pulled | Net lines | Branch |
 |---|---|---|---|
+| 1206 | First pass; also brings the garden itself (this file, garden.sh, the gate, ab.py journeys in the TUI and the desktop app). **Housekeeping**, each A/B `same` in both apps with its probes reached: files (tlook.lua unused require, ffmpeg.fetch unused local, mesh.lua unused `bit` and `M.EXTENSIONS`, text.lua `for_preview` and `PREVIEW_LIMIT`), fork (browse takes its valid check), mcp (inline `plural`), prompt-suggestions (`M.allows`, gui's second `install()`, inline `suggestion_for`, one shared `lua/prompt_decorate.lua`), notebook (unused `unpack`), the session_data.lua header, READMEs (root, review, term, todo, notebook), gen-index.sh, dead test helpers, tests/tmuxlib.py and tests/deepcopy.lua. **Fixes** asked for by the user, each failing on OLD and passing on NEW: subagent 3.4.1 (agents never get ask_user), files (live refresh shows a change made in the first seconds after a folder is read). Versions: files 3.9.1, fork 1.2.2, mcp 1.6.1, prompt-suggestions 1.1.6, review 2.0.2, term 1.5.2, todo 1.5.1; themes not bumped. | −74 in packages (housekeeping alone about −91), gen-index.sh −5; tests +1730 | garden-1206 |
 
 ## Ask
 
 Waiting on the user. Answered items move to Do in the next pass or are struck.
 
+- **dev-preview** (1206): drop the package? Branch `dev-preview-removal` (eec59da, on 0c2f392) removes it and its catalog entry. Installed copies stay: the updater only offers listed entries. bone3 `docs/plans/garden.md:184` still names it.
+- **capabilities manifest field** (1206): nothing reads it (bone3, Android), but dropping it touches 27 manifests, each needing a bump. Commit 61d40c2 in garden-1206's history (reverted there by 48379b2). Do it when those packages are bumped anyway?
+- **mcp brief cut** (1206): `9039d33` on `garden-1206-b` makes ui's brief keep a whole character that ends exactly at the cut ("ab…" for "abé" at 4 bytes), as core's does. Tested (A/B differs only there, in both apps); left out as a change users see.
+- **Not pulled** (1206, garden-a's items 5-10): buffer/ui dead code, the look.lua funnel, the `exists()` and `quoted()` (Windows) copies, windows `reveal_panel` and exports, term's mux CSI.
+
 ## Found
 
 Bugs and larger ideas seen while weeding. Not garden work.
+
+- web_search: a cancelled search still starts instant_answer (`plugins/web_search/core.lua`: `run()` falls through after `ddgs_search` returns "web search cancelled"); bone aborts the request, so the user sees "cancelled" either way. User: leave it (1206).
+- recap: a reply with no result and no error adds an empty "Recap: " line (`plugins/recap/ui.lua:36-38`). User: leave it (1206).
+- `/archive` in the code, notebook, prism and zen TUIs (`lua/bone/ui/session_data.lua:39-45`) and codex-app (`lua/bone/ui/sessions.lua:55`) only sets local state, so the chat isn't archived in the core (predicted from the code, not played). User: leave it (1206).
+- mcp: core and ui cut the brief by different rules (fix in Ask).
+- files live refresh: with hidden files off, a dotfile change re-reads the folder (the raw list includes it), as it already did after the first poll before the 1206 fix.
+- bone3 `crates/bone/tests/views.rs:168-202` tests a TodoDone element the todo plugin no longer uses (it draws ElementDone and ElementStrong).
+- bone3 `docs/plans/codebase-review.md` plans to use files' `text.lua` `for_preview`, removed in 1206 as dead (5218965); restore it from there if that plan goes ahead.
+- `tests/journeys/term.py` and `windows.py` were written in 1206 but didn't pass twice; kept on branch `garden-1206-journeys`.
