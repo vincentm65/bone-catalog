@@ -1,7 +1,7 @@
 # Terminal
 
 Interactive local shells and commands in pseudo-terminal panels (Unix). Nothing
-is sent to a model. Requires Bone **3.0.3** or newer; install this directory as
+is sent to a model. Requires Bone **3.0.10** or newer; install this directory as
 `~/.bone/plugins/term` and load it with `/plugins load term`.
 
 `/term` and **ctrl+]** open one terminal panel with **tabs and split panes**, in
