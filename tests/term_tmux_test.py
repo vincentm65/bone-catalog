@@ -2,7 +2,7 @@
 """Isolated Unix PTY test: BONE_BIN=/path/to/bone python3 tests/term_tmux_test.py.
 Requires tmux. Uses a temporary config/project and traps every model call.
 """
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 import json
 import os
@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import tmuxlib
 
 ROOT = Path(__file__).resolve().parents[1]
 binary = os.environ.get("BONE_BIN") or shutil.which("bone")
@@ -22,31 +23,10 @@ name = "bone-term-test-" + str(os.getpid())
 requests = []
 
 
-class Model(BaseHTTPRequestHandler):
-    def do_POST(self):
-        requests.append(self.path)
-        self.send_error(500, "No model calls allowed")
-
-    def log_message(self, *args):
-        pass
-
-
-def tmux(*args):
-    return subprocess.check_output(["tmux", *args], text=True)
-
-
-def screen():
-    return tmux("capture-pane", "-p", "-N", "-t", name + ":0.0")
-
-
-def wait(text, absent=False):
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        snapshot = screen()
-        if (text not in snapshot) if absent else (text in snapshot):
-            return snapshot
-        time.sleep(0.1)
-    raise AssertionError("waiting for " + repr(text) + "\n" + screen())
+Model = tmuxlib.model_handler(requests)
+tmux = tmuxlib.runner()
+screen = tmuxlib.pane(tmux, name + ":0.0")
+wait = tmuxlib.waiter(screen)
 
 
 def send(text):

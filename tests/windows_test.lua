@@ -1,11 +1,7 @@
 -- Run from catalog root: luajit tests/windows_test.lua [plugins/windows]
 local root = arg[1] or "plugins/windows"
-local function copy(value)
-  if type(value) ~= "table" then return value end
-  local out = {}
-  for k, v in pairs(value) do out[k] = copy(v) end
-  return out
-end
+package.path = "tests/?.lua;" .. package.path
+local copy = require("deepcopy")
 local buffers, current, opens = {}, 0, 0
 local function reset()
   buffers, current, opens = { [0] = { chat = 0, new = true, items = 0, draft = "draft zero" } }, 0, 0

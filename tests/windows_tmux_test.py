@@ -3,7 +3,7 @@
 Run: BONE_BIN=/path/to/bone python3 tests/windows_tmux_test.py
 Only a disposable config/project and uniquely named tmux session are used.
 """
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 import json
 import os
@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import tmuxlib
 
 ROOT = Path(__file__).resolve().parents[1]
 binary = os.environ.get("BONE_BIN") or shutil.which("bone")
@@ -24,17 +25,8 @@ requests = []
 BROKEN = "WINDOWS_TEST_REJECT_READY"
 
 
-class Model(BaseHTTPRequestHandler):
-    def do_POST(self):
-        requests.append(self.path)
-        self.send_error(500, "No model calls allowed")
-
-    def log_message(self, *args):
-        pass
-
-
-def tmux(*args):
-    return subprocess.check_output(["tmux", *args], text=True)
+Model = tmuxlib.model_handler(requests)
+tmux = tmuxlib.runner()
 
 
 def wait_report(tag, predicate=lambda r: True):

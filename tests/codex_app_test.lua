@@ -12,12 +12,8 @@ local function find(list, name)
     elseif e == name then return e end
   end
 end
-local function copy(value)
-  if type(value) ~= "table" then return value end
-  local out = {}
-  for k, v in pairs(value) do out[k] = copy(v) end
-  return out
-end
+package.path = "tests/?.lua;" .. package.path
+local copy = require("deepcopy")
 
 package.loaded["bone.ui.sessions"] = { toggle = noop, open = noop }
 bone = {

@@ -6,6 +6,7 @@ Uses a scripted local provider and keeps screen captures in its temp config.
 """
 from pathlib import Path
 import json, os, shlex, shutil, socket, subprocess, tempfile, time
+import tmuxlib
 
 root = Path(__file__).resolve().parents[1]
 binary = os.environ.get("BONE_BIN") or shutil.which("bone3") or shutil.which("bone")
@@ -19,12 +20,8 @@ name = "bone-todo-test-" + str(os.getpid())
 serial, events, screens, client = 0, [], [], None
 
 
-def tmux(*args):
-    return subprocess.check_output(["tmux", *args], text=True)
-
-
-def screen():
-    return tmux("capture-pane", "-p", "-N", "-t", name + ":0.0")
+tmux = tmuxlib.runner()
+screen = tmuxlib.pane(tmux, name + ":0.0")
 
 
 def drawer():

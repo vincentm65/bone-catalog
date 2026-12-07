@@ -7,6 +7,7 @@ world. Screen captures are kept in the temporary config directory.
 """
 from pathlib import Path
 import json, os, shlex, shutil, socket, subprocess, sys, tempfile, time
+import tmuxlib
 
 root = Path(__file__).resolve().parents[1]
 binary = os.environ.get("BONE_BIN") or shutil.which("bone3") or shutil.which("bone")
@@ -74,12 +75,8 @@ bone.config.provider = "test"
 ''')
 
 
-def tmux(*args):
-    return subprocess.check_output(["tmux", "-L", name, *args], text=True)
-
-
-def screen():
-    return tmux("capture-pane", "-p", "-N", "-t", name + ":0.0")
+tmux = tmuxlib.runner("-L", name)
+screen = tmuxlib.pane(tmux, name + ":0.0")
 
 
 def wait(predicate, label, timeout=20):

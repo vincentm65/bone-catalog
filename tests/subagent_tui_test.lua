@@ -1,10 +1,8 @@
 -- Run from the catalog root: luajit tests/subagent_tui_test.lua
 local commands, handlers, notices, requests = {}, {}, {}, {}
 local settings, next_id, next_handler, popup, popup_id = nil, 0, 0
-local function copy(v)
-  if type(v) ~= "table" then return v end
-  local out = {}; for k, x in pairs(v) do out[k] = copy(x) end; return out
-end
+package.path = "tests/?.lua;" .. package.path
+local copy = require("deepcopy")
 local function finish(err)
   local r = requests[#requests]
   assert(r)
