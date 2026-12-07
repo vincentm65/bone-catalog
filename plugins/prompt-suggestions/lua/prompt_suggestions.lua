@@ -95,8 +95,8 @@ local function transient(err)
   end
 end
 
--- The prompt gates shared by suffix and allows: the chat the prompt belongs
--- to, or nil when nothing may show there.
+-- The prompt gates for suffix: the chat the prompt belongs to, or nil when
+-- nothing may show there.
 local function eligible(ctx)
   if type(ctx) ~= "table" or type(ctx.text) ~= "string" or type(ctx.cursor) ~= "table" then
     return nil
@@ -121,9 +121,6 @@ local function suffix(ctx)
     return suggestion:sub(#ctx.text + 1)
   end
 end
-
--- Same prompt gates as suffix, without requiring a prediction yet.
-function M.allows(ctx) return eligible(ctx) ~= nil end
 
 function M.suffix(ctx) return suffix(ctx) end
 -- The prediction for `ctx`'s chat (default: the chat on screen).
