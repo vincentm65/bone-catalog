@@ -128,7 +128,7 @@
     "name": "claude-code",
     "title": "Claude Code",
     "kind": "plugin",
-    "version": "1.3.5",
+    "version": "1.3.6",
     "description": "Claude subscription model provider through your installed Claude Code CLI; Bone retains tools and approvals",
     "min_bone_version": "3.0.0",
     "capabilities": [
@@ -142,11 +142,11 @@
       },
       {
         "path": "core.lua",
-        "sha256": "3a5a81a8082f20cce2798160825720c5c488c50ee686a5fbbb789c839bda4c69"
+        "sha256": "6fc9d0ab62215b58259942930da2cd3e517fd5b4082970e83436f59acde1dfe6"
       },
       {
         "path": "manifest.json",
-        "sha256": "d52b51935a5ca5ea7dccd8177205d8884e55c690025e3c566b75fedd1973bc58"
+        "sha256": "a991f791bbe658c4b6c54dacefc908e4861c943ab9481b452c334849ad4d67c8"
       },
       {
         "path": "ui.lua",
