@@ -94,6 +94,10 @@ local function spec_for(c)
     tools = spec.tools or tool_list(setting("tools")),
   }
 end
+-- Only the chat the user is in asks the user: an agent's question would reach
+-- them out of nowhere, so agents never get ask_user, whatever their setup
+-- allows, and put questions to main instead.
+local MAIN_ONLY = { ask_user = true }
 local function allowed(spec, name)
   if not spec.tools then return true end
   for _, tool in ipairs(spec.tools) do
@@ -530,7 +534,8 @@ bone.hook("request", function(ev)
   local talks = c ~= nil or setting("cross_session") == true
   local tools = {}
   for _, t in ipairs(ev.tools or {}) do
-    if allowed(spec, t.name) and (t.name ~= "subagent" or not deep or talks) then
+    if allowed(spec, t.name) and not (c and MAIN_ONLY[t.name])
+      and (t.name ~= "subagent" or not deep or talks) then
       if t.name == "subagent" then
         -- Nothing here changes from turn to turn, so the provider's
         -- prompt cache keeps the tool definitions: who is running is
@@ -539,7 +544,8 @@ bone.hook("request", function(ev)
         if c then
           t.description = t.description .. "\n\nYou are the sub-agent " .. (c.name or "agent")
             .. ". Agents you start, and idle ones you message, answer in the call itself. "
-            .. "to = \"main\" messages the chat this task started in; list = true shows the other agents."
+            .. "to = \"main\" messages the chat this task started in; list = true shows the other agents. "
+            .. "You cannot ask the user: put questions for them to main, or say in your answer what needs deciding."
         end
         if deep then
           t.description = t.description .. "\n\nYou cannot start new sub-agents: "
@@ -579,6 +585,10 @@ end)
 -- Also enforce whitelists on calls, not just advertised tool definitions.
 bone.hook("tool_call", function(ev)
   local c = child_of(ev.session_id)
+  if c and MAIN_ONLY[ev.name] then
+    return { deny = "sub-agents cannot ask the user: message main with the question "
+      .. "(subagent, to = \"main\"), or say in your answer what needs deciding" }
+  end
   if c and not allowed(spec_for(c), ev.name) then
     return { deny = "tool " .. ev.name .. " is not allowed for this sub-agent" }
   end

@@ -24,6 +24,9 @@ one (or select it and press enter) to open its transcript.
   chat's other answers that turn). Agents can message each other and `main`
   the same way; messages read `From <name>:`. An agent too deep to start new
   agents can still message.
+- **Only main asks you:** agents never get `ask_user`, whatever their tools
+  allow. An agent puts a question for you to `main`, which can ask you and
+  message the answer back, or says in its answer what needs deciding.
 - **List:** `list = true` shows who the caller can message, busy or idle: the
   agents on its task (all of them, however many), plus `main` for an agent.
   It is asked for, not put in the tool description, so the provider's
