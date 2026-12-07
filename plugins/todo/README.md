@@ -22,11 +22,10 @@ click it to show the whole list, and click any entry of the whole list to
 collapse it again. The terminal always shows the whole list. Pointer clicks
 do not edit the list.
 Completed items have checkmarks in the theme's green (its Success color) and muted,
-struck-through text; the active item is bold with an accent-colored arrow. A
-colorscheme or config that defines `TodoCheck`, `TodoDone` or `TodoActive`
-keeps its own. Native strikethrough
-in the terminal requires a Bone build supporting `bone.hl.set(..., { strikethrough = true })`
-and a terminal that supports SGR 9. The desktop app draws the same strike.
+struck-through text (`ElementDone`); the active item is bold with an accent-colored
+arrow (`ElementStrong`). Both are defaults, so a colorscheme that defines either keeps
+its own. Native strikethrough needs a terminal that supports SGR 9. The desktop app
+draws the same strike.
 The tool never makes the model keep working or queues another turn.
 
 While items are open, the `todo` result ends with a one-line nudge to mark
