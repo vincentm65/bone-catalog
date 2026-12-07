@@ -14,7 +14,6 @@
 bone.ui.clear()
 bone.colorscheme("black")
 
-local unpack = table.unpack or unpack
 local M = 10 -- margin width: "Out[123]: " and every body row starts here
 
 -- ---- paper -----------------------------------------------------------------
