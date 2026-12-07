@@ -1,9 +1,7 @@
 -- Standalone Lua/LuaJIT fixtures; no bone server or third-party modules required.
 -- Run from catalog root: luajit tests/fork_test.lua
-local function copy(v)
-  if type(v) ~= "table" then return v end
-  local out = {}; for k, x in pairs(v) do out[k] = copy(x) end; return out
-end
+package.path = "tests/?.lua;" .. package.path
+local copy = require("deepcopy")
 local rpc, sessions, saved, creates = {}, {}, 0, 0
 local state = {}
 local function fixture()

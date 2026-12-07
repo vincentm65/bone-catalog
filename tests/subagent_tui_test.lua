@@ -1,10 +1,8 @@
 -- Run from the catalog root: luajit tests/subagent_tui_test.lua
 local commands, handlers, notices, requests = {}, {}, {}, {}
 local settings, next_id, next_handler, popup, popup_id = nil, 0, 0
-local function copy(v)
-  if type(v) ~= "table" then return v end
-  local out = {}; for k, x in pairs(v) do out[k] = copy(x) end; return out
-end
+package.path = "tests/?.lua;" .. package.path
+local copy = require("deepcopy")
 local function finish(err)
   local r = requests[#requests]
   assert(r)
@@ -147,12 +145,6 @@ local function field(index, value)
   if index == 3 and #requests == before then error("system save added no request\n" .. render()) end
   local spec = settings and settings.reviewer
   if not spec then error("field " .. index .. " did not save; notices=" .. tostring(notices[#notices] and notices[#notices][1])) end
-end
-local function error_has(text)
-  local notice = notices[#notices]
-  if not notice then error("no notice") end
-  local message = tostring(notice[1])
-  assert(message:find(text, 1, true), message)
 end
 -- Empty list and all terminal sizes, including an extremely narrow popup.
 command()

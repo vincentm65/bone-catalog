@@ -4,7 +4,7 @@ Run: BONE_BIN=/path/to/bone python3 tests/codex_app_tmux_test.py
 A test-only command reproduces ask_user's deep-copy/swap/saved-table restore;
 all layout rendering, geometry and margin updates come from the real library.
 """
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 import json
 import os
@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import tmuxlib
 
 ROOT = Path(__file__).resolve().parents[1]
 binary = os.environ.get("BONE_BIN") or shutil.which("bone3") or shutil.which("bone")
@@ -24,21 +25,9 @@ name = "bone-codex-app-test-" + str(os.getpid())
 requests = []
 
 
-class Model(BaseHTTPRequestHandler):
-    def do_POST(self):
-        requests.append(self.path)
-        self.send_error(500, "No model calls allowed")
-
-    def log_message(self, *args):
-        pass
-
-
-def tmux(*args):
-    return subprocess.check_output(["tmux", *args], text=True)
-
-
-def screen():
-    return tmux("capture-pane", "-p", "-N", "-t", name + ":0.0")
+Model = tmuxlib.model_handler(requests)
+tmux = tmuxlib.runner()
+screen = tmuxlib.pane(tmux, name + ":0.0")
 
 
 def key(value):

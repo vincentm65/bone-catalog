@@ -2,8 +2,6 @@
 
 A session as a computational notebook: numbered cells and an execution log.
 
-computational notebook printed on paper.
-
 * Every exchange is a numbered cell: `In [n]:` / `Out[n]:` hang in a
 left margin and all text shares one column to the right of it.
 * Tool calls are an execution log: aligned columns for status, verb,

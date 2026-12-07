@@ -1,10 +1,6 @@
 {
   "version": "3.4.0",
   "description": "Delegate tasks to sub-agents that run in sessions of their own",
-  "capabilities": [
-    "tool",
-    "ui"
-  ],
   "title": "Subagents",
   "settings": [
     {

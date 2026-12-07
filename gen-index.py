@@ -32,7 +32,6 @@ def main() -> None:
             "version": manifest.get("version", "1.0.0"),
             "description": manifest.get("description", ""),
             "min_bone_version": manifest.get("min_bone_version", "0.1.0"),
-            "capabilities": manifest.get("capabilities", []),
             "files": files,
         }
         # The systems it runs on ("linux", "macos", "windows"); none: all.

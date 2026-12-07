@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolated live TUI test; requires tmux. Run with BONE_BIN=/path/to/bone."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 import json
 import os
@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import tmuxlib
 
 ROOT = Path(__file__).resolve().parents[1]
 binary = os.environ.get("BONE_BIN") or shutil.which("bone")
@@ -19,31 +20,10 @@ name = "bone-shell-test-" + str(os.getpid())
 requests = []
 
 
-class Model(BaseHTTPRequestHandler):
-    def do_POST(self):
-        requests.append(self.path)
-        self.send_error(500, "No model calls allowed")
-
-    def log_message(self, *args):
-        pass
-
-
-def tmux(*args):
-    return subprocess.check_output(["tmux", *args], text=True)
-
-
-def screen():
-    return tmux("capture-pane", "-p", "-N", "-t", name + ":0.0")
-
-
-def wait(text):
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        snapshot = screen()
-        if text in snapshot:
-            return snapshot
-        time.sleep(0.1)
-    raise AssertionError("waiting for " + repr(text) + "\n" + screen())
+Model = tmuxlib.model_handler(requests)
+tmux = tmuxlib.runner()
+screen = tmuxlib.pane(tmux, name + ":0.0")
+wait = tmuxlib.waiter(screen)
 
 
 def command(text):

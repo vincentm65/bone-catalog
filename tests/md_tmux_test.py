@@ -11,7 +11,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
-import time
+import tmuxlib
 
 ROOT = Path(__file__).resolve().parents[1]
 binary = os.environ.get("BONE_BIN") or shutil.which("bone3") or shutil.which("bone")
@@ -20,22 +20,9 @@ if not binary:
 name = "bone-md-test-" + str(os.getpid())
 
 
-def tmux(*args):
-    return subprocess.check_output(["tmux", *args], text=True)
-
-
-def screen():
-    return tmux("capture-pane", "-p", "-N", "-t", name + ":0.0")
-
-
-def wait(text, absent=False):
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        snapshot = screen()
-        if (text not in snapshot) if absent else (text in snapshot):
-            return snapshot
-        time.sleep(0.1)
-    raise AssertionError("waiting for " + repr(text) + "\n" + screen())
+tmux = tmuxlib.runner()
+screen = tmuxlib.pane(tmux, name + ":0.0")
+wait = tmuxlib.waiter(screen)
 
 
 def command(text):

@@ -72,7 +72,6 @@ local function load()
   dofile("plugins/term/tui.lua") -- the desktop app loads gui.lua, which adds nothing
   return require("bone.ui.terminal")
 end
-local function command(args) return commands.term.fn({ args = args }) end
 local function paste(text, context)
   for _, ev in pairs(events) do if ev.name == "paste" then ev.fn({ text = text, context = context or "panel" }) end end
 end

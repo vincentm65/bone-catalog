@@ -117,7 +117,7 @@ with tempfile.TemporaryDirectory(prefix="bone-subagent-tmux-") as raw:
         }
         saved = json.loads(settings_path.read_text())
         assert saved["subagent"]["agents"] == {"smoke": expected}, saved
-        assert saved["setup"]["skipped"] is True, saved
+        assert "skipped" not in saved.get("setup", {}), saved  # setup.lua:134 clears the flag once a provider is configured
         keys("Escape")
         wait("n new · r rename", absent=True)
         command("/subagents smoke")

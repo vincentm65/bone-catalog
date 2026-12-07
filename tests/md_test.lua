@@ -155,11 +155,6 @@ local function fixture(opts)
   end
   return f
 end
-local function long_document()
-  local lines = {}
-  for i = 1, 80 do lines[i] = string.format("ROW%02d", i) end
-  return table.concat(lines, "\n")
-end
 local tests = {}
 local function test(name, fn) tests[#tests + 1] = { name, fn } end
 
