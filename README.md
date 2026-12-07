@@ -6,7 +6,7 @@ install or update packages directly into `~/.bone/plugins`. Every package is a n
 plugin and may contain a `core.lua` half, a `ui.lua` half (the TUI and the GUI),
 a frontend file (`tui.lua` or `gui.lua`), shared `lua/`
 modules, colors, documentation, and tests. Packages are installed by copying
-their directory to `~/.bone/plugins/<name>`; the runtime's `/plugin` command
+their directory to `~/.bone/plugins/<name>`; the runtime's `/plugins` command
 then controls loading and unloading.
 
 The catalog deliberately keeps distribution separate from execution. `catalog.json`

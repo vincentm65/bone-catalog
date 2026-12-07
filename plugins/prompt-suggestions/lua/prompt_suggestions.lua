@@ -95,8 +95,8 @@ local function transient(err)
   end
 end
 
--- The prompt gates shared by suffix and allows: the chat the prompt belongs
--- to, or nil when nothing may show there.
+-- The prompt gates for suffix: the chat the prompt belongs to, or nil when
+-- nothing may show there.
 local function eligible(ctx)
   if type(ctx) ~= "table" or type(ctx.text) ~= "string" or type(ctx.cursor) ~= "table" then
     return nil
@@ -109,21 +109,14 @@ local function eligible(ctx)
   return session
 end
 
-local function suggestion_for(ctx)
+local function suffix(ctx)
   local session = eligible(ctx)
   local entry = session and session.session_id and entries[session.session_id]
-  return entry and entry.suggestion or nil
-end
-
-local function suffix(ctx)
-  local suggestion = suggestion_for(ctx)
+  local suggestion = entry and entry.suggestion or nil
   if suggestion and suggestion:sub(1, #ctx.text) == ctx.text and #suggestion > #ctx.text then
     return suggestion:sub(#ctx.text + 1)
   end
 end
-
--- Same prompt gates as suffix, without requiring a prediction yet.
-function M.allows(ctx) return eligible(ctx) ~= nil end
 
 function M.suffix(ctx) return suffix(ctx) end
 -- The prediction for `ctx`'s chat (default: the chat on screen).

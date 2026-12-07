@@ -98,8 +98,7 @@ local function rows(origin, tree, infos)
   return out
 end
 
-local function browse(origin, token)
-  local function valid() return alive and serial == token and current() == origin end
+local function browse(origin, valid)
   local tree
   local opts = { prompt = "Fork from a message", loading = true, width = 96, height = 6,
     format = function(row) return row.text end,
@@ -149,8 +148,8 @@ bone.cmd.create("fork", function(c)
   serial = serial + 1
   local token = serial
   close(); pending = nil
-  if arg == "" then return browse(origin, token) end
   local function valid() return alive and serial == token and current() == origin end
+  if arg == "" then return browse(origin, valid) end
   bone.rpc.call("fork.tree", { session_id = origin }, function(tree, err)
     if not valid() then return end
     if err or not tree then return notify(err or "no result") end
