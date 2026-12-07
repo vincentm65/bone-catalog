@@ -84,8 +84,9 @@ a test that already fails there is noted, not blamed on a pull.
 
 **A/B journeys.** `tests/ab.py` plays a journey twice on the old code and
 once on the new, each time in a fresh config with the same path, through a
-headless bone and its TUI in tmux, with a scripted model. It compares the
-screens the journey captures and reports `same`, `differs` (with a diff) or
+headless bone and its TUI in a private tmux server, with a scripted model and
+a home of its own (nothing of `~/.bone` is read). It compares the screens the
+journey captures, text and colors, and reports `same`, `differs` (with a diff) or
 `unstable` (the old code differed from itself, so the journey needs a firmer
 wait or a mask). A Lua error on any screen, or in the core's stderr, fails
 the run.
@@ -113,11 +114,12 @@ Worktrees live in `~/.cache/catalog-worktrees/` only while a pass runs:
 the old side of every A/B run, and `garden-a` and `garden-b` are gardener
 slots. The bone binary is pinned for the whole pass: copy bone3's
 `target/release/bone` to `~/.cache/catalog-worktrees/bone` and use it as
-`BONE_BIN`.
+`BONE_BIN`. Some tests read bone3 at `../bone3`, so link it there too
+(`ln -s ~/projects/bone3 ~/.cache/catalog-worktrees/bone3`).
 
 1. **Prepare.** If an earlier `garden-MMDD` branch is unmerged, ask the user
    whether to build on it or drop it. Add `garden` and `base`, pin the
-   binary, and run `./garden.sh > /tmp/catalog-garden-MMDD.txt` in
+   binary, link bone3, and run `./garden.sh > /tmp/catalog-garden-MMDD.txt` in
    `garden`.
 2. **Scout** (parallel, read-only): one subagent per bed with the scout brief.
    Meanwhile run the gate in `garden` for a baseline.
