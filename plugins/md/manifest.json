@@ -2,5 +2,6 @@
   "title": "Markdown",
   "version": "1.2.0",
   "description": "Search project Markdown files and read themed previews in a large popup",
-  "min_bone_version": "3.0.4"
+  "min_bone_version": "3.0.4",
+  "capabilities": ["command", "ui", "system"]
 }
