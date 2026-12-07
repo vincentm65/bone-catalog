@@ -226,7 +226,7 @@
     "kind": "tui",
     "version": "1.0.3",
     "description": "The standard UI dressed like the Codex desktop app in bone's colors: centered thread, message bubbles, a composer card",
-    "min_bone_version": "3.0.3",
+    "min_bone_version": "3.0.4",
     "capabilities": [],
     "files": [
       {
@@ -239,7 +239,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "d6dc2ec4b41f9ea69a2d0185656d4154fedc4c6419d850b1f36499881a14c7f2"
+        "sha256": "996f775b5e6aaf2deecce6f3c4c528a6e18dfd7e3ae48d96249f9590c55687af"
       },
       {
         "path": "tui/defaults.lua",
