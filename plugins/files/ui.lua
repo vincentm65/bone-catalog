@@ -462,13 +462,26 @@ function act.sort_by(by)
   redraw()
 end
 
+--- What a folder holds, as one word: its names, kinds, sizes and times.
+local function folder_mark(list)
+  local parts = {}
+  for i, e in ipairs(list) do
+    parts[i] = e.name .. "\0" .. e.type .. "\0" .. tostring(e.size) .. "\0" .. tostring(e.modified)
+  end
+  return table.concat(parts, "\1")
+end
+
 --- What is in `dir`, folders first: read once and kept, so expanding a folder
---- again is free and `r` is what throws the readings away.
+--- again is free and `r` is what throws the readings away. The live refresh's
+--- baseline is taken here, from the raw listing, as the folder was read: a
+--- change made after this read must show, not become the baseline.
 local function read_dir(dir, force)
   local held = listing.read[dir]
   if held and not force then return held end
   local list, err = bone.fs.list(dir)
   if not list then return nil, tostring(err or ("cannot read " .. dir)) end
+  act.polled = act.polled or {}
+  act.polled[dir] = folder_mark(list)
   local entries, files = {}, false
   for _, entry in ipairs(list) do
     if listing.hidden or entry.name:sub(1, 1) ~= "." then
@@ -4248,17 +4261,6 @@ close_panel = function()
   if panel and panel:is_open() then panel:close() end
 end
 
---- There is no session-switch event: watch the session while the panel is open,
---- and start again when its folder is a different one.
---- What a folder holds, as one word: its names, kinds, sizes and times.
-local function folder_mark(list)
-  local parts = {}
-  for i, e in ipairs(list) do
-    parts[i] = e.name .. "\0" .. e.type .. "\0" .. tostring(e.size) .. "\0" .. tostring(e.modified)
-  end
-  return table.concat(parts, "\1")
-end
-
 local POLL_DIRS = 40     -- the most folders looked at each time
 local POLL_ENTRIES = 3000 -- a folder with more than this is left to `r`
 
@@ -4329,6 +4331,8 @@ function act.poll()
   end
 end
 
+--- There is no session-switch event: watch the session while the panel is open,
+--- and start again when its folder is a different one.
 local function watch(token)
   bone.defer(500, function()
     if token ~= watcher or not panel or not panel:is_open() then return end
