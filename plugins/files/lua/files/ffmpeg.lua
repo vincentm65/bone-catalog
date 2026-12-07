@@ -108,7 +108,6 @@ end
 --- Fetch ffmpeg and ffprobe into the plugin's folder. `progress(bytes)`
 --- while it downloads; `done(true)` or `done(nil, why)`.
 function M.fetch(plan, progress, done)
-  local dir = P.cache("ffmpeg")
   local bin = M.bin_dir()
   local tmp = P.cache("ffmpeg", "download")
   local script
