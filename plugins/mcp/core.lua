@@ -73,10 +73,6 @@ local function sorted(t)
   return keys
 end
 
-local function plural(n, word)
-  return n .. " " .. word .. (n == 1 and "" or "s")
-end
-
 -- `s` up to byte `i`, ending on a whole character.
 local function head(s, i)
   while i > 0 do
@@ -436,7 +432,7 @@ local function search(args, ctx)
       for tool in pairs(cache[server]) do
         if state_of(server, tool) ~= "off" then n = n + 1 end
       end
-      counts[#counts + 1] = server .. " (" .. plural(n, "tool") .. ")"
+      counts[#counts + 1] = server .. " (" .. n .. " tool" .. (n == 1 and "" or "s") .. ")"
     end
     return "No MCP tool matches " .. string.format("%q", query) .. ". Servers: "
       .. (#counts > 0 and table.concat(counts, ", ") or "none connected yet")
