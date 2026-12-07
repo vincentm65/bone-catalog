@@ -91,6 +91,96 @@ ERRORS = re.compile(r"Lua error|stack traceback|garden-probe|attempt to (call|in
 LEFTOVERS = ("core stderr", "desktop stderr", "desktop Lua errors")
 DOTS = re.compile(r"[⠀-⣿\s]*[⠀-⣿][⠀-⣿\s]*")
 
+ESC = chr(27)
+# Codes that switch an attribute off, and the ones each switches off.
+SGR_OFF = {"22": ("1", "2"), "23": ("3",), "25": ("5", "6"), "27": ("7",), "28": ("8",), "29": ("9",),
+           "55": ("53",)}
+
+
+class Style:
+    """A terminal cell's style as the SGR escapes before it leave it: tmux sends
+    one only where the style changes, so one look can come with other escapes."""
+
+    def __init__(self, fg=None, bg=None, ul=None, attrs=frozenset()):
+        self.fg, self.bg, self.ul, self.attrs = fg, bg, ul, attrs
+
+    def apply(self, params):
+        """The style after an escape with these parameters ("1;38;2;7;7;7")."""
+        fg, bg, ul, attrs = self.fg, self.bg, self.ul, set(self.attrs)
+        tokens = params.split(";")
+        i = 0
+        while i < len(tokens):
+            token = tokens[i]
+            head, _, sub = token.partition(":")
+            code = int(head) if head.isdigit() else -1
+            if token in ("", "0"):
+                fg = bg = ul = None
+                attrs = set()
+            elif head in ("38", "48", "58"):
+                if sub:  # 38:2::r:g:b, 38:2:r:g:b or 38:5:n
+                    bits = sub.split(":")
+                    color = ";".join([bits[0]] + (bits[-3:] if bits[0] == "2" else bits[1:2]))
+                elif tokens[i + 1:i + 2] == ["5"]:
+                    color, i = ";".join(tokens[i + 1:i + 3]), i + 2
+                elif tokens[i + 1:i + 2] == ["2"]:
+                    color, i = ";".join(tokens[i + 1:i + 5]), i + 4
+                else:
+                    color = "?"
+                color = head + ";" + color
+                if head == "38":
+                    fg = color
+                elif head == "48":
+                    bg = color
+                else:
+                    ul = color
+            elif 30 <= code <= 37 or 90 <= code <= 97:
+                fg = head
+            elif 40 <= code <= 47 or 100 <= code <= 107:
+                bg = head
+            elif code in (39, 49, 59):
+                fg, bg, ul = (None if code == 39 else fg), (None if code == 49 else bg), (None if code == 59 else ul)
+            elif head in ("4", "21", "24"):
+                attrs = {a for a in attrs if a.partition(":")[0] != "4"}
+                kind = "2" if head == "21" else (sub or "1") if head == "4" else "0"
+                if kind != "0":
+                    attrs.add("4" if kind == "1" else "4:" + kind)
+            elif head in SGR_OFF:
+                attrs -= set(SGR_OFF[head])
+            else:
+                attrs.add(token)
+            i += 1
+        return Style(fg, bg, ul, frozenset(attrs))
+
+    def look(self, ch, dots=False):
+        """What shows of this style on `ch`, as SGR parameters: none on a run
+        of braille (`dots`: spinners, the empty chat's animated dots), and
+        only the background on a blank, unless it is reversed or lined."""
+        if dots and not ch.isspace():
+            return "~"
+        lined = any(a.partition(":")[0] in ("4", "7", "9", "53") for a in self.attrs)
+        if ch.isspace() and not lined:
+            return self.bg or "0"
+        return ";".join(sorted(self.attrs) + [c for c in (self.fg, self.bg, self.ul) if c]) or "0"
+
+
+def canonical_styled(text, masked):
+    """`text` with escapes, `masked` applied to the text between them, and
+    one escape before every cell whose look differs from the cell before's."""
+    style, shown, out = Style(), "0", []
+    for part in re.split("(%s)" % SGR, text):
+        if part.startswith(ESC):
+            style = style.apply(part[2:-1])
+            continue
+        dots = DOTS.fullmatch(part) is not None
+        for ch in masked(part):
+            if ch != "\n":
+                look = style.look(ch, dots)
+                if look != shown:
+                    out.append(ESC + "[" + look + "m")
+                    shown = look
+            out.append(ch)
+    return "".join(out)
+
 
 class Failed(Exception):
     pass
@@ -271,20 +361,13 @@ class Tui(User):
         return self.mask(self.screen()), self.mask_styled(self.styled())
 
     def mask_styled(self, text):
-        """The masks on the text between escape sequences; the style of a run
-        of braille (spinners, the empty chat's animated dots) is masked too,
-        and so is the blink of "waiting for you"."""
+        """The masks on the text between escape sequences, and its look made
+        canonical (canonical_styled): the style of a run of braille
+        (spinners, the empty chat's animated dots) is masked, a blank shows
+        only its background, and the blink of "waiting for you" goes."""
         text = BLINK.sub(lambda m: m.group(2), text)
         lines = [line.rstrip() for line in text.split("\n")]
-        parts = re.split(r"(\x1b\[[0-9;:]*m)", "\n".join(lines).rstrip("\n"))
-        out = []
-        for i, part in enumerate(parts):
-            if part.startswith("\x1b"):
-                following = parts[i + 1] if i + 1 < len(parts) else ""
-                out.append("" if DOTS.fullmatch(following) else part)
-            else:
-                out.append(self.masked(part))
-        return "".join(out)
+        return canonical_styled("\n".join(lines).rstrip("\n"), self.masked)
 
     def type(self, text, enter=True):
         self.tmux("send-keys", "-t", "ab", "-l", text)
