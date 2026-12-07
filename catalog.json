@@ -173,7 +173,7 @@
       },
       {
         "path": "lua/bone/ui/session_data.lua",
-        "sha256": "0acf05012cd8aab577df7728ffc7a356ea557f55d8dc05e9bb4e7f088fb2007b"
+        "sha256": "fa2209c5b9c696fec8ff29e44e57b030a797fec0d8c8ac628bfeac7dabba6386"
       },
       {
         "path": "lua/bone/ui/sessions.lua",
@@ -418,7 +418,7 @@
     "name": "files",
     "title": "Files",
     "kind": "plugin",
-    "version": "3.9.0",
+    "version": "3.9.1",
     "description": "A file manager, a file viewer, a text editor and a CSV table in one docked sidebar, in the terminal and the desktop app: a folder tree kept up to date as files change, copy, move, Trash and undo for several files at once, Git's own markers and what the agent changed, search through the folder, and an editor that will not write over a file someone else changed",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -459,7 +459,7 @@
       },
       {
         "path": "lua/files/ffmpeg.lua",
-        "sha256": "2f24ce5baf452ecb93d911fd632468cbe2aa7024b1bac0e75600872ed23a623f"
+        "sha256": "91509ef371226d3159ef915490c1d464cf5280bca7976ce102d1516955cace65"
       },
       {
         "path": "lua/files/fileops.lua",
@@ -495,7 +495,7 @@
       },
       {
         "path": "lua/files/mesh.lua",
-        "sha256": "ad1a496eb334c64ecd84fde7eed8f144d8c01e280b388ecf527c7eb6f9a7a62a"
+        "sha256": "80599adbd94a28682b9d7d6678f0395dc8b22e53cc1cc0a01c1d96674d147a26"
       },
       {
         "path": "lua/files/ops.lua",
@@ -527,19 +527,19 @@
       },
       {
         "path": "lua/files/text.lua",
-        "sha256": "714f75a90ecd084f54ce4f9d2151ccb4aae81f80bec448fe7706635f9945be2e"
+        "sha256": "aadb810e1b875d4c3c0ba35ae95c42c49be5b69230776e033877c01b61fb08fd"
       },
       {
         "path": "lua/files/tlook.lua",
-        "sha256": "6cf14e57c057f7d388dfbd50b2d0b1d98b4fc1608e20f80d3fcd3e0eddfeb229"
+        "sha256": "1b880dba43c8ab83774e0b00a14ae07eca52db7ab13c71c9c2919b8250049a9d"
       },
       {
         "path": "manifest.json",
-        "sha256": "432719574e3d897a15a211e713196df7ac7d20c8029ef8b894a94b09b372c586"
+        "sha256": "3efc019039027f42515e22a0f0456b019369f5026ff1df2fcb5babe4922ae45c"
       },
       {
         "path": "ui.lua",
-        "sha256": "c16088cd236aca733b2acb5e889d255f40b3953b5b50bd14fd7a031bd74102ae"
+        "sha256": "df2a5e975ba5663ff0ee8249e74c1bb0a6a6bf357561ee377ffa6d2b075f0e7f"
       }
     ]
   },
@@ -547,7 +547,7 @@
     "name": "fork",
     "title": "Fork",
     "kind": "plugin",
-    "version": "1.2.1",
+    "version": "1.2.2",
     "description": "Fork from an earlier message into a new branch, or copy the chat: /fork [N|copy]",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -565,11 +565,11 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "0f7d5f07a798f6184c94fcd1d56a01ef5c2c2ff3134d7bd24054494822c62f33"
+        "sha256": "90b13697669266d294f2dc817d12846bb9022a0051eaa3a6e69c29c76919101b"
       },
       {
         "path": "ui.lua",
-        "sha256": "99d6965543920448df323ab9fef7be5a4600994a70818ac9ea338ddc4b2dce22"
+        "sha256": "1b8606272caa80d8f19f98ff54cd1463522db25fef8f1407bb74502bf88e8143"
       }
     ]
   },
@@ -693,7 +693,7 @@
     "name": "mcp",
     "title": "MCP",
     "kind": "plugin",
-    "version": "1.6.0",
+    "version": "1.6.1",
     "description": "Manage MCP servers: add, sign in (OAuth), browse tools, turn them on and off, and load them on demand",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -710,11 +710,11 @@
       },
       {
         "path": "core.lua",
-        "sha256": "9078b8ac7ffe42f4c28650c0a3125f74c2860261d3ac2f7045cf5881b60ab65a"
+        "sha256": "91ce0c3dde1c16837bdd9358af2e909536061ea283348391f5b9d4693c00319d"
       },
       {
         "path": "manifest.json",
-        "sha256": "99e3fd1ef76c0adae214dc6ff0998a51c627f5a2a1f2548ff85c9394ac90e1e6"
+        "sha256": "537144c28b26eb6ee51303aded21892bc90b548bcb89f3a7c99b03f229cd8603"
       },
       {
         "path": "ui.lua",
@@ -764,11 +764,11 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "bb3e99366b0b64b21754b1dc3ced5f5882803815af5277922cdb48cfe7e39176"
+        "sha256": "9701b061544f565708be6d677899ea0ea7ab458a468ee0a731295cae08fb7bbe"
       },
       {
         "path": "lua/bone/ui/session_data.lua",
-        "sha256": "0acf05012cd8aab577df7728ffc7a356ea557f55d8dc05e9bb4e7f088fb2007b"
+        "sha256": "fa2209c5b9c696fec8ff29e44e57b030a797fec0d8c8ac628bfeac7dabba6386"
       },
       {
         "path": "lua/bone/ui/sessions.lua",
@@ -780,7 +780,7 @@
       },
       {
         "path": "tui/defaults.lua",
-        "sha256": "26e656190971c28d275b4459fc614c576986ba3c9f3708aa1a48713f561e8d1a"
+        "sha256": "6ee51b3fe081eb5a5d94e6ef2eb8a895e9f2cb13dcb397d7726ce26e04900bd3"
       }
     ]
   },
@@ -799,7 +799,7 @@
       },
       {
         "path": "lua/bone/ui/session_data.lua",
-        "sha256": "0acf05012cd8aab577df7728ffc7a356ea557f55d8dc05e9bb4e7f088fb2007b"
+        "sha256": "fa2209c5b9c696fec8ff29e44e57b030a797fec0d8c8ac628bfeac7dabba6386"
       },
       {
         "path": "lua/bone/ui/sessions.lua",
@@ -819,7 +819,7 @@
     "name": "prompt-suggestions",
     "title": "Prompt Suggestions",
     "kind": "plugin",
-    "version": "1.1.5",
+    "version": "1.1.6",
     "description": "Next-prompt predictions in the terminal and desktop composer; Tab accepts, Escape dismisses",
     "min_bone_version": "3.0.2",
     "capabilities": [
@@ -833,19 +833,23 @@
       },
       {
         "path": "gui.lua",
-        "sha256": "7e444113056ab8c2217927a15b8890a8afe0ad0596458f3ac095680600e03c30"
+        "sha256": "1183f44412997a4e835934253951f625effe270e8684668820ec81a3519b2ba1"
+      },
+      {
+        "path": "lua/prompt_decorate.lua",
+        "sha256": "44fe749ce3314a406f72a019ac1c9dca73941f37ae8ea41d0db116f10d3e2752"
       },
       {
         "path": "lua/prompt_suggestions.lua",
-        "sha256": "591ffc06663e605ad435ad8300251aa22d8cef73bc7c3c55d1615b3998f909e5"
+        "sha256": "a74767cf7b196b258da768d612d7374900615266cc63a44b22479cc6fb972b72"
       },
       {
         "path": "manifest.json",
-        "sha256": "046a134c036a73535d9082c4092b0f4d6c759eba52f2ae85cdb31617dcd4aa4a"
+        "sha256": "c72a0ce92609295743beffc34933d52c6d4c4629ee1cde7f7c0a978f0f253559"
       },
       {
         "path": "tui.lua",
-        "sha256": "00ac701502f7870a282890f3ccba682c8f9e68a6b5f559513002b9f60909c02e"
+        "sha256": "08ac72d30eea5fb093a2df9f01f212175543b73faf6d04ad6f78448be8ad75b1"
       },
       {
         "path": "ui.lua",
@@ -883,7 +887,7 @@
     "name": "review",
     "title": "Review",
     "kind": "plugin",
-    "version": "2.0.1",
+    "version": "2.0.2",
     "description": "Submit verification-first Git reviews of unstaged/untracked or branch changes with bounded turn-only context and selectable effort",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -895,7 +899,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "cf32a74aa812001db4ce06e40d2d7688332c4c3b9d3ac3324e45cb5c283bbab1"
+        "sha256": "a8f1ca181ab04a11c0d5b523b4bddab92580c14cfce41049127e6485f457bc1d"
       },
       {
         "path": "core.lua",
@@ -903,7 +907,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "36e7bf95a159d3eaaf2c50ab174e94307a7eeb13e830c6b274e2c2158e1a5f31"
+        "sha256": "022408f3484a7639b7f937e08a0b95731aae7a8f2703b186d3332109c9bcf657"
       },
       {
         "path": "ui.lua",
@@ -1046,7 +1050,7 @@
     "name": "term",
     "title": "Terminal",
     "kind": "plugin",
-    "version": "1.5.1",
+    "version": "1.5.2",
     "description": "Terminal tabs and split panes in one panel, in the terminal and the desktop app, with mouse, scrollback and paste",
     "min_bone_version": "3.0.10",
     "capabilities": [
@@ -1057,7 +1061,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "095a282456ca7f23b0fa1c6c502fa25fe1339d9903f9de9f954386d1eb0ae086"
+        "sha256": "ee271a52f9616ab86906171ce3856ccdb97603ce236008dc15e591fd90b9f559"
       },
       {
         "path": "gui.lua",
@@ -1077,7 +1081,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "05db4983235493d84bcb0840d54e60e482e9a77c06a76a3feda58b1dc741753d"
+        "sha256": "4ef521a6a098b31b775f37d759d070e51d0bda5fd2aeaf9623f518904c838289"
       },
       {
         "path": "tui.lua",
@@ -1164,7 +1168,7 @@
     "name": "todo",
     "title": "Todo",
     "kind": "plugin",
-    "version": "1.5.0",
+    "version": "1.5.1",
     "description": "A checklist the model keeps for multi-step work, shown under that chat in the terminal and the desktop app",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -1174,7 +1178,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "4bfb495db200eda6d540c97a6ad292a26026c2fb5e3a6ec3664fd88834c1b11e"
+        "sha256": "9102ec5cd897f8af14ade3ec34985ee994fa69ce8f16d30dc4185b096fa59225"
       },
       {
         "path": "core.lua",
@@ -1182,7 +1186,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "c5cfc9feba791a6fcf0e8d9d6b832bc0ba1fbf6a08f436c1f08c7a18070f4e15"
+        "sha256": "f04e01356812161e2acd30fd69ce40a9b1fcbc2163c419e437b11025f0feb3ca"
       },
       {
         "path": "ui.lua",
@@ -1300,7 +1304,7 @@
       },
       {
         "path": "lua/bone/ui/session_data.lua",
-        "sha256": "0acf05012cd8aab577df7728ffc7a356ea557f55d8dc05e9bb4e7f088fb2007b"
+        "sha256": "fa2209c5b9c696fec8ff29e44e57b030a797fec0d8c8ac628bfeac7dabba6386"
       },
       {
         "path": "lua/bone/ui/sessions.lua",

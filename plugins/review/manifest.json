@@ -1,6 +1,6 @@
 {
   "title": "Review",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Submit verification-first Git reviews of unstaged/untracked or branch changes with bounded turn-only context and selectable effort",
   "capabilities": ["hook", "system", "command", "ui"],
   "min_bone_version": "3.0.4"
