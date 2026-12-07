@@ -13,7 +13,7 @@ python3 install.py review --force
 ```
 
 Run these commands from the catalog checkout, or install/update `review` from
-Bone's `/catalog` page. Load both plugin halves with `/plugin load review`
+Bone's `/catalog` page. Load both plugin halves with `/plugins load review`
 (or restart Bone after installation). Git must be available on PATH.
 
 - `/review` reviews repository-wide **unstaged and untracked** changes, even
