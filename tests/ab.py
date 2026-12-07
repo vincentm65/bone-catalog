@@ -554,15 +554,18 @@ def probe_copy(new: Path, spec: str) -> Path:
     for kind in ("plugins", "tuis"):
         shutil.copytree(new / kind, copy / kind)
     target = copy / file
-    lines = target.read_text().split("\n")
+    # Bytes, not text: a Lua file may hold any bytes in its strings.
+    lines = target.read_bytes().split(b"\n")
     n = int(line)
     if not 1 <= n <= len(lines):
         raise SystemExit("probe %s: no such line" % spec)
-    lines.insert(n - 1, 'error("garden-probe")')
-    target.write_text("\n".join(lines))
-    check = subprocess.run(["luajit", "-bl", str(target)], capture_output=True, text=True)
+    lines.insert(n - 1, b'error("garden-probe")')
+    target.write_bytes(b"\n".join(lines))
+    # Only whether it compiles matters, not the listing (raw bytes, not UTF-8).
+    check = subprocess.run(["luajit", "-bl", str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     if check.returncode:
-        raise SystemExit("probe %s: not a place a statement can go (%s)" % (spec, check.stderr.strip()))
+        why = check.stderr.decode(errors="replace").strip()
+        raise SystemExit("probe %s: not a place a statement can go (%s)" % (spec, why))
     return copy
 
 
@@ -620,12 +623,18 @@ def main():
                 verdict, detail = "same", "%d screens" % sum(label not in LEFTOVERS for label, _, _ in b)
             print("%-8s %s %s: %s (screens: %s)" % (verdict, front, name, detail, ROOT / name / (front + "-*.txt")))
             ok = ok and verdict == "same"
-            newest[front] = b
+            # A probe only proves something where NEW itself played clean.
+            newest[front] = None if pb else b
+        clean = [front for front in wanted if newest[front] is not None]
         for spec in args.probe:
+            if not clean:
+                print("MISSED   %s: probe %s (NEW failed in every front, so a probe proves nothing)" % (name, spec))
+                ok = False
+                continue
             copy = probe_copy(new, spec)
             reached = []
             try:
-                for front in wanted:
+                for front in clean:
                     p, pp = play(path, copy, name, front, "probe-" + re.sub(r"\W", "_", spec))
                     if pp or p != newest[front]:
                         reached.append(front)
