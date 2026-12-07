@@ -67,7 +67,7 @@ local function brief(text, max)
   text = tostring(text or ""):gsub("%s+", " "):match("^%s*(.-)%s*$")
   if #text <= max then return text end
   local cut = text:sub(1, max)
-  return (cut:gsub("[\194-\244]?[\128-\191]*$", "")) .. "…"
+  return (text:find("^[\128-\191]", max + 1) and cut:gsub("[\194-\244]?[\128-\191]*$", "") or cut) .. "…"
 end
 
 -- The core's servers, plus the disabled ones only mcp.json knows about.

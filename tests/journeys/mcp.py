@@ -45,6 +45,7 @@ TOOLS = [
     tool("list_issues", {"state": {"type": "string", "enum": ["open", "closed"]}}, read_only=True),
     tool("search_code", {"query": {"type": "string"}}, ["query"], read_only=True),
 ] + [tool("tool_%02d" % i, {"x": {"type": "string"}}) for i in range(1, 22)]
+TOOLS[0]["description"] = ("Create issue. " + LONG)[:358] + chr(233) + LONG
 for line in sys.stdin:
     msg = json.loads(line)
     method, id = msg.get("method"), msg.get("id")
@@ -80,3 +81,9 @@ def play(u):
     u.type("file a bug")
     u.wait("Filed it.")
     u.snap("the search and the call to tracker, in the chat")
+    u.type("/mcp")
+    u.wait("MCP servers")
+    u.wait("Tools  24")
+    u.keys("Enter")
+    u.wait("Back")
+    u.snap("create_issue in the tools view: its description is cut at 360 bytes, after an e-acute")
