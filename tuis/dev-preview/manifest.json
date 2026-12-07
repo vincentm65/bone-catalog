@@ -1,6 +1,0 @@
-{
-  "title": "Dev Preview",
-  "version": "1.0.4",
-  "description": "The standard UI with the TUI UX fixes before they ship: drafts are never lost (esc keeps, ctrl+c clears, ctrl+z restores), an esc ladder, a sidebar that floats when narrow, alias rows in the / menu, a ctx · session status line",
-  "min_bone_version": "3.0.13"
-}

@@ -205,7 +205,6 @@ built from it, so link it there too
 
 Waiting on the user. Answered items move to Do in the next pass or are struck.
 
-- **dev-preview** (1206): drop the package? Branch `dev-preview-removal` (eec59da, on 0c2f392) removes it and its catalog entry. Installed copies stay: the updater only offers listed entries. bone3 `docs/plans/garden.md:184` still names it.
 - **capabilities manifest field** (1206): nothing reads it (bone3, Android), but dropping it touches 27 manifests, each needing a bump. Commit 61d40c2 in garden-1206's history (reverted there by 48379b2). Do it when those packages are bumped anyway?
 - **mcp brief cut** (1206): `9039d33` on `garden-1206-b` makes ui's brief keep a whole character that ends exactly at the cut ("ab…" for "abé" at 4 bytes), as core's does. Tested (A/B differs only there, in both apps); left out as a change users see.
 - **Not pulled** (1206, garden-a's items 5-10): buffer/ui dead code, the look.lua funnel, the `exists()` and `quoted()` (Windows) copies, windows `reveal_panel` and exports, term's mux CSI.
