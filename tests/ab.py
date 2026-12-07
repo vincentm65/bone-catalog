@@ -81,7 +81,12 @@ MASKS = [
     (r"\b(just now|\d+ ?(second|minute|hour|day|sec|min|hr)s? ago)\b", "<ago>"),
     (r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", "<id>"),
     (r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b", "<id>"),
+    ("◌", "·"),  # a running tool's mark pulses ◌ and · (bone's views.lua running_mark)
 ]
+# The status line's "● waiting for you" blinks its style while a question
+# waits (bone's statusline.lua blink): its text stays, its escapes go.
+SGR = re.escape(chr(27) + "[") + "[0-9;:]*m"
+BLINK = re.compile("(%s)*((?:● )?waiting for you)(%s)*" % (SGR, SGR))
 ERRORS = re.compile(r"Lua error|stack traceback|garden-probe|attempt to (call|index|compare|perform)")
 LEFTOVERS = ("core stderr", "desktop stderr", "desktop Lua errors")
 DOTS = re.compile(r"[⠀-⣿\s]*[⠀-⣿][⠀-⣿\s]*")
@@ -267,7 +272,9 @@ class Tui(User):
 
     def mask_styled(self, text):
         """The masks on the text between escape sequences; the style of a run
-        of braille (spinners, the empty chat's animated dots) is masked too."""
+        of braille (spinners, the empty chat's animated dots) is masked too,
+        and so is the blink of "waiting for you"."""
+        text = BLINK.sub(lambda m: m.group(2), text)
         lines = [line.rstrip() for line in text.split("\n")]
         parts = re.split(r"(\x1b\[[0-9;:]*m)", "\n".join(lines).rstrip("\n"))
         out = []
@@ -413,20 +420,37 @@ class Gui(User):
         """Every item the frame paints, in paint order, a line each, but the
         text caret: it blinks (as in the TUI, where the cursor is not part of
         the screen). A text the masks change (a timer, a clock) may change
-        width, so on its band of rows x positions and widths are left out."""
+        width, so on its band of rows x positions and widths are left out.
+        A spinner (four or more small circles in one clip of at most 24 px)
+        turns: it is one line, "spinner", where its first circle was. A
+        status dot (a circle alone on a canvas its own size) pulses or
+        breathes: its fill's alpha is left out."""
         loose = [(i["box"][1], i["box"][3]) for i in items
                  if i["k"] == "text" and self.masked(i["text"]) != i["text"]]
+        dots: dict[tuple, int] = {}
+        for i in items:
+            if self.spinner_dot(i):
+                dots[tuple(i["clip"])] = dots.get(tuple(i["clip"]), 0) + 1
+        spinners = {clip for clip, n in dots.items() if n >= 4}
         lines = []
         for i in items:
             x0, y0, x1, y1 = i["box"]
             if i["k"] == "rect" and round(x1 - x0, 1) == 1.5 and y1 - y0 <= 60 and " r" not in i["d"]:
+                continue
+            if self.spinner_dot(i) and tuple(i["clip"]) in spinners:
+                if tuple(i["clip"]) in dots:
+                    del dots[tuple(i["clip"])]
+                    lines.append("spinner clip %g,%g,%g,%g" % tuple(i["clip"]))
                 continue
             if any(y0 >= a - 4 and y1 <= b + 4 for a, b in loose):
                 where, clip = "~,%g ~x%g" % (y0, round(y1 - y0, 1)), "~"
             else:
                 where = "%g,%g %gx%g" % (x0, y0, round(x1 - x0, 1), round(y1 - y0, 1))
                 clip = "%g,%g,%g,%g" % tuple(i["clip"])
-            line = "%s %s %s clip %s" % (i["k"], where, i["d"], clip)
+            d = i["d"]
+            if i["k"] == "circle" and [round(v, 1) for v in i["box"]] == [round(v, 1) for v in i["clip"]]:
+                d = " ".join(w[:11] + ".." if w.startswith("fill#") and len(w) == 13 else w for w in d.split(" "))
+            line = "%s %s %s clip %s" % (i["k"], where, d, clip)
             if "op" in i:
                 line += " op %g" % i["op"]
             if i["k"] == "text":
@@ -435,6 +459,13 @@ class Gui(User):
                                       for style, t in i["segs"])
             lines.append(line)
         return "\n".join(lines)
+
+    @staticmethod
+    def spinner_dot(i):
+        x0, y0, x1, y1 = i["box"]
+        cx0, cy0, cx1, cy1 = i["clip"]
+        return (i["k"] == "circle" and x1 - x0 <= 6 and y1 - y0 <= 6
+                and cx1 - cx0 <= 24 and cy1 - cy0 <= 24)
 
     def type(self, text, enter=True):
         for ch in text:
