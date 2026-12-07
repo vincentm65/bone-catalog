@@ -1,5 +1,5 @@
 -- Session data for a custom session browser, kept apart from how it is drawn.
--- Shared verbatim by the notebook, zen and prism libraries.
+-- Shared verbatim by the code, notebook, prism and zen libraries.
 --
 --   local D = require("bone.ui.session_data")
 --   local feed = D.open(function() ... end)   -- called whenever data changes
