@@ -3,7 +3,6 @@
 -- Tab and Escape still go through bone.ui.actions, so the suggestion never
 -- takes focus or adds controls above the composer.
 local core = require("prompt_suggestions")
-core.install()
 
 local function prompt_focused()
   local keymap = bone.keymap
