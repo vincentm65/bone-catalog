@@ -109,14 +109,10 @@ local function eligible(ctx)
   return session
 end
 
-local function suggestion_for(ctx)
+local function suffix(ctx)
   local session = eligible(ctx)
   local entry = session and session.session_id and entries[session.session_id]
-  return entry and entry.suggestion or nil
-end
-
-local function suffix(ctx)
-  local suggestion = suggestion_for(ctx)
+  local suggestion = entry and entry.suggestion or nil
   if suggestion and suggestion:sub(1, #ctx.text) == ctx.text and #suggestion > #ctx.text then
     return suggestion:sub(#ctx.text + 1)
   end
