@@ -1368,4 +1368,8 @@ if bone.ui.new_chat then
   bone.on("turn/finished", function()
     glance.dirty = true
   end)
+  -- Unloading takes the grid off the new-chat screen (if it is still ours).
+  bone.plugin.on_shutdown(function()
+    if bone.ui.new_chat and bone.ui.new_chat.usage == new_chat then bone.ui.new_chat.usage = nil end
+  end)
 end

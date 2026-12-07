@@ -1071,7 +1071,7 @@
     "name": "usage",
     "title": "Usage",
     "kind": "plugin",
-    "version": "1.3.2",
+    "version": "1.3.3",
     "description": "Full-screen usage dashboard: tokens, models, tools, activity",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -1089,11 +1089,11 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "c834b80c2a6251f8cd192581fd3bd89d984fbbeceaf567d58e5de4206f7d0f66"
+        "sha256": "3ab0b1c98e9595a00029f653f4a401f4f52654f27ed7956492a5758e0213beb0"
       },
       {
         "path": "ui.lua",
-        "sha256": "766615328269155bd3561a413f5c9dd196f9ed0967d80ad6e58f1eb339377f57"
+        "sha256": "c3a90189912284db259d5fcf5f89bb87f40c6e4cff3f84846de7d696bb8a3fc6"
       }
     ]
   },
