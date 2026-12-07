@@ -7,8 +7,6 @@
 
 local M = {}
 
-local bit = require("bit")
-
 M.DRAW_LIMIT = 18000 -- the most triangles drawn shaded (a canvas draws 20 000 shapes)
 M.WIRE_LIMIT = 6000  -- and as lines, three each
 
@@ -291,8 +289,6 @@ local function gltf(json, bin, dir)
   end
   return tris
 end
-
-M.EXTENSIONS = { stl = true, obj = true, ply = true, glb = true, gltf = true }
 
 --- The model at `path`: { tris, count, size = { x, y, z } } or nil and why.
 function M.load(path)

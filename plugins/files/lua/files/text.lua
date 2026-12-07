@@ -3,9 +3,6 @@
 
 local M = {}
 
---- The most a preview reads; a bigger file is shown in part.
-M.PREVIEW_LIMIT = 256 * 1024
-
 --- The text of `path`, or nil and why not.
 function M.read(path)
   local file, err = io.open(path, "rb")
@@ -19,14 +16,6 @@ end
 --- Whether `content` holds bytes that are not text.
 function M.is_binary(content)
   return tostring(content or ""):find("%z") ~= nil
-end
-
---- The text of a file to show: at most `M.PREVIEW_LIMIT` of it, and
---- whether it was cut.
-function M.for_preview(content)
-  content = tostring(content or "")
-  if #content <= M.PREVIEW_LIMIT then return content, false end
-  return content:sub(1, M.PREVIEW_LIMIT), true
 end
 
 --- `content` as its lines, and whether it ended with a newline. The two
