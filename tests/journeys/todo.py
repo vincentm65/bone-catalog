@@ -1,4 +1,5 @@
-"""todo: the model keeps a checklist, the drawer shows it, /todo toggles it."""
+"""todo: the model keeps a checklist, the drawer shows it, /todo toggles it; in
+the desktop app the collapsed drawer opens and closes with a click."""
 
 PACKAGES = ["todo"]
 MODEL = '''
@@ -19,6 +20,11 @@ def play(u):
     u.type("keep a checklist for this")
     u.wait("checklist updated")
     u.snap("the drawer after the model's todo call")
+    if u.front == "gui":
+        u.click("2 more")
+        u.snap("the drawer opened")
+        u.click("add a test")
+        u.snap("the drawer closed again")
     u.type("/todo")
     u.snap("after /todo")
     u.type("/todo")

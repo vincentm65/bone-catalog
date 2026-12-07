@@ -9,8 +9,9 @@ their brief.
 What is different here: a package reaches users as soon as it is pushed (a
 plugin whose files differ from `catalog.json` is offered as an update), and a
 plugin runs inside other people's bones. So no weed is pulled on a search
-alone. Every pull is played through the real TUI before and after, the way a
-user would use it, and the screens must match.
+alone. Every pull is played through the real TUI and the real desktop app
+before and after, the way a user would use them, and what each shows must
+match.
 
 ## Weeds
 
@@ -42,10 +43,11 @@ under **Found**.
    bone's module of the same path, so bone's own modules call its exports:
    search bone3's `runtime/` for each one.
 3. **Played like a user.** Every pull has a journey (`tests/journeys/`) that
-   drives the real TUI to the code it touches, a probe that proves the
-   journey reaches it, and an A/B run whose screens match (see Testing). The
-   package's own tests pass too. Code only the desktop app runs (`gui.lua`) is
-   an Ask unless it is played in the desktop app before and after.
+   drives the real TUI and desktop app to the code it touches, a probe that
+   proves the journey reaches it, and an A/B run that says `same` in both
+   (see Testing). Code only one app runs (`tui.lua`, `gui.lua`, a branch on
+   `bone.gui`) must be probed as reached in that app. The package's own tests
+   pass too.
 4. **Old bones still run it.** A pull adds no call to a bone API the package
    did not already call: its `min_bone_version` must still be enough.
 5. **Net lines go down** in the packages (journeys and harness aside). A
@@ -82,30 +84,49 @@ check, every Lua test, the runtime check, and every runtime and tmux test.
 It prints one line per test and fails if any fails. Run it on `main` first:
 a test that already fails there is noted, not blamed on a pull.
 
-**A/B journeys.** `tests/ab.py` plays a journey twice on the old code and
-once on the new, each time in a fresh config with the same path, through a
-headless bone and its TUI in a private tmux server, with a scripted model and
-a home of its own (nothing of `~/.bone` is read). It compares the screens the
-journey captures, text and colors, and reports `same`, `differs` (with a diff) or
-`unstable` (the old code differed from itself, so the journey needs a firmer
-wait or a mask). A Lua error on any screen, or in the core's stderr, fails
-the run.
+**A/B journeys.** `tests/ab.py` plays a journey in both apps, each twice on
+the old code and once on the new, each time in a fresh config with the same
+path, on a headless bone with a scripted model and a home of its own
+(nothing of `~/.bone` is read):
+
+- **TUI:** `bone --connect` in a private tmux server. It compares the
+  screens with their colors and attributes.
+- **Desktop app:** bone's own desktop UI without a window
+  (`tests/gui_driver`), on the same core. Keys arrive as a real window sends
+  them (key down, the text typed, key up), and `click` presses where a text
+  is drawn. It compares every frame item the journey's screens paint, in
+  paint order: each text run with its font, size and color, every box,
+  border, shadow, gradient, image (by hash), circle and path, where each one
+  is and its clip. It leaves out the text caret, which blinks.
+
+It reports per app `same`, `differs` (with a diff, also for color-only or
+position-only changes) or `unstable` (the old code differed from itself, so
+the journey needs a firmer wait or a mask). A Lua error on any screen, in the
+core's stderr or in the desktop app's Lua fails the run.
 
 ```sh
 BONE_BIN=<bone> python3 tests/ab.py OLD_CATALOG NEW_CATALOG JOURNEY...
 BONE_BIN=<bone> python3 tests/ab.py --probe plugins/x/ui.lua:120 OLD NEW JOURNEY
+BONE_BIN=<bone> python3 tests/ab.py --front gui OLD NEW JOURNEY   # one app only
 ```
 
+The desktop driver is built on first use (`tests/gui_driver/build.sh`, about
+a minute) from bone3 at the commit `$BONE_BIN --version` names, so it always
+matches the core. It is kept in `~/.cache/catalog-gui-driver/` per commit.
+
 A journey (`tests/journeys/<name>.py`) names the packages it installs, an
-optional TUI library, the model's script, and steps: type, keys, wait for
-text, and capture the screen. It goes as far as a user would to reach the
-code a pull touches, and captures every screen that code draws.
+optional library, the model's script, and steps: type, keys, wait for text,
+click (desktop only; `u.front` says which app is playing), and capture the
+screen. It goes as far as a user would to reach the code a pull touches, in
+each app, and captures every screen that code draws. A journey for one app
+only sets `FRONTS`.
 
 **The probe** proves a journey reaches a line: `--probe FILE:LINE` puts
 `error("garden-probe")` before that line in a copy of the new code and
-expects the journey to fail or differ. A pull that changes live code probes
-each changed place. A pull that only deletes dead code probes the live code
-around it (the callers of its neighbours) and its module's load.
+expects the journey to fail or differ, and says in which apps it did. A pull
+that changes live code probes each changed place. A pull that only deletes
+dead code probes the live code around it (the callers of its neighbours) and
+its module's load.
 
 ## A pass
 
@@ -114,7 +135,8 @@ Worktrees live in `~/.cache/catalog-worktrees/` only while a pass runs:
 the old side of every A/B run, and `garden-a` and `garden-b` are gardener
 slots. The bone binary is pinned for the whole pass: copy bone3's
 `target/release/bone` to `~/.cache/catalog-worktrees/bone` and use it as
-`BONE_BIN`. Some tests read bone3 at `../bone3`, so link it there too
+`BONE_BIN`. Some tests read bone3 at `../bone3`, and the desktop driver is
+built from it, so link it there too
 (`ln -s ~/projects/bone3 ~/.cache/catalog-worktrees/bone3`).
 
 1. **Prepare.** If an earlier `garden-MMDD` branch is unmerged, ask the user
@@ -165,8 +187,9 @@ slots. The bone binary is pinned for the whole pass: copy bone3's
 > commit each (`Garden: <package>: ...`): LIST. For each: re-check that it is
 > still dead or double; write or extend a journey in `tests/journeys/` that
 > reaches it as a user would; make the change; run the probes the Testing
-> section asks for (each must fail or differ) and the A/B run (it must say
-> `same`); run the package's own tests. Commit the journey with the pull.
+> section asks for (each must fail or differ, in the app that runs that
+> code) and the A/B run (it must say `same` in the TUI and the desktop app);
+> run the package's own tests. Commit the journey with the pull.
 > Don't bump versions or touch `catalog.json`. If a pull fails, or turns out
 > bigger or riskier than described, revert it and report why; don't widen
 > it. Report each pull as done (commit, net lines, journey, probes, A/B

@@ -1,38 +1,51 @@
 #!/usr/bin/env python3
-"""Play a journey through the real TUI on two catalogs and compare what it shows.
+"""Play a journey in the real TUI and desktop app on two catalogs and compare what they show.
 
-  BONE_BIN=/path/to/bone python3 tests/ab.py [--probe FILE:LINE]... OLD NEW JOURNEY...
+  BONE_BIN=/path/to/bone python3 tests/ab.py [--front tui|gui]... [--probe FILE:LINE]... OLD NEW JOURNEY...
 
 OLD and NEW are catalog checkouts; a journey is tests/journeys/<name>.py, read
-from NEW. Each journey is played on OLD, NEW and OLD again, every time in a
-fresh home with the same path (a headless bone, its TUI in a private tmux
-server, a scripted model). The screens it captures are compared after masking
-clocks, timers, spinners and ids. It says, per journey:
+from NEW. Each journey is played in both fronts (or the --front ones): the TUI,
+in a private tmux server, and the desktop app, without a window
+(tests/gui_driver, built on first use for the bone in BONE_BIN; GUI_DRIVER
+names one already built). In each front it is played on OLD, NEW and OLD
+again, every time in a fresh home with the same path, on a headless bone with
+a scripted model. What they show is compared after masking clocks, timers,
+spinners and ids: the TUI's screen with its colors and attributes, and the
+desktop app's whole frame (every text with its fonts and colors, every box,
+border, shadow, gradient, image, circle and path, and where each is). It says,
+per front and journey:
 
   same      NEW showed what OLD showed
   differs   NEW showed something else (a diff follows)
   unstable  OLD differed from itself: the journey needs a firmer wait or a mask
-  error     a Lua error on a screen or in the core's stderr
+  error     a Lua error on a screen, in the core's stderr or in the desktop app
 
---probe FILE:LINE (repeatable) plays NEW once more with error("garden-probe")
-put before that line, and expects it to fail or differ: proof the journey
-reaches the line. It must be a line a statement can go before.
+--probe FILE:LINE (repeatable) plays NEW once more in each front with
+error("garden-probe") put before that line, and expects it to fail or differ
+in at least one: proof the journey reaches the line. It says which fronts
+reached it. It must be a line a statement can go before.
 
 A journey module may set:
   PACKAGES  catalog packages to install (plugins/<n> into plugins/, tuis/<n>
             into libraries/)
-  LIBRARY   a TUI library to use (one of PACKAGES)
-  SIZE      (columns, rows), default (120, 40)
+  LIBRARY   a library to use (one of PACKAGES); the desktop app uses it only
+            if it has a gui/ folder, as bone does
+  FRONTS    the fronts it is for, default ("tui", "gui")
+  SIZE      the TUI's (columns, rows), default (120, 40)
+  GUI_SIZE  the desktop window's (width, height), default (1000, 700)
   SETTINGS  merged into settings.json
   MODEL     Lua: the body of the scripted model's complete(req); returns
             { content = ..., tool_calls = { { id, name, arguments } } }
   CORE      more Lua for core.lua
   FILES     {relative path: text} written into the work folder (~/work)
   MASKS     [(regex, replacement)] applied to every screen
-and must define play(u). u has: type(text, enter=True), keys(*names) (tmux
-key names: "Enter", "Escape", "C-o", "Down"), wait(text), wait_gone(text),
-wait_for(predicate, label), screen(), snap(label) (waits for the screen to
-settle, then records it), and call(method, params) (the core's RPC).
+and must define play(u). u has: front ("tui" or "gui"); type(text,
+enter=True); keys(*names), tmux key names ("Enter", "Escape", "C-o", "Down",
+"BSpace", "a"), which the desktop app gets as the same keypresses; wait(text),
+wait_gone(text), wait_for(predicate, label); screen() (the desktop app's is its
+texts, top to bottom); snap(label) (waits for the screen to settle, then
+records it); call(method, params) (the core's RPC); and, in the desktop app
+only, click(text) (the first text containing it, at its center).
 """
 from __future__ import annotations
 
@@ -41,6 +54,7 @@ import difflib
 import importlib.util
 import json
 import os
+import queue
 import re
 import shlex
 import shutil
@@ -48,11 +62,14 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 BONE = os.environ.get("BONE_BIN") or shutil.which("bone")
+GUI_DRIVER = os.environ.get("GUI_DRIVER")
 ROOT = Path(tempfile.gettempdir()) / "catalog-ab"
+FRONTS = ("tui", "gui")
 DEFAULT_MODEL = 'return { content = "ok" }'
 MASKS = [
     (r"[\u2800-\u28ff\u25d0-\u25d3\u25dc-\u25e5|/\\-](?= ?(Working|Thinking|Waiting|running|Running))", "*"),
@@ -66,6 +83,8 @@ MASKS = [
     (r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b", "<id>"),
 ]
 ERRORS = re.compile(r"Lua error|stack traceback|garden-probe|attempt to (call|index|compare|perform)")
+LEFTOVERS = ("core stderr", "desktop stderr", "desktop Lua errors")
+DOTS = re.compile(r"[⠀-⣿\s]*[⠀-⣿][⠀-⣿\s]*")
 
 
 class Failed(Exception):
@@ -73,20 +92,20 @@ class Failed(Exception):
 
 
 class User:
+    """One play: a fresh home, a headless core with a scripted model, and a
+    front on it (Tui or Gui)."""
+    front = ""
+
     def __init__(self, journey, catalog: Path, home: Path):
         self.journey, self.catalog, self.home = journey, catalog, home
         self.config = home / ".bone"
         self.work = home / "work"
         self.sock = str(home / "bone.sock")
-        self.tmux_name = "catalog-ab-%d" % os.getpid()
-        self.snaps: list[tuple[str, str]] = []
+        self.snaps: list[tuple[str, str, str]] = []
         self.masks = MASKS + list(getattr(journey, "MASKS", []))
         self.server = None
         self.client = None
         self.serial = 0
-
-    def tmux(self, *args):
-        return subprocess.check_output(["tmux", "-L", self.tmux_name, "-f", "/dev/null", *args], text=True)
 
     def setup(self):
         if self.home.exists():
@@ -131,16 +150,10 @@ class User:
                                        env=self.env(), stdin=subprocess.DEVNULL,
                                        stdout=subprocess.DEVNULL, stderr=self.errfile)
         self.wait_for(lambda: Path(self.sock).exists(), "the core's socket", screen=False)
-        cols, rows = getattr(self.journey, "SIZE", (120, 40))
-        env = self.env()
-        command = ["env"] + ["%s=%s" % (k, env[k]) for k in ("HOME", "BONE_CONFIG_DIR", "TZ", "LANG", "COLORTERM")]
-        self.tmux("new-session", "-d", "-s", "ab", "-x", str(cols), "-y", str(rows), "-c", str(self.work),
-                  shlex.join(command + [BONE, "--connect", self.sock]))
-        self.tmux("set-option", "-t", "ab", "remain-on-exit", "on")
-        self.settle("the TUI's first screen", need=lambda s: s.strip() != "")
+        self.open()
 
     def stop(self):
-        subprocess.run(["tmux", "-L", self.tmux_name, "kill-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.close()
         if self.client:
             self.client.close()
         if self.server:
@@ -152,11 +165,10 @@ class User:
                 self.server.wait()
             self.errfile.close()
 
-    def screen(self):
-        return self.tmux("capture-pane", "-p", "-t", "ab")
-
-    def styled(self):
-        return self.tmux("capture-pane", "-p", "-e", "-t", "ab")
+    def leftovers(self):
+        """[(label, text)]: what the processes said besides the screen."""
+        err = self.home / "core.err"
+        return [(LEFTOVERS[0], err.read_text(errors="replace") if err.exists() else "")]
 
     def masked(self, text):
         for pattern, repl in self.masks:
@@ -166,21 +178,6 @@ class User:
     def mask(self, text):
         lines = [line.rstrip() for line in text.split("\n")]
         return self.masked("\n".join(lines).rstrip("\n"))
-
-    def mask_styled(self, text):
-        """The masks on the text between escape sequences; the style of a run
-        of braille (spinners, the empty chat's animated dots) is masked too."""
-        lines = [line.rstrip() for line in text.split("\n")]
-        parts = re.split(r"(\x1b\[[0-9;:]*m)", "\n".join(lines).rstrip("\n"))
-        out = []
-        for i, part in enumerate(parts):
-            if part.startswith("\x1b"):
-                following = parts[i + 1] if i + 1 < len(parts) else ""
-                dots = re.fullmatch(r"[⠀-⣿\s]*[⠀-⣿][⠀-⣿\s]*", following)
-                out.append("" if dots else part)
-            else:
-                out.append(self.masked(part))
-        return "".join(out)
 
     def wait_for(self, predicate, label, timeout=15, screen=True):
         deadline = time.monotonic() + timeout
@@ -200,7 +197,7 @@ class User:
         deadline = time.monotonic() + timeout
         last, since = None, time.monotonic()
         while time.monotonic() < deadline:
-            now = (self.mask(self.screen()), self.mask_styled(self.styled()))
+            now = self.look()
             if now != last:
                 last, since = now, time.monotonic()
             elif time.monotonic() - since >= 0.4 and need(now[0]):
@@ -209,17 +206,11 @@ class User:
         raise Failed("the screen never settled for %s\n%s" % (label, last and last[0]))
 
     def snap(self, label):
-        """Records (label, text, text with its colors and attributes)."""
+        """Records (label, text, everything about how it looks)."""
         self.snaps.append((label, *self.settle(label)))
 
-    def type(self, text, enter=True):
-        self.tmux("send-keys", "-t", "ab", "-l", text)
-        if enter:
-            self.tmux("send-keys", "-t", "ab", "Enter")
-
-    def keys(self, *names):
-        for name in names:
-            self.tmux("send-keys", "-t", "ab", name)
+    def click(self, text):
+        raise Failed("click(%r): only the desktop app has a pointer here; check u.front" % text)
 
     def call(self, method, params=None):
         if not self.client:
@@ -242,6 +233,236 @@ class User:
                 return message["result"]
 
 
+class Tui(User):
+    """The TUI (`bone --connect`) in a private tmux server."""
+    front = "tui"
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.tmux_name = "catalog-ab-%d" % os.getpid()
+
+    def tmux(self, *args):
+        return subprocess.check_output(["tmux", "-L", self.tmux_name, "-f", "/dev/null", *args], text=True)
+
+    def open(self):
+        cols, rows = getattr(self.journey, "SIZE", (120, 40))
+        env = self.env()
+        command = ["env"] + ["%s=%s" % (k, env[k]) for k in ("HOME", "BONE_CONFIG_DIR", "TZ", "LANG", "COLORTERM")]
+        self.tmux("new-session", "-d", "-s", "ab", "-x", str(cols), "-y", str(rows), "-c", str(self.work),
+                  shlex.join(command + [BONE, "--connect", self.sock]))
+        self.tmux("set-option", "-t", "ab", "remain-on-exit", "on")
+        self.settle("the TUI's first screen", need=lambda s: s.strip() != "")
+
+    def close(self):
+        subprocess.run(["tmux", "-L", self.tmux_name, "kill-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def screen(self):
+        return self.tmux("capture-pane", "-p", "-t", "ab")
+
+    def styled(self):
+        return self.tmux("capture-pane", "-p", "-e", "-t", "ab")
+
+    def look(self):
+        return self.mask(self.screen()), self.mask_styled(self.styled())
+
+    def mask_styled(self, text):
+        """The masks on the text between escape sequences; the style of a run
+        of braille (spinners, the empty chat's animated dots) is masked too."""
+        lines = [line.rstrip() for line in text.split("\n")]
+        parts = re.split(r"(\x1b\[[0-9;:]*m)", "\n".join(lines).rstrip("\n"))
+        out = []
+        for i, part in enumerate(parts):
+            if part.startswith("\x1b"):
+                following = parts[i + 1] if i + 1 < len(parts) else ""
+                out.append("" if DOTS.fullmatch(following) else part)
+            else:
+                out.append(self.masked(part))
+        return "".join(out)
+
+    def type(self, text, enter=True):
+        self.tmux("send-keys", "-t", "ab", "-l", text)
+        if enter:
+            self.tmux("send-keys", "-t", "ab", "Enter")
+
+    def keys(self, *names):
+        for name in names:
+            self.tmux("send-keys", "-t", "ab", name)
+
+
+GUI_KEYS = {"Enter": "Enter", "Escape": "Escape", "Tab": "Tab", "BSpace": "Backspace", "Space": "Space",
+            "IC": "Insert", "DC": "Delete", "Home": "Home", "End": "End", "PPage": "PageUp",
+            "PageUp": "PageUp", "NPage": "PageDown", "PageDown": "PageDown", "Up": "Up", "Down": "Down",
+            "Left": "Left", "Right": "Right"}
+
+
+def gui_key(name):
+    """A tmux key name as the desktop window's keypress: {key, mods, text}."""
+    press = {}
+    if name == "BTab":
+        return {"key": "Tab", "shift": True}
+    while len(name) > 2 and name[1] == "-" and name[0] in "CMS":
+        press[{"C": "ctrl", "M": "alt", "S": "shift"}[name[0]]] = True
+        name = name[2:]
+    if name in GUI_KEYS:
+        press["key"] = GUI_KEYS[name]
+    elif re.fullmatch(r"F\d{1,2}", name) or len(name) == 1:
+        press["key"] = name
+    else:
+        raise Failed("no desktop key for the tmux key %r" % name)
+    typed = " " if press["key"] == "Space" else name if len(name) == 1 else None
+    if typed and not press.get("ctrl") and not press.get("alt"):
+        press["text"] = typed.upper() if press.get("shift") else typed
+    return press
+
+
+def char_key(ch):
+    """A typed character as the window's keypress, or None for input-method text."""
+    if ch == " ":
+        return {"key": "Space", "text": " "}
+    if "!" <= ch <= "~":
+        return {"key": ch.lower(), "shift": ch.isupper(), "text": ch}
+    return None
+
+
+class Gui(User):
+    """The desktop app without a window (tests/gui_driver), on the same core."""
+    front = "gui"
+
+    def open(self):
+        width, height = getattr(self.journey, "GUI_SIZE", (1000, 700))
+        self.lua_errors: list[str] = []
+        self.guierr = open(self.home / "gui.err", "w")
+        self.driver = subprocess.Popen([GUI_DRIVER, self.sock, str(self.config), str(self.work), str(width), str(height)],
+                                       cwd=self.work, env=self.env(), stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, stderr=self.guierr, text=True, bufsize=1)
+        self.replies: queue.Queue = queue.Queue()
+        threading.Thread(target=self.read_replies, daemon=True).start()
+        self.settle("the desktop app's first screen", need=lambda s: s.strip() != "")
+
+    def read_replies(self):
+        for line in self.driver.stdout:
+            self.replies.put(line)
+        self.replies.put(None)
+
+    def close(self):
+        driver = getattr(self, "driver", None)
+        if not driver:
+            return
+        try:
+            driver.stdin.close()
+        except OSError:
+            pass
+        try:
+            driver.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            driver.kill()
+            driver.wait()
+        self.guierr.close()
+
+    def drive(self, op, timeout=20, **args):
+        try:
+            self.driver.stdin.write(json.dumps(dict(args, op=op)) + "\n")
+            self.driver.stdin.flush()
+        except OSError:
+            raise Failed("the desktop driver has quit (%s)" % (self.home / "gui.err"))
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                line = self.replies.get(timeout=max(0.01, deadline - time.monotonic()))
+            except queue.Empty:
+                raise Failed("the desktop driver did not answer %s in %ds" % (op, timeout))
+            if line is None:
+                raise Failed("the desktop driver has quit (%s)" % (self.home / "gui.err"))
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(message, dict) or "reply" not in message:
+                continue
+            if message.get("error"):
+                raise Failed("%s: %s" % (op, message["error"]))
+            return message["reply"]
+
+    def frame(self):
+        reply = self.drive("screen")
+        self.lua_errors += [e for e in reply["errors"] if e not in self.lua_errors]
+        return reply["items"]
+
+    def screen(self):
+        return self.plain(self.frame())
+
+    def look(self):
+        items = self.frame()
+        return self.mask(self.plain(items)), self.painting(items)
+
+    @staticmethod
+    def plain(items):
+        """The texts that show (inside their clip), a line per row, left to right."""
+        rows: dict[int, list] = {}
+        for i in items:
+            if i["k"] != "text" or not i["text"].strip():
+                continue
+            x0, y0, x1, y1 = i["box"]
+            cx0, cy0, cx1, cy1 = i["clip"]
+            if x1 <= cx0 or x0 >= cx1 or y1 <= cy0 or y0 >= cy1:
+                continue
+            rows.setdefault(round(y0), []).append((x0, i["text"].replace("\n", "⏎")))
+        return "\n".join("  ".join(t for _, t in sorted(row)) for _, row in sorted(rows.items()))
+
+    def painting(self, items):
+        """Every item the frame paints, in paint order, a line each, but the
+        text caret: it blinks (as in the TUI, where the cursor is not part of
+        the screen). A text the masks change (a timer, a clock) may change
+        width, so on its band of rows x positions and widths are left out."""
+        loose = [(i["box"][1], i["box"][3]) for i in items
+                 if i["k"] == "text" and self.masked(i["text"]) != i["text"]]
+        lines = []
+        for i in items:
+            x0, y0, x1, y1 = i["box"]
+            if i["k"] == "rect" and round(x1 - x0, 1) == 1.5 and y1 - y0 <= 60 and " r" not in i["d"]:
+                continue
+            if any(y0 >= a - 4 and y1 <= b + 4 for a, b in loose):
+                where, clip = "~,%g ~x%g" % (y0, round(y1 - y0, 1)), "~"
+            else:
+                where = "%g,%g %gx%g" % (x0, y0, round(x1 - x0, 1), round(y1 - y0, 1))
+                clip = "%g,%g,%g,%g" % tuple(i["clip"])
+            line = "%s %s %s clip %s" % (i["k"], where, i["d"], clip)
+            if "op" in i:
+                line += " op %g" % i["op"]
+            if i["k"] == "text":
+                line += " " + "".join("«%s»%s" % ("*" if DOTS.fullmatch(t) else style,
+                                                  self.masked(t).replace("\n", "⏎"))
+                                      for style, t in i["segs"])
+            lines.append(line)
+        return "\n".join(lines)
+
+    def type(self, text, enter=True):
+        for ch in text:
+            press = char_key(ch)
+            if ch == "\n":
+                self.drive("key", key="Enter")
+            elif press:
+                self.drive("key", **press)
+            else:
+                self.drive("text", text=ch)
+        if enter:
+            self.drive("key", key="Enter")
+
+    def keys(self, *names):
+        for name in names:
+            self.drive("key", **gui_key(name))
+
+    def click(self, text):
+        self.drive("click", text=text)
+
+    def leftovers(self):
+        err = self.home / "gui.err"
+        return super().leftovers() + [
+            (LEFTOVERS[1], err.read_text(errors="replace") if err.exists() else ""),
+            (LEFTOVERS[2], "\n".join(getattr(self, "lua_errors", []))),
+        ]
+
+
 def load(path: Path):
     spec = importlib.util.spec_from_file_location("journey_" + path.stem.replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
@@ -249,11 +470,11 @@ def load(path: Path):
     return module
 
 
-def play(journey_path: Path, catalog: Path, name: str, side: str):
+def play(journey_path: Path, catalog: Path, name: str, front: str, side: str):
     """Play once; returns (snaps, problem or None). The screens are kept in
-    ROOT/<journey>/<side>.txt."""
+    ROOT/<journey>/<front>-<side>.txt."""
     journey = load(journey_path)
-    u = User(journey, catalog, ROOT / name / "home")
+    u = (Tui if front == "tui" else Gui)(journey, catalog, ROOT / name / "home")
     problem = None
     try:
         u.setup()
@@ -266,13 +487,16 @@ def play(journey_path: Path, catalog: Path, name: str, side: str):
         problem = "%s: %s" % (type(e).__name__, e)
     finally:
         u.stop()
-    err = (u.home / "core.err").read_text(errors="replace") if (u.home / "core.err").exists() else ""
-    snaps = u.snaps + [("core stderr", u.mask(err), u.mask(err))]
-    (ROOT / name / (side + ".txt")).write_text(
-        "".join("==== %s\n%s\n" % (label, text) for label, text, _ in snaps) + ("==== problem\n%s\n" % problem if problem else ""))
+    snaps = u.snaps + [(label, u.mask(text), u.mask(text)) for label, text in u.leftovers()]
+    (ROOT / name / ("%s-%s.txt" % (front, side))).write_text(
+        "".join("==== %s\n%s\n" % (label, text) for label, text, _ in snaps)
+        + "".join("==== %s, all of it\n%s\n" % (label, look) for label, text, look in snaps if look != text)
+        + ("==== problem\n%s\n" % problem if problem else ""))
     for label, text, _ in snaps:
         if ERRORS.search(text) and not problem:
             problem = "error text in %s:\n%s" % (label, "\n".join(l for l in text.split("\n") if ERRORS.search(l)))
+    if not problem and getattr(u, "lua_errors", None):
+        problem = "the desktop app's Lua failed:\n" + "\n".join(u.lua_errors)
     return snaps, problem
 
 
@@ -284,7 +508,8 @@ def diff(a, b, a_name, b_name):
         if (la, ta, sa) == (lb, tb, sb):
             continue
         if ta == tb and la == lb:
-            out.append("--- %s: %s\n+++ %s: %s (same text, other colors or attributes)" % (a_name, la, b_name, lb))
+            out.append("--- %s: %s\n+++ %s: %s (same text, other look: colors, fonts, attributes or places)"
+                       % (a_name, la, b_name, lb))
             ta, tb = sa.replace("\x1b", "⎋"), sb.replace("\x1b", "⎋")
         else:
             out.append("--- %s: %s\n+++ %s: %s" % (a_name, la, b_name, lb))
@@ -310,8 +535,22 @@ def probe_copy(new: Path, spec: str) -> Path:
     return copy
 
 
+def gui_driver():
+    """GUI_DRIVER, or the one tests/gui_driver/build.sh builds for BONE_BIN."""
+    if GUI_DRIVER:
+        return GUI_DRIVER
+    build = Path(__file__).resolve().parent / "gui_driver" / "build.sh"
+    done = subprocess.run(["bash", str(build)], env=dict(os.environ, BONE_BIN=BONE),
+                          stdout=subprocess.PIPE, text=True)
+    if done.returncode:
+        raise SystemExit("could not build the desktop driver (%s)" % build)
+    return done.stdout.strip().split("\n")[-1]
+
+
 def main():
+    global GUI_DRIVER
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--front", action="append", choices=FRONTS, help="only this front (repeatable)")
     parser.add_argument("--probe", action="append", default=[], metavar="FILE:LINE")
     parser.add_argument("old", type=Path)
     parser.add_argument("new", type=Path)
@@ -320,36 +559,50 @@ def main():
     if not BONE or not Path(BONE).is_file():
         raise SystemExit("set BONE_BIN to a bone 3 executable")
     old, new = args.old.resolve(), args.new.resolve()
+    fronts = args.front or list(FRONTS)
+    if "gui" in fronts:
+        GUI_DRIVER = gui_driver()
     ok = True
     for name in args.journeys:
         path = new / "tests" / "journeys" / (name + ".py")
         if not path.exists():
             raise SystemExit("no journey %s" % path)
-        a1, pa1 = play(path, old, name, "old")
-        b, pb = play(path, new, name, "new")
-        a2, pa2 = play(path, old, name, "old-again")
-        if pa1 or pa2:
-            verdict, detail = "error", "on OLD: " + (pa1 or pa2)
-        elif a1 != a2:
-            verdict, detail = "unstable", diff(a1, a2, "OLD", "OLD again")
-        elif pb:
-            verdict, detail = "error", "on NEW: " + pb
-        elif a1 != b:
-            verdict, detail = "differs", diff(a1, b, "OLD", "NEW")
-        else:
-            verdict, detail = "same", "%d screens" % (len(b) - 1)
-        print("%-8s %s: %s (screens: %s)" % (verdict, name, detail, ROOT / name))
-        ok = ok and verdict == "same"
+        wanted = [f for f in fronts if f in getattr(load(path), "FRONTS", FRONTS)]
+        if not wanted:
+            print("skipped  %s: not a journey for %s" % (name, ", ".join(fronts)))
+            continue
+        (ROOT / name).mkdir(parents=True, exist_ok=True)
+        newest = {}
+        for front in wanted:
+            a1, pa1 = play(path, old, name, front, "old")
+            b, pb = play(path, new, name, front, "new")
+            a2, pa2 = play(path, old, name, front, "old-again")
+            if pa1 or pa2:
+                verdict, detail = "error", "on OLD: " + (pa1 or pa2)
+            elif a1 != a2:
+                verdict, detail = "unstable", diff(a1, a2, "OLD", "OLD again")
+            elif pb:
+                verdict, detail = "error", "on NEW: " + pb
+            elif a1 != b:
+                verdict, detail = "differs", diff(a1, b, "OLD", "NEW")
+            else:
+                verdict, detail = "same", "%d screens" % sum(label not in LEFTOVERS for label, _, _ in b)
+            print("%-8s %s %s: %s (screens: %s)" % (verdict, front, name, detail, ROOT / name / (front + "-*.txt")))
+            ok = ok and verdict == "same"
+            newest[front] = b
         for spec in args.probe:
             copy = probe_copy(new, spec)
+            reached = []
             try:
-                p, pp = play(path, copy, name, "probe-" + re.sub(r"\W", "_", spec))
+                for front in wanted:
+                    p, pp = play(path, copy, name, front, "probe-" + re.sub(r"\W", "_", spec))
+                    if pp or p != newest[front]:
+                        reached.append(front)
             finally:
                 shutil.rmtree(copy, ignore_errors=True)
-            reached = bool(pp) or p != b
-            print("%-8s %s: probe %s%s" % ("reached" if reached else "MISSED", name, spec,
-                                          "" if reached else " (the journey never ran this line)"))
-            ok = ok and reached
+            print("%-8s %s: probe %s %s" % ("reached" if reached else "MISSED", name, spec,
+                                           "(%s)" % ", ".join(reached) if reached else "(the journey never ran this line)"))
+            ok = ok and bool(reached)
     sys.exit(0 if ok else 1)
 
 

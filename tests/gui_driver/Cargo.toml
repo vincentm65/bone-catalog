@@ -1,0 +1,13 @@
+# Not built here: build.sh copies this crate into a copy of bone3 (as
+# crates/catalog-gui-driver), where these workspace dependencies resolve.
+[package]
+name = "catalog-gui-driver"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bone-gui.workspace = true
+bone-proto.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "io-std", "io-util"] }
