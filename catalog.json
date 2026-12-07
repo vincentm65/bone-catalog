@@ -515,7 +515,7 @@
     "name": "grok",
     "title": "Grok",
     "kind": "plugin",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "description": "Model provider for xAI's Grok: your SuperGrok / X plan through the Grok Build CLI login, or an xAI API key",
     "min_bone_version": "3.0.2",
     "capabilities": [
@@ -529,11 +529,11 @@
       },
       {
         "path": "core.lua",
-        "sha256": "dcacdd35f710872c756d1f26d31ef4740003efa6aa0856aa0066d9ba88f8c488"
+        "sha256": "f891739d5dd91814d0b49128d7d941600c82eead2f6b2eddb7a7cbb1c378e86a"
       },
       {
         "path": "manifest.json",
-        "sha256": "8b0d9757250ca4078adab493fed7ca18c77ef9d80b9a0a99f01a216bbc2a9d62"
+        "sha256": "65ca83da13643e7830690565d3eae0caf0a132c924e0ee636a41b17caff6724b"
       }
     ]
   },

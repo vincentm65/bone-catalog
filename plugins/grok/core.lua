@@ -29,13 +29,11 @@ end
 -- claim the installed Grok CLI's version (it updates itself).
 local CLI_VERSION
 local function cli_version()
-  local ok, v = pcall(function()
-    local h = io.popen(grok_bin() .. " --version 2>/dev/null")
-    local out = h and h:read("*a") or ""
-    if h then h:close() end
-    return out:match("(%d+%.%d+%.%d+)")
-  end)
-  CLI_VERSION = ok and v or "1.0.60"
+  if CLI_VERSION then return CLI_VERSION end
+  local r = bone.system(grok_bin() .. " --version 2>/dev/null", { timeout = 5000 })
+  -- Cancelled before it answered: ask again on the next request.
+  if not r then return "1.0.60" end
+  CLI_VERSION = r.stdout and r.stdout:match("(%d+%.%d+%.%d+)") or "1.0.60"
   return CLI_VERSION
 end
 
@@ -100,7 +98,7 @@ end
 local function fresh_auth()
   local token, exp = grok_auth()
   if token and exp < os.time() + 300 then
-    os.execute("GROK_AUTH_EARLY_INVALIDATION_SECS=600 " .. grok_bin() .. " models >/dev/null 2>&1")
+    bone.system("GROK_AUTH_EARLY_INVALIDATION_SECS=600 " .. grok_bin() .. " models", { timeout = 30000 })
     token, exp = grok_auth()
   end
   return token, token and exp < os.time()
