@@ -420,6 +420,9 @@ key("1")
 answer()
 assert(bone.ui.layout == replaced, "a layout replaced meanwhile keeps its change")
 bone.ui.layout = layout
+-- As the core does once answered (the desktop part below has an approval
+-- under this id).
+fire("ask/resolved", { ask_id = 21 })
 
 -- Reload puts the prompt and layout back and drops the region.
 fire("ask/requested", question({ ask_id = 14, session_id = "s", text = "Reload", options = { "A", "B" } }))
@@ -450,6 +453,10 @@ local builtin = {
         z = 10, block_input = true, label = "Allow shell?",
         { id = "ask:21", text = "approve" },
       },
+      {
+        z = 10, block_input = true, label = "Fails",
+        { id = "ask:31", text = "fails" },
+      },
       nil,
     }
   end,
@@ -458,6 +465,28 @@ package.loaded["bone.nodes.overlays"] = builtin
 overlay_nodes = builtin.nodes
 bone.has_capability = function(name)
   return name == "gui.nodes"
+end
+local timers = {}
+bone.defer = function(ms, fn)
+  timers[#timers + 1] = { ms = ms, fn = fn }
+end
+local function run_timers()
+  local due = timers
+  timers = {}
+  for _, t in ipairs(due) do
+    t.fn()
+  end
+end
+
+-- Whether the built-in card for `id` is left in the window.
+local function builtin_shows(id)
+  for _, node in ipairs(builtin.nodes({})) do
+    local child = type(node) == "table" and node[1]
+    if type(child) == "table" and child.id == "ask:" .. id then
+      return true
+    end
+  end
+  return false
 end
 local asked = #handlers["ask/requested"]
 dofile("plugins/ask_user/gui.lua")
@@ -514,13 +543,30 @@ local input = find_node(tree(), "ask_user:input")
 input.text_input.on_change("typed")
 find_node(tree(), "ask_user:opt:2").on_click()
 assert_same(answer(), { value = "Blue", label = "Blue", index = 2 })
-assert(not popup().open)
+-- Answered, and the core has not said so yet: its built-in card (which
+-- still holds it until ask/resolved) stays hidden, not shown for a moment.
+assert(not builtin_shows(20), "the built-in card stays hidden for a question answered here")
+-- Question 1 of 2: the window stays up, showing it, until the next comes.
+assert(popup().open, "the window stays up between the questions of one call")
+local held_popup = next_popup
+assert(lines_text(tree()):find("Pick a color", 1, true), "the answered question shows meanwhile")
+assert(find_node(tree(), "ask_user:opt:2").selected == true, "with its choice marked")
+local sent = #requests
+assert(popup().on_key("enter") == true, "a key meanwhile is kept from the chat")
+find_node(tree(), "ask_user:opt:1").on_click()
+assert(#requests == sent, "the answered question cannot be answered again")
+fire("ask/resolved", { ask_id = 20 })
+assert(builtin_shows(20), "resolved, the plugin no longer filters it (the card drops it itself)")
 
 -- Keys on the window: move, 1-9, space, enter, esc. Text field focus types.
 fire("ask/requested", question({
   ask_id = 22, session_id = "s", text = "Several", type = "multi_select",
   options = { "A", "B", "C" },
 }))
+assert(next_popup == held_popup and popup().open, "the next question takes the same window")
+assert(lines_text(tree()):find("Several", 1, true))
+run_timers()
+assert(popup().open, "the hold's timer does not close the next question")
 now = now + 1000
 local gui_focused = nil
 bone.gui.focused = function() return gui_focused end
@@ -574,6 +620,36 @@ find_node(tree(), "ask_user:submit").on_click()
 assert(#requests == before, "an empty text answer is not sent")
 find_node(tree(), "ask_user:cancel").on_click()
 assert(answer() == "cancelled")
+
+-- Held with nothing after it: closed after a while, or when another chat is
+-- shown. A cancel, or the last question, closes it at once.
+fire("ask/requested", question({ ask_id = 27, session_id = "s", text = "First", index = 1, total = 3, options = { "A" } }))
+find_node(tree(), "ask_user:opt:1").on_click()
+assert(popup().open)
+run_timers()
+assert(not popup().open, "the held window closes when no question follows")
+fire("ask/requested", question({ ask_id = 28, session_id = "s", text = "Again", index = 1, total = 2, options = { "A" } }))
+find_node(tree(), "ask_user:opt:1").on_click()
+assert(popup().open)
+session = { session_id = "other" }
+fire("chat/shown")
+assert(not popup().open, "another chat on screen closes the held window")
+session = { session_id = "s" }
+fire("chat/shown")
+assert(not popup().open, "an answered question does not come back")
+fire("ask/requested", question({ ask_id = 29, session_id = "s", text = "Stop", index = 1, total = 2, options = { "A" } }))
+find_node(tree(), "ask_user:cancel").on_click()
+assert(answer() == "cancelled")
+assert(not popup().open, "a cancel closes the window at once")
+fire("ask/requested", question({ ask_id = 30, session_id = "s", text = "Last", index = 2, total = 2, options = { "A" } }))
+find_node(tree(), "ask_user:opt:1").on_click()
+assert(not popup().open, "the last question closes the window at once")
+-- A failed answer: the question is not hidden from the built-in card any more.
+fire("ask/requested", question({ ask_id = 31, session_id = "s", text = "Fails", options = { "A" } }))
+find_node(tree(), "ask_user:opt:1").on_click()
+assert(not builtin_shows(31))
+requests[#requests].cb(nil, { message = "gone" })
+assert(builtin_shows(31), "a failed answer leaves the question to whatever still holds it")
 
 -- Shutdown restores the built-in overlay.
 assert(builtin.nodes == package.loaded["bone.nodes.overlays"].nodes)

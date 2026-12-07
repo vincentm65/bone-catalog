@@ -79,6 +79,13 @@ if not (has_w and has_s and type(W.list) == "function" and bone.gui and bone.gui
 end
 
 local popup_id
+-- Between the questions of one call the window stays up, showing the one just
+-- answered (its choice marked), until the next comes: a trip to the core and
+-- back, a tenth of a second or more over ssh on a phone. Closed and opened
+-- again, it showed the chat for that moment. Not past HOLD_MS (the call
+-- ended some other way), nor once another chat is on screen.
+local HOLD_MS = 2000
+local held
 local overlays = package.loaded["bone.nodes.overlays"]
 local previous_nodes = overlays and overlays.nodes
 local wrapped_nodes
@@ -155,7 +162,11 @@ local NAMED = {
 }
 
 local function on_key(k)
-  if not ask.cur or type(k) ~= "string" then
+  if not ask.cur then
+    -- Answered, the next on its way: a key is for that one, not the chat.
+    return held ~= nil
+  end
+  if type(k) ~= "string" then
     return false
   end
   if k == "up" or k == "down" then
@@ -240,7 +251,7 @@ local function more(text, sel)
 end
 
 local function node()
-  local cur = ask.cur
+  local cur = ask.cur or held
   if not cur then
     return { text = "" }
   end
@@ -327,6 +338,7 @@ local function node()
 end
 
 local function show()
+  held = nil
   if not popup_id or not bone.ui.is_open(popup_id) then
     popup_id = bone.ui.popup({
       width = 64,
@@ -341,15 +353,40 @@ local function show()
 end
 
 local function hide_popup()
+  held = nil
   if popup_id and bone.ui.is_open(popup_id) then
     bone.ui.close(popup_id)
   end
   popup_id = nil
 end
 
+-- Answered here (not cancelled, not answered elsewhere) and not the last of
+-- its call: another question is coming.
+local function more_coming(cur, why)
+  local answer = cur.answer
+  return why == "close" and answer ~= nil and answer ~= "cancelled"
+    and (tonumber(cur.q.index) or 1) < (tonumber(cur.q.total) or 1)
+end
+
+bone.on("chat/shown", function()
+  if held and not ask.on_screen(held.ev) then
+    hide_popup()
+  end
+end)
+
 ask.attach({
   show = show,
-  hide = function()
+  hide = function(cur, why)
+    if bone.defer and popup_id and bone.ui.is_open(popup_id) and more_coming(cur, why) then
+      held = cur
+      bone.defer(HOLD_MS, function()
+        if held == cur then
+          hide_popup()
+        end
+      end)
+      refresh()
+      return
+    end
     hide_popup()
   end,
   shutdown = function()

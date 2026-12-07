@@ -17,6 +17,11 @@ M.GUARD_MS = 250 -- enter, esc and 1-9 this soon after a question appears do not
 local queue = {} -- ask/requested events, oldest first
 local parked = {} -- ask_id -> { sel, checked, draft?, text? }
 local resolved = {} -- ask_id -> true, so a late ask/list cannot bring one back
+-- Answered here, and the core has not said so yet (ask/resolved): a trip to
+-- the core and back, a tenth of a second or more over ssh on a phone. Until
+-- then the desktop's built-in card still holds the question, and must stay
+-- hidden.
+local answered = {} -- tostring(ask_id) -> true
 -- A question put away and then answered elsewhere still owes that chat its
 -- prompt draft. Applied the next time the chat is on screen.
 local pending_draft = {} -- session_id -> string
@@ -77,6 +82,9 @@ end
 -- overlay must not answer it too).
 function M.handling(ask_id)
   local id = tostring(ask_id)
+  if answered[id] then
+    return true
+  end
   if M.cur and tostring(M.cur.ev.ask_id) == id then
     return true
   end
@@ -152,8 +160,14 @@ function M.respond(answer)
   if not cur then
     return
   end
+  cur.answer = answer
+  local id = tostring(cur.ev.ask_id)
+  answered[id] = true
   bone.request("ask/respond", { ask_id = cur.ev.ask_id, answer = answer }, function(_, err)
     if err then
+      -- Not answered after all: whatever still holds it may show it again.
+      answered[id] = nil
+      M.refresh()
       bone.notify("ask_user: " .. (type(err) == "table" and err.message or tostring(err)), "error")
     end
   end)
@@ -345,6 +359,9 @@ function M.backspace()
 end
 
 function M.add(ev)
+  -- The core asks it now: not the one answered under this id (a core that
+  -- started again counts from 1).
+  answered[tostring(ev.ask_id)] = nil
   local q = ev.question
   if type(q) ~= "table" or q.kind ~= "ask_user" or resolved[ev.ask_id] then
     return
@@ -384,6 +401,7 @@ bone.on("ask/requested", M.add)
 
 bone.on("ask/resolved", function(ev)
   resolved[ev.ask_id] = true
+  answered[tostring(ev.ask_id)] = nil
   if M.cur and M.cur.ev.ask_id == ev.ask_id then
     return close()
   end

@@ -15,7 +15,9 @@ In the desktop app, a question opens as a modal window over the chat. Click
 an option to choose it, or to toggle it when several can be picked. Click
 Cancel to dismiss it, or Answer to send what enter would send. A text field
 is always there for your own answer; click it to type, with the usual editing
-keys. The composer's draft is left alone.
+keys. The composer's draft is left alone. Between the questions of one call
+the window stays up, showing the one you answered, until the next arrives
+(a moment over ssh, as on the phone), so it does not close and open again.
 
 - `↑`/`↓` move, `enter` chooses, `1`-`9` pick (or toggle) directly.
 - Multi-select: `space` toggles, `enter` confirms (the highlighted option if

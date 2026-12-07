@@ -3,7 +3,7 @@
     "name": "ask_user",
     "title": "Ask User",
     "kind": "plugin",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "description": "Ask the user questions in the terminal prompt or a desktop window, like the first bone",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -14,7 +14,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "bfe4bac69b93e1b5af1457b42360e08c5d42fb2b9b3011b72d2a1774110529cc"
+        "sha256": "20963aff6ad7aa54f7299e9edf38e1b81b8522ee86aa486fa9f812a2d318e3d2"
       },
       {
         "path": "core.lua",
@@ -22,11 +22,11 @@
       },
       {
         "path": "gui.lua",
-        "sha256": "98a79d097f06290e7ef2bdc2f565924a455c863efe9794caef8a157fa8338ff7"
+        "sha256": "6d359105e45ba4ec099a8463181e030a1d7fdf042d38ec622a804308c26440aa"
       },
       {
         "path": "manifest.json",
-        "sha256": "f8d073b16945741b22d7e25f7e37171f7e347a5f274b759a9d41fd65688c5b5b"
+        "sha256": "fee8c312f2041cb2a6444fed322a00525ee8a532813601a6a0d7a14fd3f1046a"
       },
       {
         "path": "tui.lua",
@@ -34,7 +34,7 @@
       },
       {
         "path": "ui.lua",
-        "sha256": "049ee1d4286500c4e18faa8bf0fccd7200b874eae22a58dfb03b9133735db3cc"
+        "sha256": "a54aa14b2b8cf87758b37e970f8758402af595c4de4342ebb5733fe39ea19c30"
       }
     ]
   },
