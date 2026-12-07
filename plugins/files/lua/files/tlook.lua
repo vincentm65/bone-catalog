@@ -14,7 +14,6 @@ local M = {}
 local text = require("files.text")
 local syntax = require("files.syntax")
 local sheet = require("files.sheet")
-local kinds = require("files.kinds")
 
 local app
 
