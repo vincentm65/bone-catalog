@@ -506,18 +506,6 @@ test("unload preserves subsequent external replacements", function()
   eq(m.b.ui.actions.complete, external); eq(m.b.ui.actions.dismiss, external)
 end)
 
-local function node_texts(node, out)
-  out = out or {}
-  if type(node) ~= "table" then return out end
-  if type(node.text) == "string" then out[#out + 1] = node.text end
-  if type(node.spans) == "table" then
-    for _, span in ipairs(node.spans) do
-      if type(span) == "table" and type(span.text) == "string" then out[#out + 1] = span.text end
-    end
-  end
-  for _, child in ipairs(node) do node_texts(child, out) end
-  return out
-end
 local function find_control(node, label)
   if type(node) ~= "table" then return nil end
   if node.label == label and node.on_click then return node end
@@ -533,7 +521,6 @@ local function controls(node, out)
   for _, child in ipairs(node) do controls(child, out) end
   return out
 end
-local function joined(node) return table.concat(node_texts(node), "|") end
 
 test("gui shows the suggestion in the input placeholder without adding controls", function()
   local m = mock("gui")

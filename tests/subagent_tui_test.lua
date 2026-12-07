@@ -148,12 +148,6 @@ local function field(index, value)
   local spec = settings and settings.reviewer
   if not spec then error("field " .. index .. " did not save; notices=" .. tostring(notices[#notices] and notices[#notices][1])) end
 end
-local function error_has(text)
-  local notice = notices[#notices]
-  if not notice then error("no notice") end
-  local message = tostring(notice[1])
-  assert(message:find(text, 1, true), message)
-end
 -- Empty list and all terminal sizes, including an extremely narrow popup.
 command()
 assert(render():find("No agents yet", 1, true))
