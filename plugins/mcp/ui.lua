@@ -791,18 +791,21 @@ end
 
 bone.ui.tool_views.mcp_call = mcp_call_view
 
-bone.ui.new_chat.mcp = function()
-  local names, lines = {}, {}
-  for name in pairs(seen) do names[#names + 1] = name end
-  table.sort(names)
-  for _, name in ipairs(names) do
-    if seen[name] == "auth" then
-      lines[#lines + 1] = { { "MCP: " .. name .. " needs a sign-in · /mcp", "WarningMsg" } }
-    elseif seen[name] == "failed" then
-      lines[#lines + 1] = { { "MCP: " .. name .. " failed · /mcp", "ErrorMsg" } }
+-- Bones before 3.0.5 have no new-chat screen to add to.
+if bone.ui.new_chat then
+  bone.ui.new_chat.mcp = function()
+    local names, lines = {}, {}
+    for name in pairs(seen) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      if seen[name] == "auth" then
+        lines[#lines + 1] = { { "MCP: " .. name .. " needs a sign-in · /mcp", "WarningMsg" } }
+      elseif seen[name] == "failed" then
+        lines[#lines + 1] = { { "MCP: " .. name .. " failed · /mcp", "ErrorMsg" } }
+      end
     end
+    return lines
   end
-  return lines
 end
 
 bone.on("ready", watch)
@@ -818,5 +821,5 @@ bone.plugin.on_shutdown(function()
   for name, fn in pairs(views) do
     if bone.ui.tool_views[name] == fn then bone.ui.tool_views[name] = nil end
   end
-  bone.ui.new_chat.mcp = nil
+  if bone.ui.new_chat then bone.ui.new_chat.mcp = nil end
 end)
