@@ -190,6 +190,25 @@ settings.tools = "read_file"
 settings.agents = { all = { tools = { "*" } }, none = { tools = {} } }
 assert(done(tool.run({ agent = "all", prompt = "test" }, { session_id = "root" })))
 assert(hooks.tool_call({ session_id = "child" .. created, name = "shell" }) == nil)
+-- Only main asks the user: an agent allowed every tool still has no ask_user,
+-- and is told to put its question to main.
+local everything = "child" .. created
+local ask = hooks.tool_call({ session_id = everything, name = "ask_user" })
+assert(ask and ask.deny:find('to = "main"', 1, true), "an agent's ask_user call is denied, pointing at main")
+assert(hooks.tool_call({ session_id = "root", name = "ask_user" }) == nil, "main still asks the user")
+local function offered(id)
+  local out = {}
+  for _, t in ipairs(hooks.request({ session_id = id, tools = {
+    { name = "ask_user" }, { name = "shell" },
+    { name = "subagent", description = "delegate", parameters = { properties = {} } },
+  } }).tools) do out[t.name] = t end
+  return out
+end
+local agent_tools, main_tools = offered(everything), offered("root")
+assert(agent_tools.shell and agent_tools.subagent and not agent_tools.ask_user, "an agent loses ask_user only")
+assert(agent_tools.subagent.description:find("cannot ask the user", 1, true), "an agent is told to ask main")
+assert(main_tools.ask_user and main_tools.shell and main_tools.subagent, "main keeps every tool")
+assert(not main_tools.subagent.description:find("cannot ask the user", 1, true))
 assert(done(tool.run({ agent = "none", prompt = "test" }, { session_id = "root" })))
 assert(hooks.tool_call({ session_id = "child" .. created, name = "read_file" }).deny)
 settings.tools, settings.agents = nil, nil
