@@ -291,7 +291,7 @@
     "name": "files",
     "title": "Files",
     "kind": "plugin",
-    "version": "3.9.1",
+    "version": "3.9.2",
     "description": "A file manager, a file viewer, a text editor and a CSV table in one docked sidebar, in the terminal and the desktop app: a folder tree kept up to date as files change, copy, move, Trash and undo for several files at once, Git's own markers and what the agent changed, search through the folder, and an editor that will not write over a file someone else changed",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -408,11 +408,11 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "3efc019039027f42515e22a0f0456b019369f5026ff1df2fcb5babe4922ae45c"
+        "sha256": "d5afe11fc81f95885090e6e8419aa5e703a1ad63d501ef385a6cc6b1de0d50e2"
       },
       {
         "path": "ui.lua",
-        "sha256": "df2a5e975ba5663ff0ee8249e74c1bb0a6a6bf357561ee377ffa6d2b075f0e7f"
+        "sha256": "3dfbbe628b6051f1614b83e8fd6b50d74287350d46288b70b9e9965ae6f07a46"
       }
     ]
   },

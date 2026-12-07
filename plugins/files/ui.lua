@@ -4606,16 +4606,20 @@ function act.takes_drop(paths)
   act.drop_files(list, target_dir(), false)
   return true
 end
+-- The desktop's drop hook as files wrapped it (on_shutdown puts it back).
+local drop_patch
 if GUI then
   local ok, attach = pcall(require, "bone.desktop.attach")
   if ok and type(attach) == "table" and type(attach.add) == "function" and not attach.files_takes then
     local add = attach.add
-    attach.files_takes = true
-    attach.add = function(paths, ...)
+    local wrapper = function(paths, ...)
       local took, did = pcall(act.takes_drop, paths)
       if took and did then return end
       return add(paths, ...)
     end
+    attach.files_takes = true
+    attach.add = wrapper
+    drop_patch = { attach = attach, add = add, wrapper = wrapper }
   end
 end
 
@@ -5272,6 +5276,13 @@ bone.plugin.on_shutdown(function()
     views.assistant = views._files_original
     views._files_wrapper = nil
   end
+  -- Put the desktop drop hook back, if it is still files' wrapper (one wrapped
+  -- over it stays); a later load may wrap it again.
+  if drop_patch and drop_patch.attach.add == drop_patch.wrapper then
+    drop_patch.attach.add = drop_patch.add
+    drop_patch.attach.files_takes = nil
+  end
+  drop_patch = nil
   -- Plugin ownership also removes the panel, the commands and the jobs.
   watcher = watcher + 1
   stop_job("git")
