@@ -1105,7 +1105,7 @@
     "name": "windows",
     "title": "Windows",
     "kind": "plugin",
-    "version": "1.10.0",
+    "version": "1.10.1",
     "description": "Tiled chat windows and tabs of layouts, in the terminal and the desktop app: several sessions on screen at once, split, resized, moved and focused with keys or the mouse",
     "min_bone_version": "3.0.3",
     "capabilities": [
@@ -1131,11 +1131,11 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "0eb796d9b3e918c856b1b564c5311548b21d792955c89fd443fc90dc6e68ecaf"
+        "sha256": "1d3ef4fdae469ac199d5379e58e02ca1baf33b01f3272a734a40314f62ce3a02"
       },
       {
         "path": "tui.lua",
-        "sha256": "6300c4bdccd150621b8ea0fa86605499990ae8cde2484676705db66f75993a4a"
+        "sha256": "38a528e6b02fd616cdf0a4e7d1dcb560589fa4473e520ab0808535903b3bd9fc"
       }
     ]
   },

@@ -20,8 +20,7 @@ bone.hl.set("WinDrop", { link = "Accent", reverse = true, default = true })
 bone.hl.set("WinTab", { link = "Dim", default = true })
 bone.hl.set("WinTabActive", { link = "Selection", default = true })
 
-local ok, terminal = pcall(require, "bone.ui.terminal")
-if not ok then terminal = nil end
+local terminal, term_open
 
 -- The layout without windows, the one last assigned, and each split by its
 -- path in the assigned layout (for separators from bone.ui.geometry). The
@@ -209,7 +208,6 @@ function fe.rects()
 end
 
 -- Open content before inserting it: failed jobs leave the tree untouched.
-local term_open = terminal and terminal.open
 local function open_term(opts)
   local panel = term_open({ title = "terminal" }, opts)
   if panel then W.split("cols", nil, nil, panel.id) end
@@ -224,6 +222,7 @@ function fe.shutdown()
     if terminal.attach_panel == fe.attach_panel then terminal.attach_panel = nil end
     terminal.open = term_open
     terminal.passthrough[require("windows.tree").PREFIX] = nil
+    terminal, term_open = nil, nil
   end
   if W.root then
     local now = bone.ui.layout
@@ -237,14 +236,6 @@ end
 
 W = require("windows.tree").new(fe)
 
-if terminal then
-  terminal.open = function(spec, opts)
-    if spec ~= nil or not W.root then return term_open(spec, opts) end
-    return open_term(opts)
-  end
-  -- The prefix works inside a terminal.
-  terminal.passthrough[require("windows.tree").PREFIX] = true
-end
 -- Any panel can ask to be a window (the term plugin's tabs and splits do).
 function fe.attach_panel(id)
   if not W.root or not bone.ui.panel.get(id) then return false end
@@ -253,7 +244,6 @@ function fe.attach_panel(id)
   W.split("cols", nil, nil, id)
   return true
 end
-if terminal then terminal.attach_panel = fe.attach_panel end
 -- The term plugin's tabs and splits when it is loaded, else one terminal.
 W.keys.t = function()
   local ok, mux = pcall(require, "term.mux")
@@ -262,6 +252,30 @@ W.keys.t = function()
 end
 W.sub.term = W.keys.t
 W.bind()
+
+local function wrap(m)
+  if not m or m == terminal or type(m.open) ~= "function" then return end
+  terminal, term_open = m, m.open
+  m.open = function(spec, opts)
+    if spec ~= nil or not W.root then return term_open(spec, opts) end
+    return open_term(opts)
+  end
+  m.passthrough[require("windows.tree").PREFIX] = true
+  m.attach_panel = fe.attach_panel
+end
+
+local function term_module()
+  local ok, m = pcall(require, "bone.ui.terminal")
+  return ok and m or nil
+end
+
+bone.on("plugin/loaded", function(ev)
+  if ev.name == "term" then wrap(term_module()) end
+end)
+bone.on("plugin/unloaded", function(ev)
+  if ev.name == "term" then terminal, term_open = nil, nil end
+end)
+wrap(term_module())
 
 -- ---- the bar on each window ----------------------------------------------
 

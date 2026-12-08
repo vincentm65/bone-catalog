@@ -77,7 +77,7 @@ local function load(saved, reloading, frontend, with_terminal)
     for _, fn in ipairs(vm.events["panel/closed"] or {}) do fn({ id = id }) end
     return true
   end
-  if with_terminal then
+  local function make_terminal()
     local last
     local terminal = { passthrough = {} }
     terminal.open = function(spec, opts)
@@ -99,6 +99,11 @@ local function load(saved, reloading, frontend, with_terminal)
     terminal.job = function(id)
       return vm.panels[id] and { status = function() return { cmd = vm.panels[id].cmd } end }
     end
+    return terminal
+  end
+  vm.make_terminal, vm.modules = make_terminal, modules
+  if with_terminal then
+    local terminal = make_terminal()
     modules["bone.terminal"], modules["bone.ui.terminal"], vm.terminal = terminal, terminal, terminal
   end
   vm.view = function() return window.area({ width = 1000, height = 700 }) end
@@ -538,3 +543,31 @@ fire(af, "ask/requested", { ask_id = 3, session_id = "s-nowhere" })
 fire(af, "ask/requested", { ask_id = 4 })
 assert(current == left_chat, "an ask from no window changes nothing")
 print("windows: asks focus the asking window, one at a time")
+
+reset()
+local rw = load(nil, false, "tui", true)
+settle(rw)
+local fresh = rw.make_terminal()
+local fresh_open = fresh.open
+rw.modules["bone.ui.terminal"] = fresh
+fire(rw, "plugin/unloaded", { name = "term" })
+fire(rw, "plugin/loaded", { name = "term" })
+fire(rw, "plugin/loaded", { name = "term" })
+local marks = 0
+for _ in pairs(fresh.passthrough) do marks = marks + 1 end
+assert(marks == 1 and fresh.open ~= fresh_open and type(fresh.attach_panel) == "function", "the new table is wrapped once")
+fresh.open(nil, { cmd = "x" })
+assert(bars(rw.bone.ui.layout) == 2 and rw.panels.term1, "a terminal from the new table opens in a window")
+for _, fn in ipairs(rw.shutdowns) do fn() end
+assert(fresh.open == fresh_open and next(fresh.passthrough) == nil and fresh.attach_panel == nil, "shutdown unwraps the live table")
+print("windows: term reloads wrap the new terminal table once and shutdown unwraps it")
+
+reset()
+local late = load(nil, false, "tui", false)
+settle(late)
+local t2 = late.make_terminal()
+local t2_open = t2.open
+late.modules["bone.ui.terminal"] = t2
+fire(late, "plugin/loaded", { name = "term" })
+assert(t2.open ~= t2_open and type(t2.attach_panel) == "function", "a terminal that loads after windows is wrapped")
+print("windows: a terminal that loads after windows is wrapped")
