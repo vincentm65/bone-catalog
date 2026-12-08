@@ -796,9 +796,9 @@
     "name": "skill",
     "title": "Skills",
     "kind": "plugin",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "description": "Inject and load skills from configured directories",
-    "min_bone_version": "3.0.4",
+    "min_bone_version": "3.0.14",
     "capabilities": [
       "skill",
       "hook",
@@ -811,11 +811,11 @@
       },
       {
         "path": "core.lua",
-        "sha256": "fbb5f6678fa33dec83d94a2897c843daa99de7b0a1f932ebe5b2c301823ebed8"
+        "sha256": "8b34e762059228ef4746435329db6f69163805bf404718e5c021a5eaa839c480"
       },
       {
         "path": "manifest.json",
-        "sha256": "c79ef4a393779dca028373dedb2c6eccf9e6a95e388e3662470fca9d7f0df18a"
+        "sha256": "9eb8a0f3e9d8ba09ec6a4ab993cb1f75cddd069f94095be07ed955c014d74bb4"
       },
       {
         "path": "ui.lua",

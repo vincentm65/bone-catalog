@@ -1,11 +1,11 @@
 {
   "title": "Skills",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Inject and load skills from configured directories",
   "capabilities": [
     "skill",
     "hook",
     "tool"
   ],
-  "min_bone_version": "3.0.4"
+  "min_bone_version": "3.0.14"
 }

@@ -41,7 +41,7 @@ end
 --- description) and a `skill` tool returns one's full text and its files.
 --- bone.config.skills = { prompt = false } or { tool = false } turns either off.
 bone.skill = {}
-bone._skills = {}
+local skills = {}
 bone.config.skills = { prompt = true, tool = true }
 bone.config.skill_dirs = bone.config.skill_dirs or { (bone.config_dir or "~/.bone") .. "/skills" }
 
@@ -55,7 +55,7 @@ end
 
 local function enabled_skills(ctx)
   local out = {}
-  for _, s in pairs(bone._skills) do
+  for _, s in pairs(skills) do
     if skill_enabled(s, ctx) then
       out[#out + 1] = s
     end
@@ -85,10 +85,10 @@ local function scan()
       if text then
         local meta = front_matter(text)
         local name = type(meta.name) == "string" and meta.name:match(NAME) and meta.name or e.name
-        local had = bone._skills[name]
+        local had = skills[name]
         if name:match(NAME) and not seen[name] and (not had or had.scanned) then
           seen[name] = true
-          bone._skills[name] = {
+          skills[name] = {
             name = name,
             description = tostring(meta.description or ""),
             path = path .. "/SKILL.md",
@@ -99,9 +99,9 @@ local function scan()
       end
     end
   end
-  for name, sk in pairs(bone._skills) do
+  for name, sk in pairs(skills) do
     if sk.scanned and not seen[name] then
-      bone._skills[name] = nil
+      skills[name] = nil
     end
   end
 end
@@ -149,10 +149,10 @@ local skill_tool = {
   display = { title = "name", output = "markdown" },
   run = function(args, ctx)
     local name = tostring(args.name or "")
-    local sk = bone._skills[name]
+    local sk = skills[name]
     if not sk or not skill_enabled(sk, ctx) then
       scan() -- written since this turn began?
-      sk = bone._skills[name]
+      sk = skills[name]
     end
     if not sk or not skill_enabled(sk, ctx) then
       local names = {}
@@ -179,7 +179,7 @@ bone.hook("system", function(ev)
   end
   -- Lua tools are fixed when the config loads: until a reload, skills that
   -- came after it are read from their files.
-  local tool = bone._tools.skill == skill_tool
+  local tool = bone.tool.get("skill") == skill_tool
   local lines = {
     ev.prompt,
     "",
@@ -202,10 +202,10 @@ end, { priority = 1000 })
 bone.on_ready(function()
   scan()
   local cfg = bone.config.skills or {}
-  if cfg.tool == false or bone._tools.skill then
+  if cfg.tool == false or bone.tool.get("skill") then
     return
   end
-  local any = next(bone._skills) ~= nil
+  local any = next(skills) ~= nil
   for _, dir in ipairs(dirs()) do
     any = any or bone.fs.list(dir) ~= nil
   end
@@ -232,7 +232,7 @@ function bone.skill.register(spec)
     end
   end
   sk.description = sk.description or ""
-  bone._skills[sk.name] = sk
+  skills[sk.name] = sk
 end
 
 --- Add a folder of <name>/SKILL.md to bone.config.skill_dirs. Returns how
@@ -250,7 +250,7 @@ function bone.skill.load_dir(dir)
   end
   scan()
   local n = 0
-  for _, sk in pairs(bone._skills) do
+  for _, sk in pairs(skills) do
     if sk.scanned and sk.dir:sub(1, #want + 1) == want .. "/" then
       n = n + 1
     end
@@ -260,7 +260,7 @@ end
 
 --- A folder's skill comes back while its SKILL.md is there.
 function bone.skill.unregister(name)
-  bone._skills[name] = nil
+  skills[name] = nil
 end
 
 function bone.skill.list()
@@ -276,12 +276,12 @@ function bone.skill._all()
   scan()
   local out = {}
   local names = {}
-  for name in pairs(bone._skills) do
+  for name in pairs(skills) do
     names[#names + 1] = name
   end
   table.sort(names)
   for _, name in ipairs(names) do
-    local sk = bone._skills[name]
+    local sk = skills[name]
     out[#out + 1] = { name = sk.name, description = sk.description, path = sk.path }
   end
   return out
