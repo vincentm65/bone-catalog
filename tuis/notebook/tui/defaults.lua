@@ -8,8 +8,6 @@
 --   * A live inspector column (F3) shows the kernel: model, context gauge,
 --     output sparkline, per-cell outcomes, a tool histogram and touched files.
 --   * Day paper or night ink (F2), remembered across restarts.
---
--- Like Aurora it does not load bone.ui.setup(); everything drawn is here.
 
 bone.ui.clear()
 bone.colorscheme("black")

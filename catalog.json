@@ -39,29 +39,6 @@
     ]
   },
   {
-    "name": "aurora",
-    "title": "Aurora",
-    "kind": "tui",
-    "version": "1.0.1",
-    "description": "A deep blue canvas with lavender, mint and coral accents",
-    "min_bone_version": "3.0.3",
-    "capabilities": [],
-    "files": [
-      {
-        "path": "README.md",
-        "sha256": "43ceab222a2cd210c0a522aec143a2e4f03b5d6c06939bf29a540a25e3d7cf38"
-      },
-      {
-        "path": "manifest.json",
-        "sha256": "941b7ac833c07498a2e8cb3ee98c5284e678657746833b517ebc2b2df85a7235"
-      },
-      {
-        "path": "tui/defaults.lua",
-        "sha256": "8e85c07074b97d627eb1db3d8f4a3e4708b3f071d4b62b1881f5ef59cf9e8799"
-      }
-    ]
-  },
-  {
     "name": "behavior",
     "title": "Behavior",
     "kind": "plugin",
@@ -637,7 +614,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "9701b061544f565708be6d677899ea0ea7ab458a468ee0a731295cae08fb7bbe"
+        "sha256": "274c7728b9c51db7177d30f3fc51ccacaa9166ba64e0c603c771e5d68598dfe9"
       },
       {
         "path": "lua/bone/ui/session_data.lua",
@@ -653,7 +630,7 @@
       },
       {
         "path": "tui/defaults.lua",
-        "sha256": "6ee51b3fe081eb5a5d94e6ef2eb8a895e9f2cb13dcb397d7726ce26e04900bd3"
+        "sha256": "301c3e8edf0e8802744feaa432bc45678f10323e31c0322d71dfeaaaa290d96f"
       }
     ]
   },

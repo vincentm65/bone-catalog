@@ -10,6 +10,6 @@ target, a detail figure and a right-aligned duration.
 output sparkline, per-cell outcomes, a tool histogram and touched files.
 * Day paper or night ink (F2), remembered across restarts.
 
-Like Aurora it does not load bone.ui.setup(); everything drawn is here.
+This TUI does not load bone.ui.setup(); everything drawn is here.
 
 Install from `/catalog`, then switch with `/tui use notebook`.
