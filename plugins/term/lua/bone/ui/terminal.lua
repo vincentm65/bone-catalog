@@ -10,24 +10,19 @@
 --   local term = require("bone.ui.terminal")
 --   term.open({ id = "logs", dock = "right", size = 0.5 }, { cmd = "tail -f log" })
 
--- Keep the public table and the original open trampoline across plugin reloads.
--- Windows holds this table and wraps open; replacing it would strand its wrapper
--- on an unloaded generation. This is deliberately not persisted plugin state.
-local M = bone._term_module or {}
-if M._active then return M end -- A dependency can evict package.loaded while we run.
-bone._term_module = M
+local M = {}
 local vt = require("term.vt")
-local active, stopped = false, false
+local active, stopped, hold = false, false, nil
 
 --- The panel spec /term and ctrl+] open terminals with.
-M.defaults = M.defaults or { dock = "bottom", size = 0.4 }
+M.defaults = { dock = "bottom", size = 0.4 }
 --- Keys that leave a terminal for the prompt; from the prompt, ctrl+] calls
 --- M.toggle. Terminals without the kitty keyboard protocol send ctrl+] as
 --- the byte crossterm reads as ctrl+5.
-M.escape = M.escape or { ["ctrl+]"] = true, ["ctrl+5"] = true }
+M.escape = { ["ctrl+]"] = true, ["ctrl+5"] = true }
 --- Keys a terminal leaves to the keymaps (the "panel" context), such as a
 --- window manager's prefix: M.passthrough["alt+w"] = true.
-M.passthrough = M.passthrough or {}
+M.passthrough = {}
 
 -- id -> { job, screen, scroll }
 local terms = {}
@@ -138,7 +133,9 @@ function M.setup()
   if stopped or pasting then
     return
   end
-  active, M._active = true, true
+  active = true
+  hold = function() return M end
+  package.preload["bone.ui.terminal"] = hold
   pasting = bone.on("paste", function(ev)
     local t = terms[bone.ui.panel.focused() or ""]
     if not active or ev.context ~= "panel" or not t or type(ev.text) ~= "string" then
@@ -168,10 +165,7 @@ end
 --- command or an argv list; default $SHELL), cwd (default: the session's) }.
 --- Returns the panel's handle; closing the panel stops the program, and the
 --- shell ending closes the panel (a command's output stays until it is closed).
--- Installed once, so a window manager's saved term_open remains valid.
-if not M.open then
-  M.open = function(spec, opts) return M._open(spec, opts) end
-end
+M.open = function(spec, opts) return M._open(spec, opts) end
 
 local function release(id, t)
   if terms[id] ~= t then return end
@@ -278,13 +272,14 @@ end
 --- Deactivate callbacks before closing panels/cancelling jobs. Idempotent.
 function M.shutdown()
   if not active then return end
-  active, stopped, M._active = false, true, false
-  -- Another plugin (or an older runtime's defaults) may have required us
-  -- first, so Bone's per-plugin module ownership need not include this name.
-  -- Explicitly evict this generation; the stable facade still serves wrappers.
+  active, stopped = false, true
   if package.loaded["bone.ui.terminal"] == M then
     package.loaded["bone.ui.terminal"] = nil
   end
+  if package.preload["bone.ui.terminal"] == hold then
+    package.preload["bone.ui.terminal"] = nil
+  end
+  hold = nil
   local handler = pasting
   pasting = nil
   if handler then pcall(bone.off, handler) end

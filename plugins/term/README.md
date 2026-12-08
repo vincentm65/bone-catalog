@@ -79,14 +79,14 @@ can be a shell command or argv list. `job(id)` returns the job handle;
 cancelling the existing terminal.
 
 The **windows** plugin can require this same module and wrap `open` to place
-terminals in its layout. Keep term loaded before windows; if windows was loaded
-while term was unavailable, reload windows after loading term. No changes to
-windows are needed. The public module table and original `open` trampoline
-survive term unload/reload, so windows' existing wrapper still works. While
-term is unloaded (or required before term loads) it cannot start terminals.
-Shutdown also evicts its module-cache entry even if another plugin required it
-first, so loading term always activates a fresh generation. Defaults and custom key sets remain
-in memory across term reloads; jobs and panels do not.
+terminals in its layout. Windows wraps each new table as term loads and again
+after every reload, so a reload needs no windows reload (windows 1.10.1 or
+newer; an older windows loses its terminal placement on a term reload). Each
+load makes a new table, so `defaults`, `escape` and `passthrough` start over
+after a reload, as jobs and panels do. While term is unloaded (or required
+before term loads) it cannot start terminals. While term is loaded, a `require`
+of `bone.ui.terminal` gets the live table even after another plugin's unload
+has evicted it from the module cache; shutdown removes that hold.
 
 `/plugins unload term` and `/plugins reload term` close **all** tracked panels
 and cancel their jobs, even if opened from another plugin's callback. The paste

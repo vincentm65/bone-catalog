@@ -900,7 +900,7 @@
     "name": "term",
     "title": "Terminal",
     "kind": "plugin",
-    "version": "1.5.2",
+    "version": "1.5.3",
     "description": "Terminal tabs and split panes in one panel, in the terminal and the desktop app, with mouse, scrollback and paste",
     "min_bone_version": "3.0.10",
     "capabilities": [
@@ -911,7 +911,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "ee271a52f9616ab86906171ce3856ccdb97603ce236008dc15e591fd90b9f559"
+        "sha256": "cfdf67ede3c6709f61a9dee4f1984b586c5d30025418b349cb329a0ae47ba633"
       },
       {
         "path": "gui.lua",
@@ -919,7 +919,7 @@
       },
       {
         "path": "lua/bone/ui/terminal.lua",
-        "sha256": "a16ddc4150a272df7188321806eab92f6a8e1917f5dbabf2a8820ee481e13810"
+        "sha256": "6e1a6434d5b12d9166b11539b94a081ff21d5d6da5534294aac363730c38dd52"
       },
       {
         "path": "lua/term/mux.lua",
@@ -931,7 +931,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "4ef521a6a098b31b775f37d759d070e51d0bda5fd2aeaf9623f518904c838289"
+        "sha256": "80f0a6762ce143c3bffaebc8da4ef87a0b93fef098ebe4e6dc36f821c3a783bf"
       },
       {
         "path": "tui.lua",

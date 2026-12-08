@@ -208,11 +208,16 @@ assert(term.open() == nil and #jobs == n)
 old_paste({ text = "late" }); foreign_job.opts.on_exit({ error = "late" })
 assert(notices[#notices] == "PTY failed")
 old_shutdown(); assert(foreign_job.cancelled == 1)
-assert(package.loaded["bone.ui.terminal"] == nil) -- Also evicted if preloaded by another owner.
-local reloaded = load()
-assert(reloaded == term and term.passthrough["alt+w"])
+assert(package.loaded["bone.ui.terminal"] == nil and package.preload["bone.ui.terminal"] == nil)
+local dead = term
+term = load()
+assert(term ~= dead and term.passthrough["alt+w"] == nil)
+package.loaded["bone.ui.terminal"] = nil
+assert(require("bone.ui.terminal") == term, "an evicted require gets the live generation")
+local rewrapped, rewraps = term.open, 0
+term.open = function(spec, opts) rewraps = rewraps + 1; return rewrapped(spec, opts) end
 local fresh = term.open({ id = "foreign" })
-assert(wrapper_calls >= 3 and panels.foreign == fresh)
+assert(rewraps == 1 and panels.foreign == fresh)
 assert(next_event == 8 and events[5].owner == "term" and events[8].owner == "term")
 -- Old-generation callbacks and shutdown cannot cancel a new same-id terminal.
 old_shutdown(); old_setup(); old_paste({ text = "late" }); foreign.spec.on_close(foreign)
@@ -223,7 +228,7 @@ fail_close = false
 assert(next(events) == nil and next(panels) == nil and jobs[#jobs].cancelled == 1)
 -- close_all is also usable without unloading; it must keep paste active and
 -- allow subsequent opens, while cancelling every terminal in its snapshot.
-load()
+term = load()
 local a = term.open({ id = "a" })
 local ja = term.job(a.id)
 local b = term.open({ id = "b", on_close = function() error("bad close") end })
@@ -255,4 +260,4 @@ local resized = retained.spec.render({ width = 30, height = 6 })
 assert(resized[1][1][1] == "line5" and resized[2][1][1] == "line6")
 shutdowns[3]()
 assert(next(panels) == nil and next(events) == nil)
-print("term tests passed: registration/keys/encoding/cursor/scroll/paste/errors/close/unload/reload/windows wrapper/stale callbacks")
+print("term tests passed: registration/keys/encoding/cursor/scroll/paste/errors/close/unload/reload/fresh generation/stale callbacks")
