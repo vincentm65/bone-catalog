@@ -85,14 +85,9 @@ local function check(g)
   return { ok = r.code == 0, code = r.code, output = out }
 end
 
-bone.hook("turn_end", function(ev)
-  local sid = ev.session_id
+local function follow_up(sid)
   local g = goals[sid]
   if not g then return end
-  local status = ev.outcome and ev.outcome.status
-  if status == "cancelled" then return stop(sid, "stopped", "stopped by you") end
-  if status ~= "completed" then return stop(sid, "stopped", "the turn failed") end
-
   -- This turn's messages: its tool calls, its last reply, and whether it was
   -- one of ours (a user's own message may well need no tools).
   local s = bone.session.snapshot(sid)
@@ -126,11 +121,30 @@ bone.hook("turn_end", function(ev)
     return stop(sid, "stopped", "a turn made no progress")
   end
   save()
+  return SHOWN_CONTINUE .. g.text .. (note and ("\n\n" .. note) or "")
+end
+
+local function queued(sid) return #(bone.queue.list(sid) or {}) > 0 end
+
+bone.hook("turn_end", function(ev)
+  local sid = ev.session_id
+  if not goals[sid] then return end
+  local status = ev.outcome and ev.outcome.status
+  if status == "cancelled" then return stop(sid, "stopped", "stopped by you") end
+  if status ~= "completed" then return stop(sid, "stopped", "the turn failed") end
+  local text = follow_up(sid)
   -- The user's own queued messages go first; the turn after them continues.
-  if #(bone.queue.list(sid) or {}) == 0 then
-    bone.queue.add(sid, SHOWN_CONTINUE .. g.text .. (note and ("\n\n" .. note) or ""), "next")
-  end
+  if text and not queued(sid) then bone.queue.add(sid, text, "next") end
 end)
+
+if bone.has_capability and bone.has_capability("core.hooks.settle") then
+  bone.hook("settle", function(ev)
+    local sid = ev.session_id
+    if not goals[sid] or queued(sid) then return end
+    local text = follow_up(sid)
+    if text then return { continue = text, source = NAME } end
+  end)
+end
 
 -- RPCs for the TUI; each takes args.session_id (default: the caller's).
 local function sid_of(args, ctx) return (args or {}).session_id or ctx.session_id end

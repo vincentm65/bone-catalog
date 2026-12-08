@@ -125,10 +125,12 @@ end, {
 
 bone.on("ready", refresh)
 bone.on("chat/shown", function() refresh(); sync() end)
-bone.on("turn/finished", function(ev)
+local function on_round(ev)
   local g = goals[ev.session_id]
   if g and g.status == "running" then fetch(ev.session_id) end
-end)
+end
+bone.on("turn/finished", on_round)
+bone.on("turn/steered", on_round)
 
 bone.plugin.on_shutdown(function()
   alive = false
