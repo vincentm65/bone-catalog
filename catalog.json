@@ -543,9 +543,9 @@
     "name": "mcp",
     "title": "MCP",
     "kind": "plugin",
-    "version": "1.6.2",
+    "version": "1.6.3",
     "description": "Manage MCP servers: add, sign in (OAuth), browse tools, turn them on and off, and load them on demand",
-    "min_bone_version": "3.0.4",
+    "min_bone_version": "3.0.14",
     "capabilities": [
       "mcp",
       "ui",
@@ -560,11 +560,11 @@
       },
       {
         "path": "core.lua",
-        "sha256": "91ce0c3dde1c16837bdd9358af2e909536061ea283348391f5b9d4693c00319d"
+        "sha256": "9594882934571fd7c6b1bd49de71b1e1cc485f284c52e6c676a14545391d81bf"
       },
       {
         "path": "manifest.json",
-        "sha256": "b98f1a1fd0d0c6014bcf5bc9476eb772435b4b3e74c0b38e984901be317b5cf3"
+        "sha256": "348ebe77d730b0ec478f943895465210a7bdccf7da09f3157762403f0ad761ea"
       },
       {
         "path": "ui.lua",

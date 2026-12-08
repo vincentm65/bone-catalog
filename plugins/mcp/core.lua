@@ -847,7 +847,7 @@ bone.on_ready(function()
     load(path, bone.config.mcp_options)
   end
   for _, problem in ipairs(problems) do print("mcp plugin: " .. problem) end
-  local configured = type(bone._mcp) ~= "table" or next(bone._mcp) ~= nil
+  local configured = bone.mcp.configured()
   if #problems > 0 or configured then
     bone.health("mcp tools", function()
       if #problems > 0 then return "warn", table.concat(problems, "; ") end

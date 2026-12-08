@@ -1,6 +1,6 @@
 {
   "title": "MCP",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "Manage MCP servers: add, sign in (OAuth), browse tools, turn them on and off, and load them on demand",
   "capabilities": [
     "mcp",
@@ -9,7 +9,7 @@
     "tool",
     "hook"
   ],
-  "min_bone_version": "3.0.4",
+  "min_bone_version": "3.0.14",
   "settings": [
     {
       "key": "on_demand",
