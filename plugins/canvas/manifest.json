@@ -1,0 +1,7 @@
+{
+  "title": "Canvas",
+  "version": "1.0.0",
+  "description": "The agent shows stats, tables, charts and small interactive apps in the chat, a sidebar or a popup, in the terminal and the desktop app",
+  "capabilities": ["tool", "ui", "command", "system"],
+  "min_bone_version": "3.0.15"
+}
