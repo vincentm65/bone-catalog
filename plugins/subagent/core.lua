@@ -45,7 +45,7 @@ local ROLE = "You are a sub-agent: another agent gave you one task. "
 -- override?, note?, group?, last? } (false for sessions that are not
 -- agents). group: the answers its current turn belongs to.
 -- chats: top-level session id -> { cwd, last } for each chat this core ran
--- a turn in. busy: session ids with a turn running. turns: how many turns
+-- a turn in. busy: session id -> { since, at, steps } while a turn runs. turns: how many turns
 -- each session started, to group what one turn starts. last: os.time() of
 -- the latest turn start or end.
 local children, chats, active, busy, turns = {}, {}, {}, {}, {}
@@ -75,6 +75,13 @@ local child_of
 local function depth(id) local c = child_of(id) return c and c.depth or 0 end
 -- How a chat is told apart in lists: the end of its session id.
 local function handle(id) return id:sub(-8) end
+local function duration(seconds)
+  local s = math.max(0, math.floor(seconds))
+  if s < 60 then return s .. "s" end
+  if s < 3600 then return string.format("%dm%02ds", math.floor(s / 60), s % 60) end
+  return string.format("%dh%02dm", math.floor(s / 3600), math.floor(s % 3600 / 60))
+end
+local function since(time) return duration(os.time() - time) end
 local function tool_list(value)
   if not text(value) or value:match("^%s*%*%s*$") then return nil end
   if value:match("^%s*none%s*$") or value:match("^%s*%[%]%s*$") then return {} end
@@ -390,7 +397,7 @@ end
 -- Busy first, then the most recent; at most `max`, and how many were left out.
 local function newest(list, max)
   table.sort(list, function(a, b)
-    if busy[a.id] ~= busy[b.id] then return busy[a.id] == true end
+    if not busy[a.id] ~= not busy[b.id] then return busy[a.id] ~= nil end
     if (a.last or 0) ~= (b.last or 0) then return (a.last or 0) > (b.last or 0) end
     return a.id < b.id
   end)
@@ -399,8 +406,18 @@ local function newest(list, max)
   return out, #list - #out
 end
 
-local function line(id, name, label)
-  return "  " .. name .. "  " .. (busy[id] and "busy" or "idle") .. (label and ("  " .. label) or "")
+local function state(id, last)
+  local turn = busy[id]
+  if turn then
+    local step = select(2, next(turn.steps))
+    return "busy " .. since(turn.since) .. ", " .. (step and ("running " .. step) or "thinking")
+      .. ", last activity " .. since(turn.at) .. " ago"
+  end
+  return last and ("idle, finished " .. since(last) .. " ago") or "idle"
+end
+
+local function line(id, name, label, last)
+  return "  " .. name .. "  " .. state(id, last) .. (label and ("  " .. label) or "")
 end
 
 -- Who `id` can message: agents on its task, main (for an agent), and other
@@ -418,17 +435,17 @@ local function listing(id, c)
   -- finds agents it no longer remembers.
   agents_on = newest(agents_on, #agents_on)
   out[#out + 1] = "Agents on this task:"
-  for _, a in ipairs(agents_on) do out[#out + 1] = line(a.id, a.name, a.label) end
+  for _, a in ipairs(agents_on) do out[#out + 1] = line(a.id, a.name, a.label, a.last) end
   if #agents_on == 0 then out[#out + 1] = "  (none)" end
   if c then
     out[#out + 1] = "The chat this task started in:"
-    out[#out + 1] = line(root, "main", '"' .. title_of(root) .. '"')
+    out[#out + 1] = line(root, "main", '"' .. title_of(root) .. '"', chats[root] and chats[root].last)
   elseif setting("cross_session") == true then
-    local since, others = os.time() - 60 * integer("list_window_minutes", 30), {}
+    local cutoff, others = os.time() - 60 * integer("list_window_minutes", 30), {}
     local older = 0
     for other, chat in pairs(chats) do
       if other ~= id then
-        if busy[other] or (chat.last or 0) >= since then
+        if busy[other] or (chat.last or 0) >= cutoff then
           others[#others + 1] = { id = other, last = chat.last, cwd = chat.cwd }
         else
           older = older + 1
@@ -438,14 +455,14 @@ local function listing(id, c)
     others, more = newest(others, max)
     out[#out + 1] = "Other chats:"
     for _, o in ipairs(others) do
-      out[#out + 1] = line(o.id, handle(o.id), '"' .. title_of(o.id) .. '"' .. (o.cwd and ("  " .. o.cwd) or ""))
+      out[#out + 1] = line(o.id, handle(o.id), '"' .. title_of(o.id) .. '"' .. (o.cwd and ("  " .. o.cwd) or ""), o.last)
     end
     if #others == 0 then out[#out + 1] = "  (none recent)" end
     if more + older > 0 then out[#out + 1] = "  +" .. (more + older) .. " older chats not shown" end
   end
   -- The screen shows the list; how to use it is for the model.
   local shown = table.concat(out, "\n")
-  out[#out + 1] = "Pass a name as to (with the message as prompt) to message it."
+  out[#out + 1] = "Pass a name as to (with the message as prompt) to message it, or with stop = true to stop it."
   return table.concat(out, "\n"), nil, { display = shown }
 end
 
@@ -592,10 +609,17 @@ bone.hook("tool_call", function(ev)
   if c and not allowed(spec_for(c), ev.name) then
     return { deny = "tool " .. ev.name .. " is not allowed for this sub-agent" }
   end
+  local turn = busy[ev.session_id]
+  if turn then turn.steps[ev.id], turn.at = ev.name, os.time() end
+end)
+
+bone.hook("tool_end", function(ev)
+  local turn = busy[ev.session_id]
+  if turn then turn.steps[ev.id], turn.at = nil, os.time() end
 end)
 
 bone.hook("turn_start", function(ev)
-  busy[ev.session_id] = true
+  busy[ev.session_id] = { since = os.time(), at = os.time(), steps = {} }
   turns[ev.session_id] = (turns[ev.session_id] or 0) + 1
   local c = child_of(ev.session_id)
   if c then
@@ -730,6 +754,35 @@ local function message(args, ctx, caller, over, note)
   return turn(caller ~= nil, ctx.session_id, function() return id end, body, true)
 end
 
+local function waits_on(id, session_id)
+  local c = child_of(session_id)
+  while c do
+    if c.parent == id then return true end
+    c = child_of(c.parent)
+  end
+  return false
+end
+
+local function stop(args, ctx, caller)
+  if not bone.has_capability("core.session_cancel") then
+    return nil, "this bone is too old to stop agents: update bone to use stop"
+  end
+  if not text(args.to) then return nil, "stop needs to: the name of the agent to stop" end
+  local id, target = find(args.to, caller and caller.root or ctx.session_id)
+  if not id then
+    return nil, "no agent " .. trim(args.to)
+      .. " on your task (list = true shows them; main and other chats can't be stopped)"
+  end
+  if id == ctx.session_id or waits_on(id, ctx.session_id) then
+    return nil, "an agent cannot stop itself or an agent waiting on it"
+  end
+  local turn = busy[id]
+  local cancelled, err = bone.session.cancel(id)
+  if err then return nil, err end
+  if not cancelled then return target.name .. " is not running" end
+  return "Stopped " .. target.name .. (turn and (" after " .. since(turn.since)) or "")
+end
+
 bone.tool.register({
   name = "subagent",
   description = "Hand a self-contained task to a sub-agent. It works in a session of its own "
@@ -741,7 +794,8 @@ bone.tool.register({
     .. "turn if there is nothing else to do. Messages from agents start with \"From <name>:\". "
     .. "To message an agent, pass its name as to with the message as prompt: a busy one reads "
     .. "it before its next step, an idle one takes it as more work and answers again. "
-    .. "list = true shows who you can message. Set provider or model only when the user asks "
+    .. "list = true shows who you can message and how long each has run; stop = true with to "
+    .. "stops a running agent. Set provider or model only when the user asks "
     .. "for them. Before calling, tell the user in one line what you are dispatching and why; "
     .. "when the answers arrive, sum up what came back.",
   parameters = {
@@ -752,6 +806,7 @@ bone.tool.register({
       prompt = { type = "string", description = "The full task, with all the context it needs, or the message for to." },
       to = { type = "string", description = "An agent's name, main, or a chat from list: message it instead of starting an agent." },
       list = { type = "boolean", description = "Only show the agents and chats you can message." },
+      stop = { type = "boolean", description = "With to: stop that agent's running turn (no prompt needed)." },
       provider = { type = "string", description = "Only when the user asks: one of the providers listed. Optional when model names a saved model." },
       model = { type = "string", description = "Only when the user asks: their words for the model (sonnet, haiku, a shorthand) or a saved model listed; matched for you." },
     },
@@ -762,6 +817,7 @@ bone.tool.register({
   run = function(args, ctx)
     local caller = child_of(ctx.session_id)
     if args.list == true then return listing(ctx.session_id, caller) end
+    if args.stop == true then return stop(args, ctx, caller) end
     -- Before the session exists: a child with no turn would show forever.
     if not text(args.prompt) then return nil, "subagent needs a prompt with the full task" end
     if caller and not allowed(spec_for(caller), "subagent") then

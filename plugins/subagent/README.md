@@ -27,10 +27,24 @@ one (or select it and press enter) to open its transcript.
 - **Only main asks you:** agents never get `ask_user`, whatever their tools
   allow. An agent puts a question for you to `main`, which can ask you and
   message the answer back, or says in its answer what needs deciding.
-- **List:** `list = true` shows who the caller can message, busy or idle: the
-  agents on its task (all of them, however many), plus `main` for an agent.
-  It is asked for, not put in the tool description, so the provider's
-  prompt cache is not broken each time an agent starts.
+- **List:** `list = true` shows who the caller can message, one line each:
+  the agents on its task (all of them, however many), plus `main` for an
+  agent. A busy one shows how long its turn has run, its current step (the
+  tool it is running, or `thinking`) and how long since its last tool
+  started or ended:
+  `auth-audit  busy 7m12s, running shell, last activity 2m05s ago`.
+  An idle one shows how long ago it finished. It is asked for, not put in the
+  tool description, so the provider's prompt cache is not broken each time
+  an agent starts.
+- **Stop:** `stop = true` with `to` cancels that agent's running turn (no
+  `prompt` needed) and answers `Stopped <name> after 7m12s`, or
+  `<name> is not running`. Its transcript keeps what it did, and whoever
+  waits on it hears `<name> was stopped` with its work so far; message it by
+  name to resume it. A turn that is already ending counts as not running.
+  Only agents on the caller's own task can be stopped: not `main`, other
+  chats, the caller itself or an agent waiting on it.
+  Needs a bone with `bone.session.cancel` (capability `core.session_cancel`);
+  an older one says it is too old.
 - **A team lasts:** an agent's start answer names its session, and the
   chat's transcript keeps it even after compacting (the model gets a summary
   instead; the old messages stay). After a reload or restart the plugin reads

@@ -930,7 +930,7 @@
     "name": "subagent",
     "title": "Subagents",
     "kind": "plugin",
-    "version": "3.4.1",
+    "version": "3.5.0",
     "description": "Delegate tasks to sub-agents that run in sessions of their own",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -940,15 +940,15 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "0da030b00e2bb3bebbe0bb9548590334158c43690320966bbee3aee142fae68d"
+        "sha256": "2d47b52059799fb045f2dca3e5fb820b323fee2978cf36416804309b0d64fb4c"
       },
       {
         "path": "core.lua",
-        "sha256": "9e07090f31ed1d8d1396db96850602191c31804a8b7a47f792da681e5b959004"
+        "sha256": "aaf8cfe983f519bbc6cd5c5cc8f6708b79ba5cc52eac1382802c55b514767e7f"
       },
       {
         "path": "manifest.json",
-        "sha256": "090c7e0ca8e5167446b29ec1663af41fd5274c8075a68f9c1bba51794e0d5af9"
+        "sha256": "ca6b812d0b381ff4f4d2ca278103e88e5854491d32a480edfb4db574c4aa8bd2"
       },
       {
         "path": "ui.lua",
