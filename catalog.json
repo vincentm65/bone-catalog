@@ -73,7 +73,7 @@
     "name": "canvas",
     "title": "Canvas",
     "kind": "plugin",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "description": "The agent shows stats, tables, charts and small interactive apps in the chat, a sidebar or a popup, in the terminal and the desktop app",
     "min_bone_version": "3.0.15",
     "capabilities": [
@@ -85,11 +85,11 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "2f39f05cb2478687d20a1d7f7379ab87dcb4387dbb04fb4d90d9817e6ae3a6f7"
+        "sha256": "08b15e18b04f6cf61a32d7ee2d3b34e1223b6a3ab8c1294cb6c80510280d02b6"
       },
       {
         "path": "core.lua",
-        "sha256": "de0764bf3b9138019adbbf6cc94756919fa49feab8cdca681690abbafcc11c96"
+        "sha256": "6cc14ed9e6a4f1690efc7fed154394885bb72e337f6d6339b2db6aac9516aa74"
       },
       {
         "path": "gui.lua",
@@ -97,27 +97,31 @@
       },
       {
         "path": "lua/canvas/app.lua",
-        "sha256": "404c535d5901adad94ad9ad64e2c8c60d272a857a64589097fc8a9145ada072d"
+        "sha256": "292300ad864f77822c74b489491ff319e9edfb958b4a634909bef468e3e2e8bc"
       },
       {
         "path": "lua/canvas/demo.lua",
-        "sha256": "466fb6e3c1a963fb26f6198fdcffbaeaafae78c98b4a4f52980e9457685e2459"
+        "sha256": "ca13dcf69eb8f4bb203433d608a84044984490533be96fd8fc9d912b974b41f7"
       },
       {
         "path": "lua/canvas/lines.lua",
-        "sha256": "168115fc5698f03e03338c46216320f044e1ccb1a3de014b7ae02c201eef369e"
+        "sha256": "531c36fd6afefeeb48b27d82404841a99de669688a53097f7f4793b13ba519a4"
       },
       {
         "path": "lua/canvas/model.lua",
-        "sha256": "484ddfe7c94e7a1c00d9eae07a6742a9ad6d637a441f61c56fb27acbc57edfc2"
+        "sha256": "d12e6a5f71ba0c3f165405e442e86a18ec913c5603d717e3885df0ca47494f88"
       },
       {
         "path": "lua/canvas/nodes.lua",
-        "sha256": "09b5afb33949ac9423ae45e5659f02108f58ff037310a1a32cb25b55fe90b830"
+        "sha256": "0cc6ded6b1fdd54ca24c4d8ba4e6d1512c5d12a18f725525a04a313342aef822"
+      },
+      {
+        "path": "lua/canvas/patch.lua",
+        "sha256": "2e9d9744def7dcbd21f29565af7aba7d0ed5ab771d069d8a94952888ae895327"
       },
       {
         "path": "manifest.json",
-        "sha256": "79f318a2d9584b9f6aa93847fbf55c694c178b3ee86e6c579d858c5e76a4cbae"
+        "sha256": "9f89db1d977a55879550989cf70dcf9ede61f26d4348947643e75d94030af707"
       },
       {
         "path": "tui.lua",

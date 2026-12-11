@@ -9,7 +9,10 @@ One plugin with three parts:
   `wait` is set, and handles `canvas.submit`.
 - `tui.lua` / `gui.lua`: each one line, `require("canvas.app").start(...)`.
 - `lua/canvas/`
-  - `model.lua`: state, bindings, actions, live refresh. Shared by both apps.
+  - `model.lua`: state, bindings, actions, field checks, live refresh. Shared
+    by both apps.
+  - `patch.lua`: in-place updates (`state` paths and `append`), shared by the
+    core and both apps.
   - `lines.lua`: the terminal renderer (spans, braille and block charts,
     keys and mouse).
   - `nodes.lua`: the desktop renderer (native widgets, canvas-drawn charts
@@ -34,15 +37,18 @@ The agent calls `canvas`.
 | `/canvas demo [panel\|popup]` | a sample with every block type |
 
 Keys in the terminal:
-- ↑↓ / Tab move between controls.
+- ↑↓ / Tab / j k move between controls; Home and End jump to the ends.
 - Enter or Space presses.
-- ←→ adjust a slider or choice, or switch tabs.
+- ←→ adjust a slider, stepper, date or choice, switch tabs or table pages.
+- A focused sidebar shows a key hint at the bottom.
 - Enter on an input edits it; Enter, Esc or Tab finishes.
 - Esc closes the popup.
 - The mouse works everywhere: chat card, sidebar and popup.
 
-In the desktop app, controls are native widgets. Esc in an input leaves the
-input; a second Esc closes the popup.
+In the desktop app, controls are native widgets. Hover a chart, heatmap
+cell, pie slice or trend line for its values. Esc in an input leaves the
+input; a second Esc closes the popup. In the terminal, click a chart column
+or heatmap cell to show its values under it.
 
 ## The spec (what the agent sends)
 
@@ -50,21 +56,37 @@ input; a second Esc closes the popup.
 
 - **Content:**
   - `text {text, tone}`, `heading`, `markdown`, `code`, `list {items}`, `divider`
-  - `stats {items: [{label, value, unit, delta, good: "up"|"down", tone}]}`
-  - `table {columns, rows}`, `progress {label, value, max}`
-  - `chart {chart: bar|column|line|spark|pie, labels, series: [{name, values}], items, unit, height}`
+  - `stats {items: [{label, value, prefix, unit, delta, good: "up"|"down", tone, trend}]}`
+  - `table {columns, rows, sort, page, select}` (a cell may be `{text, tone}`).
+    Headers sort on click (`sort = false` turns it off), `page` rows per page
+    (default 10, 0 = all), `select = "key"` puts the clicked row in state.
+  - `progress {label, value, max}`, `gauge {label, value, min, max, unit, prefix, tone}`
+  - `chart {chart: bar|column|line|area|spark|pie, labels, series: [{name, values}], items, stacked, unit, height, min, max}`.
+    Negative values draw below (or left of) zero.
+  - `kv {items: [{label, value, tone}]}`, `tags {items}`, `timeline {items: [{time, title, text, tone}]}`
+  - `heatmap {values: {"YYYY-MM-DD": n}, weeks}` (a calendar) or
+    `{values: [[n]], rows, columns}` (a grid); `max` fixes the top of the
+    colour scale (default: the largest value)
+  - `image {path, alt, width, height}`: drawn in the desktop app; the terminal
+    shows its name and an open button.
 - **Layout:** `row {blocks}`, `column {blocks}`, `tabs {key, tabs: [{label, blocks}]}`.
 - **Controls:**
-  - `button {label, action, primary}`
-  - `input {key, label, placeholder}`
+  - `button {label, action, primary, tone}`
+  - `input {key, label, placeholder, required, format: email|url|number|integer, min_length, max_length, message}`
   - `toggle {key, label}`
   - `choice {key, options, multiple}`
   - `slider {key, min, max, step}`
+  - `number {key, min, max, step, unit}`: a −/+ stepper
+  - `date {key, min, max}`: a `YYYY-MM-DD` value with a month calendar
+  - Any control takes `required`. A sending button checks every visible
+    control first, marks the ones to fix in red, and switches to their tab.
 - **Any block:**
   - `when: "key" | "!key" | {key: value}` shows it only then.
   - `bind: "key"` reads its data from state.
   - `{key}` inside a string shows a state value.
-- **Actions:** `{set: {k: v}, toggle: "k", add: {k: n}, send: "message", close: true}`.
+- **Actions:** `{set: {k: v}, toggle: "k", add: {k: n}, send: "message", open: "path or URL", copy: "text", close: true}`.
+  - `open` opens a file or link with the system's opener; `copy` puts the
+    text on the clipboard. Both may hold `{key}`.
   - `send` posts `[canvas <id>] message` plus the state as JSON to the agent.
   - With `wait = true`, the tool call itself returns the state on the first send.
 - **refresh:** `{command, every = 5, for = 600}` reruns a shell command while
@@ -74,7 +96,18 @@ input; a second Esc closes the popup.
   - Opening the canvas again restarts it.
 
 Calling `canvas` again with the same `id` replaces that canvas, and the older
-chat card says "updated below". State lives in memory for the session.
+chat card says "updated below".
+
+**Updates in place:** `{id, state: {"a.b": v}, append: {key: v or [v]}, keep, title}`
+with no `blocks` changes values without drawing a new card. What the user
+set stays. The chat shows a one-line "↻ updated" note. `append` keeps the
+last `keep` items (default 200).
+
+**Reading:** `{id, read: true}` returns the canvas's current state without
+waiting for a send.
+
+**Saved state:** the values the user sets are saved per chat (through
+`bone.state`) and come back after a restart or when you switch chats.
 
 ## Limits
 
@@ -83,9 +116,10 @@ chat card says "updated below". State lives in memory for the session.
 - In a terminal chat card, an input opens a small popup to edit.
 - Pie charts are a stacked bar with a legend in the terminal and a donut in the
   desktop app.
-- State is not saved with the session. After a restart, canvases show the
-  spec's starting state.
-- Size limits: 256 KB per spec, 400 blocks, nesting 8 deep.
+- The terminal shows an image as a link, not the picture.
+- Tooltips are desktop only; the terminal shows values on click.
+- Size limits: 256 KB per spec, 400 blocks, nesting 8 deep. Up to 300
+  canvases are saved.
 
 ## Testing
 
