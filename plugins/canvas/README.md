@@ -29,8 +29,8 @@ The agent calls `canvas`.
 | Command | Does |
 |---|---|
 | `/canvas` | open the latest canvas in this chat (popup, or the sidebar if it was placed there) |
-| `/canvas <id> [panel\|popup]` | open that canvas there |
-| `/canvas panel` / `/canvas popup` | the latest canvas, in the sidebar or a popup |
+| `/canvas <id> [inline\|popup\|panel]` | move that canvas there |
+| `/canvas inline` / `popup` / `panel` | move the latest canvas inline in the chat, to a popup or to the sidebar |
 | `/canvas list` | the canvases in this chat and where they are open |
 | `/canvas close` | close the canvas popup and sidebar |
 | `/canvas stop` | stop every live refresh |
@@ -43,11 +43,18 @@ Keys in the terminal:
 - A focused sidebar shows a key hint at the bottom.
 - Enter on an input edits it; Enter, Esc or Tab finishes.
 - Esc closes the popup.
+- The sidebar ends with a `✕ close` button; q closes a focused sidebar.
+- Every canvas ends with `show inline / popup / sidebar` buttons that move
+  it to the other two places. A canvas the user moved stays there until
+  the agent sends it again.
 - The mouse works everywhere: chat card, sidebar and popup.
 
 In the desktop app, controls are native widgets. Hover a chart, heatmap
 cell, pie slice or trend line for its values. Esc in an input leaves the
-input; a second Esc closes the popup. In the terminal, click a chart column
+input; a second Esc closes the popup. The sidebar and the popup each have
+a × button in their header, next to buttons that move the canvas inline
+into the chat, to a popup or to the sidebar; a chat card has Sidebar and
+Pop out links. In the terminal, click a chart column
 or heatmap cell to show its values under it.
 
 ## The spec (what the agent sends)

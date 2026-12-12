@@ -61,9 +61,40 @@ local function clear_edit(c, container)
   if ui then ui.editing, ui.edit_action, ui.edit_label, ui.focus_input = nil, nil, nil, nil end
 end
 
+local PLACES = {
+  { "chat", "inline", "chat", "Show inline in the chat" },
+  { "popup", "popup", "layers", "Pop out" },
+  { "panel", "sidebar", "sidebar", "Move to the sidebar" },
+}
+
+local function inline_ok(c)
+  return c.index ~= nil and not c.ephemeral
+end
+
+function A.moves(c, here)
+  local out = {}
+  for _, p in ipairs(PLACES) do
+    if p[1] ~= here and (p[1] ~= "chat" or inline_ok(c)) then
+      out[#out + 1] = { place = p[1], label = p[2], icon = p[3], tip = p[4], press = function() A.move(c, p[1]) end }
+    end
+  end
+  return out
+end
+
+local function move_buttons(c, here)
+  local W = N().W
+  local out = {}
+  for _, m in ipairs(A.moves(c, here)) do
+    out[#out + 1] = W.icon_button and W.icon_button(m.icon, m.tip, m.press) or W.button(m.label, m.press)
+  end
+  return out
+end
+
 local function render_lines(c, width, container, focused)
   return L().render(c, width, {
     container = container, focused = focused, toggle_live = A.toggle_live,
+    close = container == "panel" and A.close_panel or nil,
+    places = A.moves(c, container),
     open = function(cv, key, action, label)
       A.show_popup(cv)
       cv.ui.popup = cv.ui.popup or {}
@@ -103,7 +134,12 @@ end
 local function panel_key_fn(k)
   local c = model.canvases[panel_key or ""]
   if not c then return false end
-  return L().key(c, "panel", k)
+  if L().key(c, "panel", k) then return true end
+  if k == "q" then
+    A.close_panel()
+    return true
+  end
+  return false
 end
 
 function A.show_panel(c)
@@ -111,7 +147,7 @@ function A.show_panel(c)
   if switched then clear_edit(panel_key and model.canvases[panel_key], "panel") end
   panel_key = c.key
   local spec = {
-    id = PANEL, dock = "right", size = 0.4, title = c.title, focusable = true,
+    id = PANEL, dock = "right", size = 0.4, title = not gui() and c.title or nil, focusable = true,
     on_close = function()
       local key = panel_key
       clear_edit(key and model.canvases[key], "panel")
@@ -123,8 +159,24 @@ function A.show_panel(c)
     spec.node = function(ctx)
       local cv = model.canvases[panel_key or ""]
       if not cv then return { text = "no canvas", hl = "Dim" } end
-      return { id = "canvas:panel", direction = "column", grow = 1, overflow = "scroll", padding = { 4, 6 },
-        render_nodes(cv, (ctx and ctx.width or 400) - 12, "panel") }
+      local N_ = N()
+      local W = N_.W
+      local head = {
+        direction = "row", align = "center", gap = 8, shrink = 0, padding = { 0, 2, 0, 4 },
+        { text = "◆", hl = "CanvasTitle", size = N_.S.size.body },
+        { text = cv.title or cv.id, bold = true, size = N_.S.size.body, grow = 1, width = 0, wrap = false,
+          text_overflow = "ellipsis" },
+      }
+      head[#head + 1] = N_.flash(cv)
+      head[#head + 1] = N_.live(cv, A.toggle_live)
+      for _, b in ipairs(move_buttons(cv, "panel")) do head[#head + 1] = b end
+      head[#head + 1] = W.icon_button and W.icon_button("close", "Close", A.close_panel) or W.button("×", A.close_panel)
+      return {
+        direction = "column", grow = 1, gap = 10,
+        head,
+        { id = "canvas:panel", direction = "column", grow = 1, height = 0, min_height = 0, overflow = "scroll",
+          padding = { 4, 6 }, render_nodes(cv, (ctx and ctx.width or 400) - 12, "panel", true) },
+      }
     end
   else
     spec.render = function(ctx)
@@ -148,7 +200,7 @@ function A.show_panel(c)
         end
       end
       if ctx.focused and #(ui and ui.targets or {}) > 0 then
-        local hint = ui.editing and "enter done · esc stop editing" or "↑↓ move · enter press · ←→ adjust · esc back"
+        local hint = ui.editing and "enter done · esc stop editing" or "↑↓ move · enter press · ←→ adjust · q close · esc back"
         out[#out + 1] = {}
         out[#out + 1] = { { bone.text.truncate(hint, w), "Dim" } }
       end
@@ -158,6 +210,7 @@ function A.show_panel(c)
   end
   local p = bone.ui.panel.get(PANEL)
   if p and p:is_open() then
+    if gui() then spec.title = false end
     p:update(spec)
     if switched then p:scroll("top") end
     if p:info().hidden then p:show() end
@@ -248,6 +301,7 @@ function A.show_popup(c)
       }
       head[#head + 1] = N().flash(cv)
       head[#head + 1] = N().live(cv, A.toggle_live)
+      for _, b in ipairs(move_buttons(cv, "popup")) do head[#head + 1] = b end
       head[#head + 1] = W.icon_button and W.icon_button("close", "Close (esc)", A.close_popup) or W.button("×", A.close_popup)
       return {
         direction = "column", gap = 12, width = width, grow = 1,
@@ -267,6 +321,23 @@ function A.show(c, place)
   place = place or c.place
   if place == "panel" then A.show_panel(c) else A.show_popup(c) end
   if c.refresh and not c.live and not c.stopped then model.start_live(c, cwd()) end
+end
+
+function A.move(c, place)
+  if place == "chat" and not inline_ok(c) then return false end
+  c.place = place
+  if place == "chat" then
+    if popup.key == c.key then A.close_popup() end
+    if panel_key == c.key then A.close_panel() end
+    if c.refresh and not c.live and not c.stopped then model.start_live(c, cwd()) end
+  else
+    A.show(c, place)
+    if place == "panel" and popup.key == c.key then A.close_popup() end
+    if place == "popup" and panel_key == c.key then A.close_panel() end
+  end
+  if inline_ok(c) then pcall(bone.chat.redraw, c.index) end
+  invalidate()
+  return true
 end
 
 model.close = function(c)
@@ -371,13 +442,16 @@ local function gui_view(item, ctx, c, latest)
     return { node = frame, fold = false }
   end
   if c.place ~= "chat" then
-    frame[#frame + 1] = header("in the " .. where(c.place), { link("Open", function() A.show(c) end) })
+    frame[#frame + 1] = header("in the " .. where(c.place), {
+      link("Open", function() A.show(c) end),
+      link("Inline", function() A.move(c, "chat") end),
+    })
     frame.padding = { 6, 14 }
     return { node = frame, fold = false }
   end
   frame[#frame + 1] = header(nil, {
-    link("Sidebar", function() A.show(c, "panel") end),
-    link("Pop out", function() A.show(c, "popup") end),
+    link("Sidebar", function() A.move(c, "panel") end),
+    link("Pop out", function() A.move(c, "popup") end),
   }, true)
   local id = "canvas-card:" .. tostring(item.key or c.key)
   frame.id = id
@@ -449,7 +523,7 @@ local function on_mouse(ev)
     local info = p and p:info()
     if not (c and info and ev.panel_line and ev.panel_line > 0 and info.col and ev.x) then return end
     if L().hit(c, "panel", ev.panel_line, ev.x - info.col + 1) then
-      bone.ui.panel.focus(PANEL)
+      if panel_key and bone.ui.panel.get(PANEL) then pcall(bone.ui.panel.focus, PANEL) end
       return true
     end
     return
@@ -532,6 +606,8 @@ local function scan()
   end
 end
 
+local WORDS = { chat = "chat", inline = "chat", popup = "popup", panel = "panel", sidebar = "panel" }
+
 local function command(cmd)
   local arg = ((cmd and cmd.args) or ""):gsub("^%s+", ""):gsub("%s+$", "")
   local word, rest = arg:match("^(%S*)%s*(.*)$")
@@ -539,7 +615,7 @@ local function command(cmd)
     local spec = require("canvas.demo")
     local c = model.local_canvas(spec)
     c.stopped = nil
-    A.show(c, rest ~= "" and rest or "popup")
+    A.move(c, WORDS[rest] == "panel" and "panel" or "popup")
     return
   end
   if word == "close" then
@@ -573,7 +649,7 @@ local function command(cmd)
     return
   end
   local c
-  if word ~= "" and word ~= "panel" and word ~= "popup" then
+  if word ~= "" and not WORDS[word] then
     c = model.canvases[model.session_id() .. "|" .. word]
     if not c or not c.blocks then
       bone.notify("canvas: no canvas named " .. word .. " in this chat", "error")
@@ -586,9 +662,12 @@ local function command(cmd)
     bone.notify("canvas: no canvas in this chat yet (try /canvas demo)")
     return
   end
-  local place = (word == "panel" or word == "popup") and word or (rest ~= "" and rest) or nil
-  if not place then place = c.place == "panel" and "panel" or "popup" end
-  A.show(c, place)
+  local place = WORDS[word] or WORDS[rest]
+  if not place then
+    A.show(c, c.place == "panel" and "panel" or "popup")
+  elseif not A.move(c, place) then
+    bone.notify("canvas: " .. c.id .. " can't be shown inline", "error")
+  end
 end
 
 function A.start(which)
@@ -617,12 +696,13 @@ function A.start(which)
   end)
   bone.defer(0, load_saved)
   bone.cmd.create("canvas", command, {
-    desc = "show the agent's canvases: [id|panel|popup], list, close, stop, demo [panel|popup]",
+    desc = "show the agent's canvases: [id] [inline|popup|panel], list, close, stop, demo [panel|popup]",
     complete = function()
       return {
         { value = "list", desc = "the canvases in this chat" },
         { value = "panel", desc = "the latest canvas in the sidebar" },
         { value = "popup", desc = "the latest canvas in a popup" },
+        { value = "inline", desc = "the latest canvas inline in the chat" },
         { value = "close", desc = "close the canvas sidebar and popup" },
         { value = "stop", desc = "stop every live update" },
         { value = "demo", desc = "a sample canvas with every block" },

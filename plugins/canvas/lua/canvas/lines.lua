@@ -1569,6 +1569,7 @@ function L.status(E, width)
       wrap(E, { { flash, tone } }, width)
     end
   end
+  local live
   if type(c.refresh) == "table" and c.refresh.command then
     local spans, label
     if c.live then
@@ -1588,21 +1589,47 @@ function L.status(E, width)
         spans = { { "● live", "Success" }, { "  ", "Normal" } }
         local from = swidth(spans) + 1
         spans[#spans + 1] = btn
-        local line = push(E, bone.text.clip(spans, width))
-        target(E, line, from, min(width, from + W(label) - 1), { press = function() if toggle then toggle(c) end end })
+        live = push(E, bone.text.clip(spans, width))
+        target(E, live, from, min(width, from + W(label) - 1), { press = function() if toggle then toggle(c) end end })
       else
         push(E, bone.text.clip(spans, width))
-        local line = push(E, bone.text.clip({ btn }, width))
-        target(E, line, 1, min(width, W(label)), { press = function() if toggle then toggle(c) end end })
+        live = push(E, bone.text.clip({ btn }, width))
+        target(E, live, 1, min(width, W(label)), { press = function() if toggle then toggle(c) end end })
       end
     else
       spans[#spans + 1] = { "  ", "Normal" }
       local from = swidth(spans) + 1
       spans[#spans + 1] = btn
-      local line = push(E, spans)
-      target(E, line, from, from + W(label) - 1, { press = function() if toggle then toggle(c) end end })
+      live = push(E, spans)
+      target(E, live, from, from + W(label) - 1, { press = function() if toggle then toggle(c) end end })
     end
     if c.live_error then wrap(E, { { "! " .. c.live_error, "ErrorMsg" } }, width) end
+  end
+  L.controls(E, width, live)
+end
+
+function L.controls(E, width, line)
+  local items = {}
+  for i, p in ipairs(E.places or {}) do
+    items[#items + 1] = { label = pill(p.label), press = p.press, lead = i == 1 and "show " or "" }
+  end
+  if E.close then items[#items + 1] = { label = pill("✕ close"), press = E.close, lead = "" } end
+  if #items == 0 then return end
+  local spans = line and E.out[line]
+  if not spans then push(E, {}) end
+  for _, it in ipairs(items) do
+    local gap = spans and #spans > 0 and "  " or ""
+    if not spans or swidth(spans) + W(gap .. it.lead .. it.label) > width then
+      spans, gap = {}, ""
+      line = push(E, spans)
+    end
+    local lead = W(gap .. it.lead .. it.label) + swidth(spans) <= width and it.lead or ""
+    if gap ~= "" then spans[#spans + 1] = { gap, "Normal" } end
+    if lead ~= "" then spans[#spans + 1] = { lead, "Dim" } end
+    local from = swidth(spans) + 1
+    spans[#spans + 1] = { it.label, next_is_cursor(E) and "CanvasButtonFocus" or "CanvasButton" }
+    local press = it.press
+    target(E, line, from, min(width, from + W(it.label) - 1), { press = function() press() end })
   end
 end
 
@@ -1620,7 +1647,8 @@ function L.render(c, width, opts)
   local function pass()
     local E = {
       c = c, state = c.state, out = {}, targets = {}, ui = c.ui[container], container = container,
-      focused = opts.focused, open = opts.open, toggle_live = opts.toggle_live,
+      focused = opts.focused, open = opts.open, toggle_live = opts.toggle_live, close = opts.close,
+      places = opts.places,
     }
     L.blocks(E, c.blocks, width)
     L.status(E, width)

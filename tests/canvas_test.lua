@@ -449,4 +449,33 @@ end
 find_tip(flat_body)
 assert(found_tip == "min 5 · max 5", "flat trend tooltip: " .. tostring(found_tip))
 
+-- 15. A sidebar ends with a close button; other containers have none
+local cl_c = model.local_canvas({ id = "cl", blocks = { { type = "text", text = "hi" } } })
+local closed = false
+local cl_lines, cl_t = L.render(cl_c, 40, { container = "panel", close = function() closed = true end })
+local last = cl_t[#cl_t]
+assert(last and plain(cl_lines[last.line]):find("close", 1, true), "panel close target")
+last.press()
+assert(closed, "close button calls close")
+local no_lines = L.render(cl_c, 40, { container = "popup" })
+for _, line in ipairs(no_lines) do assert(not plain(line):find("close", 1, true)) end
+
+-- 16. Move buttons for the other places come before close, and press their move
+local moved
+local mv_places = {
+  { label = "inline", press = function() moved = "chat" end },
+  { label = "popup", press = function() moved = "popup" end },
+}
+local mv_lines, mv_t = L.render(cl_c, 60, { container = "panel", places = mv_places, close = function() closed = "x" end })
+assert(#mv_t == 3, "two moves and close: " .. #mv_t)
+local mv_text = plain(mv_lines[mv_t[1].line])
+assert(mv_text:find("show", 1, true) and mv_text:find("inline", 1, true) and mv_text:find("close", 1, true), mv_text)
+mv_t[2].press()
+assert(moved == "popup")
+mv_t[3].press()
+assert(closed == "x")
+local _, narrow_t = L.render(cl_c, 12, { container = "panel", places = mv_places, close = function() end })
+assert(#narrow_t == 3 and narrow_t[1].line < narrow_t[3].line, "narrow wraps the buttons")
+for _, t in ipairs(narrow_t) do assert(t.to <= 12) end
+
 print("canvas: ok")

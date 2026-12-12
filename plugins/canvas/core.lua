@@ -53,7 +53,7 @@ State is saved, so a canvas keeps its values after bone restarts.
 
 refresh {command, every (seconds, default 5), for (seconds, default 600)} reruns a shell command while the canvas is shown and merges the JSON object it prints into state, so bound blocks update live.
 
-Keep it small and glanceable. Prefer the chat for a one-off result, the panel for something to keep watching, a popup for a form.]]
+Keep it small and glanceable. Prefer the chat for a one-off result, the panel for something to keep watching, a popup for a form. Sidebars and popups have their own close control, and the user can move any canvas between the chat, a popup and the sidebar, so don't add Close or move buttons.]]
 
 local function sorted_names(set)
   local names = {}
