@@ -1,0 +1,76 @@
+{
+  "title": "Computer Use for Windows",
+  "version": "1.0.0",
+  "description": "A windows_computer tool to see the Windows desktop and drive its mouse, keyboard and windows: screenshots, OCR marks, find text, and the accessibility tree",
+  "capabilities": [
+    "tool",
+    "system"
+  ],
+  "os": [
+    "windows"
+  ],
+  "min_bone_version": "3.0.3",
+  "settings": [
+    {
+      "key": "max_width",
+      "label": "Screenshot width (pixels)",
+      "type": "integer",
+      "default": 1280,
+      "min": 320,
+      "max": 3840,
+      "desc": "Screenshots wider than this are scaled down to it"
+    },
+    {
+      "key": "screenshot_after",
+      "label": "Screenshot after actions",
+      "type": "boolean",
+      "default": true,
+      "desc": "Return the settled screen after a click, key, type and the like (the model can still ask for none)"
+    },
+    {
+      "key": "changed_region_only",
+      "label": "Only what changed",
+      "type": "boolean",
+      "default": true,
+      "desc": "After an action, show only the part of the screen that changed, or nothing when nothing did"
+    },
+    {
+      "key": "settle_ms",
+      "label": "Settle time (ms)",
+      "type": "integer",
+      "default": 250,
+      "min": 0,
+      "max": 3000,
+      "desc": "How long the screen must stay unchanged after an action before it is shown"
+    },
+    {
+      "key": "show_cursor",
+      "label": "Draw the pointer",
+      "type": "boolean",
+      "default": true,
+      "desc": "Draw the mouse pointer in screenshots"
+    },
+    {
+      "key": "paste_min_chars",
+      "label": "Paste text from (characters)",
+      "type": "integer",
+      "default": 0,
+      "min": 0,
+      "desc": "Type single-line text at least this long by pasting it (replaces the clipboard); 0 always types it"
+    },
+    {
+      "key": "windows_python",
+      "label": "Helper Python",
+      "type": "string",
+      "default": "",
+      "desc": "pythonw.exe that runs the helper (with Pillow, and RapidOCR for OCR); empty: %LOCALAPPDATA%\\bone-computer\\venv\\Scripts\\pythonw.exe"
+    },
+    {
+      "key": "agent_desktop_binary",
+      "label": "agent-desktop",
+      "type": "string",
+      "default": "",
+      "desc": "Path of agent-desktop for the accessibility-tree actions; empty: look on PATH and in %APPDATA%\\npm"
+    }
+  ]
+}

@@ -16,6 +16,7 @@ TITLES = {
     "chat-titler": "Chat Titler",
     "claude-code": "Claude Code",
     "codex": "Codex",
+    "computer-windows": "Computer Use for Windows",
     "context": "Context",
     "files": "Files",
     "fork": "Fork",

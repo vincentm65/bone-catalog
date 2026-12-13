@@ -285,6 +285,43 @@
     ]
   },
   {
+    "name": "computer-windows",
+    "title": "Computer Use for Windows",
+    "kind": "plugin",
+    "version": "1.0.0",
+    "description": "A windows_computer tool to see the Windows desktop and drive its mouse, keyboard and windows: screenshots, OCR marks, find text, and the accessibility tree",
+    "min_bone_version": "3.0.3",
+    "capabilities": [
+      "tool",
+      "system"
+    ],
+    "files": [
+      {
+        "path": "README.md",
+        "sha256": "b65e3438b1e51926d14a066328f6bb7d5da5b3b3e492e5905c9eedfbbe5d1aa9"
+      },
+      {
+        "path": "core.lua",
+        "sha256": "b1d464a3b5158ef1d78faf2c192aaa7cb6d3b5f5165a5e9465cc56b7ac1e76c1"
+      },
+      {
+        "path": "manifest.json",
+        "sha256": "159240016cc52894c27828a9a57d6255c1a914261360aa48b6031985d5ab8926"
+      },
+      {
+        "path": "ocr_engine.py",
+        "sha256": "18284a2f1ef33ab286855df5ea14ec6422f5e172ebc21ac1c286e5c42a04a4e5"
+      },
+      {
+        "path": "win_helper.py",
+        "sha256": "a712dd40f63528349f63aa7ab4d9ee88e0d43f66c0ea3dd0baacecff400e5889"
+      }
+    ],
+    "os": [
+      "windows"
+    ]
+  },
+  {
     "name": "context",
     "title": "Context",
     "kind": "plugin",
