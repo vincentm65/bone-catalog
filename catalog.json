@@ -73,7 +73,7 @@
     "name": "canvas",
     "title": "Canvas",
     "kind": "plugin",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "description": "The agent shows stats, tables, charts and small interactive apps in the chat, a sidebar or a popup, in the terminal and the desktop app",
     "min_bone_version": "3.0.15",
     "capabilities": [
@@ -85,11 +85,11 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "056cff1b2446ba6139164d331f46ed49586e4c5c6902523026d4d1581d948482"
+        "sha256": "7434f8412835501b09b743ec51c1820d50981b090179fa7c19e351760ffb0772"
       },
       {
         "path": "core.lua",
-        "sha256": "57c99e34f99b4e0757ea44141de877bc0f7a2ac4a7a9d1b02eb17d9af0d6084b"
+        "sha256": "c6f1c851d4171ec0a96be3e44e626e06043553edd93f795b5402024eb6945021"
       },
       {
         "path": "gui.lua",
@@ -109,7 +109,7 @@
       },
       {
         "path": "lua/canvas/model.lua",
-        "sha256": "bf033f5a77cf01dc6af2604bdc1ea64a628f500ad522ea0675197830af92d805"
+        "sha256": "0b69223fbe455500e59e443468565f281d079984ad4c6472de9efd23df7b7aca"
       },
       {
         "path": "lua/canvas/nodes.lua",
@@ -121,7 +121,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "34a104bf5594f6bfe7acb135805f7c971ae56f8950ced0ad1a410b981ca59798"
+        "sha256": "fd5893a6bb38d41c7372229146d933acdb0394fbd4cedd2687fdd0683543b4eb"
       },
       {
         "path": "tui.lua",

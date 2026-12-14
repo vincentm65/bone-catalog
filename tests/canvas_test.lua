@@ -515,7 +515,7 @@ for _, wr in ipairs(F.wires) do
 end
 assert(ups == 1, "the loop back to tests is drawn upward")
 assert(F.wires[3].side == "right" and F.wires[2].side == nil, "the loop enters tests from the side")
-assert(F.wires[1].tone == "success", "a success node into the current node lights its edge")
+for _, wr in ipairs(F.wires) do assert(wr.tone == nil, "edges without a tone share one colour") end
 local fc = model.local_canvas({ id = "flow", state = { step = "review", t1 = "success" }, blocks = { fb } })
 local f_lines, f_t = L.render(fc, 80, { container = "popup", focused = true })
 local f_text = {}

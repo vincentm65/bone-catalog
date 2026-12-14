@@ -35,7 +35,7 @@ Blocks are objects with a "type":
 - progress {label, value, max}, gauge {label, value, min, max, unit, prefix, tone}
 - kv {items: [{label, value, tone}]}, tags {items: [text or {text, tone}]}, timeline {items: [{time, title, text, tone}]}
 - heatmap: {values: {"YYYY-MM-DD": n}, weeks} (a calendar) or {values: [[n, ..], ..], rows, columns} (a grid); max sets the top of the colour scale
-- flow {nodes: [{id, label, tone, action}], edges: [{from, to, label, tone}], key}: a flowchart, laid out top to bottom, with loops drawn back up. key names the state value holding the current node's id (drawn highlighted). A node with an action is clickable. tone may be "{key}" to follow state; an edge from a success node into a success or the current node is drawn in success.
+- flow {nodes: [{id, label, tone, action}], edges: [{from, to, label, tone}], key}: a flowchart, laid out top to bottom, with loops drawn back up. key names the state value holding the current node's id (drawn highlighted). A node with an action is clickable. tone may be "{key}" to follow state; edges share one muted colour unless given a tone.
 - image {path, alt, width, height}: a local PNG, JPEG or WebP (the terminal shows a link that opens it)
 - row {blocks: [..]} side by side; column {blocks: [..]}; tabs {key, tabs: [{label, blocks}]}
 - button {label, action, primary, tone}

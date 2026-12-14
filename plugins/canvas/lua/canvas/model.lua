@@ -1433,7 +1433,6 @@ function M.flow(b, state, measure)
       end
     end
     local tone = e.tone
-    if not tone and e.from.tone == "success" and (e.to.tone == "success" or e.to.current) then tone = "success" end
     local first, last = e.chain[1], e.chain[#e.chain]
     local side = first.side and (first.dir > 0 and "right" or "left")
     out.wires[#out.wires + 1] = {

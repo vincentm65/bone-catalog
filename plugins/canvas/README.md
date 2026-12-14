@@ -79,8 +79,7 @@ or heatmap cell to show its values under it.
     back up. `key` names the state value holding the current node's id,
     drawn with a heavy border and ▶. A node with an `action` is clickable
     (and focusable in the terminal). `tone` may be `"{key}"` to follow
-    state; an edge from a `success` node into a `success` or the current
-    node is drawn in `success`. The desktop app draws vector boxes and
+    state; edges share one muted colour unless given a `tone`. The desktop app draws vector boxes and
     arrows; the terminal draws the same layout with box characters.
   - `image {path, alt, width, height}`: drawn in the desktop app; the terminal
     shows its name and an open button.
