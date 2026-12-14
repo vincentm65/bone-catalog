@@ -11,7 +11,7 @@ local SPARK = { "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█" }
 local SHADES = { [0] = "·", "░", "▒", "▓", "█" }
 local DOT = { [0] = { [0] = 0x01, 0x02, 0x04, 0x40 }, [1] = { [0] = 0x08, 0x10, 0x20, 0x80 } }
 local GAP = { heading = true, stats = true, table = true, chart = true, tabs = true, row = true, code = true,
-  markdown = true, column = true, gauge = true, heatmap = true, timeline = true, kv = true, image = true }
+  markdown = true, column = true, gauge = true, heatmap = true, timeline = true, kv = true, image = true, flow = true }
 local INLINE = { button = true, toggle = true }
 local WEEKDAYS = " Mo Tu We Th Fr Sa Su"
 
@@ -1082,6 +1082,132 @@ function B.heatmap(E, b, width)
   end
   if view.cell then
     push(E, bone.text.clip({ { "▸ ", "Accent" }, { view.cell[3], "CanvasStrong" }, { "  " .. model.num(view.cell[4], b.unit), "Normal" } }, width))
+  end
+end
+
+local WIRE = { [0] = " ", "╵", "╷", "│", "╴", "╯", "╮", "┤", "╶", "╰", "╭", "├", "─", "┴", "┬", "┼" }
+local LIGHT = { "╭", "─", "╮", "│", "╰", "╯" }
+local HEAVY = { "┏", "━", "┓", "┃", "┗", "┛" }
+
+function B.flow(E, b, width)
+  local c = E.c
+  local F = model.flow(b, E.state, W)
+  if #F.boxes == 0 then
+    push(E, { { "(no nodes)", "Dim" } })
+    return
+  end
+  local cols = F.w
+  for _, wire in ipairs(F.wires) do
+    if wire.label then cols = max(cols, wire.label.x + W(wire.label.text) + 1) end
+  end
+  local ch, hl, mask = {}, {}, {}
+  for y = 0, F.h - 1 do
+    ch[y], hl[y], mask[y] = {}, {}, {}
+    for x = 0, cols - 1 do ch[y][x], hl[y][x], mask[y][x] = " ", "Normal", 0 end
+  end
+  local function put(x, y, s, group)
+    if ch[y] and x >= 0 and x < cols then ch[y][x], hl[y][x] = s, group end
+  end
+  local function text(x, y, s, group)
+    for cp in tostring(s):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+      put(x, y, cp, group)
+      if W(cp) == 2 then put(x + 1, y, "", group) end
+      x = x + max(W(cp), 1)
+    end
+  end
+  local function link(x, y, bits, group)
+    if not mask[y] or x < 0 or x >= cols then return end
+    mask[y][x] = bit.bor(mask[y][x], bits)
+    hl[y][x] = group
+  end
+  local wires = {}
+  for _, wire in ipairs(F.wires) do
+    if not wire.tone then wires[#wires + 1] = wire end
+  end
+  for _, wire in ipairs(F.wires) do
+    if wire.tone then wires[#wires + 1] = wire end
+    wire.group = wire.tone and model.tone(wire.tone) or "Dim"
+  end
+  for _, wire in ipairs(wires) do
+    local p, g = wire.points, wire.group
+    link(p[1][1], p[1][2], wire.side == "right" and 4 or wire.side == "left" and 8 or 1, g)
+    link(p[#p][1], p[#p][2], 2, g)
+    for i = 2, #p do
+      local x1, y1, x2, y2 = p[i - 1][1], p[i - 1][2], p[i][1], p[i][2]
+      if y1 == y2 then
+        local a, z = min(x1, x2), max(x1, x2)
+        for x = a, z do link(x, y1, (x > a and 4 or 0) + (x < z and 8 or 0), g) end
+      else
+        local a, z = min(y1, y2), max(y1, y2)
+        for y = a, z do link(x1, y, (y > a and 1 or 0) + (y < z and 2 or 0), g) end
+      end
+    end
+  end
+  for y = 0, F.h - 1 do
+    for x = 0, cols - 1 do
+      if mask[y][x] > 0 then ch[y][x] = WIRE[mask[y][x]] end
+    end
+  end
+  for _, wire in ipairs(wires) do
+    local p = wire.up and wire.points[1] or wire.points[#wire.points]
+    local head = not wire.up and "▼" or wire.side == "right" and "◀" or wire.side == "left" and "▶" or "▲"
+    put(p[1], p[2], head, wire.group)
+  end
+  local clickable = {}
+  for _, box in ipairs(F.boxes) do
+    if box.action and box.x < width then
+      clickable[#clickable + 1] = box
+      box.target = #E.targets + 3 * #clickable - 1
+    end
+  end
+  for _, box in ipairs(F.boxes) do
+    local set = box.current and HEAVY or LIGHT
+    local g = box.tone and model.tone(box.tone) or "Dim"
+    local lg = box.tone and model.tone(box.tone) or "Normal"
+    if box.target and E.focused and E.ui.cursor == box.target then lg = "CanvasButtonFocus" end
+    local x, y, w = box.x, box.y, box.w
+    put(x, y, set[1], g)
+    put(x + w - 1, y, set[3], g)
+    put(x, y + 1, set[4], g)
+    put(x + w - 1, y + 1, set[4], g)
+    put(x, y + 2, set[5], g)
+    put(x + w - 1, y + 2, set[6], g)
+    for i = 1, w - 2 do
+      put(x + i, y, set[2], g)
+      put(x + i, y + 2, set[2], g)
+      put(x + i, y + 1, " ", lg)
+    end
+    local label = box.current and ("▶ " .. box.label) or box.label
+    text(x + 1 + floor((w - 2 - W(label)) / 2), y + 1, label, lg)
+  end
+  for _, wire in ipairs(wires) do
+    local x, y = wire.tail[1], wire.tail[2]
+    if ch[y] and ch[y][x] ~= "━" and ch[y][x] ~= "┃" then
+      put(x, y, wire.up and "┴" or wire.side == "right" and "├" or wire.side == "left" and "┤" or "┬", wire.group)
+    end
+  end
+  for _, wire in ipairs(wires) do
+    local l = wire.label
+    if l then text(l.x - 1, l.y, " " .. l.text .. " ", wire.group) end
+  end
+  local first = #E.out + 1
+  for y = 0, F.h - 1 do
+    local spans, cur, buf = {}, nil, {}
+    for x = 0, cols - 1 do
+      if hl[y][x] ~= cur then
+        if cur then spans[#spans + 1] = { table.concat(buf), cur } end
+        cur, buf = hl[y][x], {}
+      end
+      buf[#buf + 1] = ch[y][x]
+    end
+    if cur then spans[#spans + 1] = { table.concat(buf), cur } end
+    push(E, swidth(spans) > width and bone.text.clip(spans, width) or spans)
+  end
+  for _, box in ipairs(clickable) do
+    local press = function() model.press(c, box.action, box.label) end
+    for dy = 0, 2 do
+      target(E, first + box.y + dy, box.x + 1, min(width, box.x + box.w), { mouse = dy ~= 1, press = press })
+    end
   end
 end
 

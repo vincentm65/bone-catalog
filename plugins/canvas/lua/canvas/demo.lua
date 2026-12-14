@@ -21,7 +21,7 @@ return {
   refresh = { command = live, every = 2, ["for"] = 300 },
   state = {
     tab = 1, name = "", email = "", notify = true, size = "M", tags = { "fast" }, budget = 40, count = 0,
-    seats = 2, ship = os.date("%Y-%m-%d", os.time() + 7 * 86400), picked = false,
+    seats = 2, ship = os.date("%Y-%m-%d", os.time() + 7 * 86400), picked = false, stage = "test",
     load = 0, mem = 0, tasks = "", bars = { 10, 20, 30, 40, 50, 60 },
   },
   blocks = {
@@ -136,6 +136,27 @@ return {
             } },
             { type = "text", text = "Count: {count}" },
             { type = "button", label = "Submit", primary = true, action = { send = "submitted the form" } },
+          },
+        },
+        {
+          label = "Flow",
+          blocks = {
+            { type = "flow", key = "stage",
+              nodes = {
+                { id = "plan", label = "Plan", tone = "success", action = { set = { stage = "plan" } } },
+                { id = "build", label = "Build", tone = "success", action = { set = { stage = "build" } } },
+                { id = "test", label = "Tests pass?", action = { set = { stage = "test" } } },
+                { id = "fix", label = "Fix", tone = "warning", action = { set = { stage = "fix" } } },
+                { id = "ship", label = "Ship", tone = "dim", action = { set = { stage = "ship" } } },
+              },
+              edges = {
+                { from = "plan", to = "build" },
+                { from = "build", to = "test" },
+                { from = "test", to = "ship", label = "yes" },
+                { from = "test", to = "fix", label = "no" },
+                { from = "fix", to = "build", label = "retry" },
+              } },
+            { type = "text", text = "Stage: {stage}. Click a step to move there.", tone = "dim" },
           },
         },
       },

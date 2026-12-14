@@ -1090,4 +1090,358 @@ function M.stop_all()
   for _, c in pairs(M.canvases) do c.live = nil end
 end
 
+local FLOW = { nodes = 60, edges = 150, label = 40, edge_label = 24, gap = 4 }
+
+local function cut(s, n, measure)
+  if measure(s) <= n then return s end
+  local out, used = {}, 0
+  for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+    used = used + measure(ch)
+    if used > n - 1 then break end
+    out[#out + 1] = ch
+  end
+  return table.concat(out) .. "…"
+end
+
+local function flow_tone(v, state)
+  local t = M.text(v, state)
+  return M.TONES[t] and t or nil
+end
+
+local function flow_graph(b, state, measure)
+  local current = type(b.key) == "string" and M.get(state, b.key) or nil
+  current = current ~= nil and tostring(current) or nil
+  local nodes, by = {}, {}
+  for i, n in ipairs(M.list(b.nodes)) do
+    if #nodes >= FLOW.nodes then break end
+    if type(n) == "table" then
+      local id = tostring(n.id ~= nil and n.id or i)
+      if not by[id] then
+        local node = { id = id, label = cut(M.text(n.label ~= nil and n.label or id, state), FLOW.label, measure),
+          tone = flow_tone(n.tone, state), action = n.action, current = id == current, index = #nodes + 1,
+          out = {}, ups = {}, downs = {}, rank = 0 }
+        if node.current and not node.tone then node.tone = "accent" end
+        nodes[#nodes + 1], by[id] = node, node
+      end
+    end
+  end
+  local edges = {}
+  for _, e in ipairs(M.list(b.edges)) do
+    if #edges >= FLOW.edges then break end
+    if type(e) == "table" then
+      local u, v = by[tostring(e.from)], by[tostring(e.to)]
+      if u and v and u ~= v then
+        local label = e.label ~= nil and cut(M.text(e.label, state), FLOW.edge_label, measure) or ""
+        local edge = { from = u, to = v, index = #edges + 1, tone = flow_tone(e.tone, state),
+          label = label ~= "" and label or nil }
+        edges[#edges + 1] = edge
+        u.out[#u.out + 1] = edge
+      end
+    end
+  end
+  return nodes, edges
+end
+
+local function flow_ranks(nodes, edges)
+  local mark = {}
+  local function visit(n)
+    mark[n] = 1
+    for _, e in ipairs(n.out) do
+      if mark[e.to] == 1 then
+        e.back = true
+      elseif not mark[e.to] then
+        visit(e.to)
+      end
+    end
+    mark[n] = 2
+  end
+  for _, n in ipairs(nodes) do
+    if not mark[n] then visit(n) end
+  end
+  local indeg, below = {}, {}
+  for _, e in ipairs(edges) do
+    e.a, e.z = e.back and e.to or e.from, e.back and e.from or e.to
+    indeg[e.z] = (indeg[e.z] or 0) + 1
+    below[e.a] = below[e.a] or {}
+    table.insert(below[e.a], e)
+  end
+  local queue, head = {}, 1
+  for _, n in ipairs(nodes) do
+    if not indeg[n] then queue[#queue + 1] = n end
+  end
+  while head <= #queue do
+    local n = queue[head]
+    head = head + 1
+    for _, e in ipairs(below[n] or {}) do
+      e.z.rank = math.max(e.z.rank, n.rank + 1)
+      indeg[e.z] = indeg[e.z] - 1
+      if indeg[e.z] == 0 then queue[#queue + 1] = e.z end
+    end
+  end
+end
+
+local function flow_order(nodes, edges)
+  local ranks, top = {}, 0
+  for _, n in ipairs(nodes) do top = math.max(top, n.rank) end
+  for r = 0, top do ranks[r] = {} end
+  for _, n in ipairs(nodes) do table.insert(ranks[n.rank], n) end
+  for _, e in ipairs(edges) do
+    e.chain = {}
+    local prev = e.a
+    for r = e.a.rank + 1, e.z.rank do
+      local item = e.z
+      if r < e.z.rank then
+        item = { dummy = true, rank = r, ups = {}, downs = {} }
+        table.insert(ranks[r], item)
+      end
+      local s = { top = prev, bot = item, edge = e }
+      e.chain[#e.chain + 1] = s
+      prev.downs[#prev.downs + 1] = s
+      item.ups[#item.ups + 1] = s
+      prev = item
+    end
+  end
+  for r = 0, top do
+    for i, it in ipairs(ranks[r]) do it.pos = i end
+  end
+  local function sweep(r, side, other)
+    local list = ranks[r]
+    for _, it in ipairs(list) do
+      local sum, n, first = 0, 0, math.huge
+      for _, s in ipairs(it[side]) do
+        sum, n, first = sum + s[other].pos, n + 1, math.min(first, s.edge.index)
+      end
+      it.bary, it.first = n > 0 and sum / n or it.pos, first
+    end
+    table.sort(list, function(x, y)
+      if x.bary ~= y.bary then return x.bary < y.bary end
+      if x.first ~= y.first then return x.first < y.first end
+      return x.pos < y.pos
+    end)
+    for i, it in ipairs(list) do it.pos = i end
+  end
+  for r = 1, top do sweep(r, "ups", "top") end
+  for r = top - 1, 0, -1 do sweep(r, "downs", "bot") end
+  for r = 1, top do sweep(r, "ups", "top") end
+  return ranks, top
+end
+
+local function flow_columns(ranks, top, measure)
+  local colw = {}
+  for r = 0, top do
+    for _, it in ipairs(ranks[r]) do
+      local w = it.dummy and 1 or math.max(9, measure(it.label) + 6)
+      colw[it.pos] = math.max(colw[it.pos] or 1, w)
+    end
+  end
+  local x0, x = {}, 0
+  for c = 1, #colw do
+    x0[c] = x
+    x = x + colw[c] + FLOW.gap
+  end
+  for r = 0, top do
+    for _, it in ipairs(ranks[r]) do
+      if it.dummy then
+        it.x, it.w = x0[it.pos] + math.floor(colw[it.pos] / 2), 1
+      else
+        it.x, it.w = x0[it.pos], colw[it.pos]
+      end
+      it.cx = it.x + math.floor(it.w / 2)
+    end
+  end
+  return math.max(0, x - FLOW.gap)
+end
+
+local function flow_ports(it, side, other, field)
+  local list = {}
+  for _, s in ipairs(it[side]) do
+    if not s.side then list[#list + 1] = s end
+  end
+  local k = #list
+  if k == 0 then return end
+  if it.dummy then
+    for _, s in ipairs(list) do s[field] = it.cx end
+    return
+  end
+  table.sort(list, function(p, q)
+    local a, b = p[other].cx, q[other].cx
+    if a ~= b then return a < b end
+    if (p.edge.back or false) ~= (q.edge.back or false) then return not p.edge.back end
+    return p.edge.index < q.edge.index
+  end)
+  local m, best = 1, math.huge
+  for i, s in ipairs(list) do
+    local d = math.abs(s[other].cx - it.cx)
+    if d < best then m, best = i, d end
+  end
+  local lo, hi = it.x + 1, it.x + it.w - 2
+  if 2 * (k - 1) > hi - lo then
+    for i, s in ipairs(list) do s[field] = lo + math.floor((i - 1) * (hi - lo) / (k - 1)) end
+    return
+  end
+  local first = math.max(lo, math.min(it.cx - 2 * (m - 1), hi - 2 * (k - 1)))
+  for i, s in ipairs(list) do s[field] = first + 2 * (i - 1) end
+end
+
+local function flow_side(it, rank, measure)
+  if it.dummy then return end
+  local best = {}
+  for _, s in ipairs(it.downs) do
+    local d = s.xb > it.x + it.w and 1 or s.xb < it.x - 1 and -1 or nil
+    if d then
+      local edge = d > 0 and it.x + it.w - 1 or it.x
+      local lo, hi = math.min(edge, s.xb), math.max(edge, s.xb)
+      local free = true
+      for _, o in ipairs(rank) do
+        if o ~= it and o.x <= hi and o.x + o.w - 1 >= lo then free = false end
+      end
+      if free and (not best[d] or math.abs(s.xb - edge) > math.abs(best[d].xb - edge)) then best[d] = s end
+    end
+  end
+  for d, s in pairs(best) do
+    local edge = d > 0 and it.x + it.w - 1 or it.x
+    s.side, s.sy, s.xa, s.dir = edge + d, it.y + 1, s.xb, d
+    local room = math.abs(s.xb - edge) - 1
+    if s.label and room >= measure(s.label) + 2 then
+      s.label_x = math.min(edge, s.xb) + 1 + math.floor((room - measure(s.label)) / 2)
+      s.label_y, s.label_over = s.sy, true
+    end
+  end
+end
+
+local function flow_label_span(s, measure, verticals)
+  local len = measure(s.label)
+  if s.xa == s.xb then
+    local function free(lo, hi)
+      if lo < 0 then return false end
+      for _, v in ipairs(verticals) do
+        if v ~= s.xa and v >= lo and v <= hi then return false end
+      end
+      return true
+    end
+    if not free(s.xa + 1, s.xa + 2 + len) and free(s.xa - 2 - len, s.xa - 1) then
+      return s.xa - 2 - len, s.xa - 1, s.xa - 1 - len
+    end
+    return s.xa + 1, s.xa + 2 + len, s.xa + 2
+  end
+  local lo, hi = math.min(s.xa, s.xb), math.max(s.xa, s.xb)
+  if hi - lo - 1 >= len + 2 then
+    local at = lo + 1 + math.floor((hi - lo - 1 - len) / 2)
+    return at - 1, at + len, at, true
+  end
+  return hi + 1, hi + 2 + len, hi + 2
+end
+
+local function flow_tracks(segs, measure)
+  local tracks = {}
+  local function take(lo, hi)
+    for t = 1, #tracks + 1 do
+      tracks[t] = tracks[t] or {}
+      local free = true
+      for _, iv in ipairs(tracks[t]) do
+        if lo <= iv[2] and hi >= iv[1] then free = false break end
+      end
+      if free then
+        table.insert(tracks[t], { lo, hi })
+        return t
+      end
+    end
+  end
+  local straight, right, left, verticals = {}, {}, {}, {}
+  for _, s in ipairs(segs) do
+    verticals[#verticals + 1] = s.xa
+    verticals[#verticals + 1] = s.xb
+    if s.xa == s.xb then
+      if s.label and not s.label_x then straight[#straight + 1] = s end
+    elseif s.xb > s.xa then
+      right[#right + 1] = s
+    else
+      left[#left + 1] = s
+    end
+  end
+  table.sort(right, function(p, q) return p.xa > q.xa end)
+  table.sort(left, function(p, q) return p.xa < q.xa end)
+  for _, group in ipairs({ straight, right, left }) do
+    for _, s in ipairs(group) do
+      local lo, hi = math.min(s.xa, s.xb) - 1, math.max(s.xa, s.xb) + 1
+      if s.label then
+        local l0, l1, at, over = flow_label_span(s, measure, verticals)
+        lo, hi, s.label_x, s.label_over = math.min(lo, l0), math.max(hi, l1), at, over
+      end
+      s.track = take(lo, hi)
+    end
+  end
+  return #tracks
+end
+
+function M.flow(b, state, measure)
+  measure = measure or chars
+  local nodes, edges = flow_graph(b, state, measure)
+  local out = { w = 0, h = 0, boxes = {}, wires = {} }
+  if #nodes == 0 then return out end
+  flow_ranks(nodes, edges)
+  local ranks, top = flow_order(nodes, edges)
+  out.w = flow_columns(ranks, top, measure)
+  for _, e in ipairs(edges) do
+    local s = e.back and e.chain[#e.chain] or e.chain[1]
+    if s then s.label = e.label end
+  end
+  for r = 0, top do
+    for _, it in ipairs(ranks[r]) do flow_ports(it, "ups", "top", "xb") end
+  end
+  local y = 0
+  for r = 0, top do
+    local segs = {}
+    for _, it in ipairs(ranks[r]) do it.y = y end
+    for _, it in ipairs(ranks[r]) do
+      flow_side(it, ranks[r], measure)
+      flow_ports(it, "downs", "bot", "xa")
+      for _, s in ipairs(it.downs) do segs[#segs + 1] = s end
+    end
+    local gap = r < top and 2 + flow_tracks(segs, measure) or 0
+    for _, s in ipairs(segs) do
+      s.y0, s.y1 = y + 3, y + 2 + gap
+      if s.track then s.ty = y + 3 + s.track end
+    end
+    y = y + 3 + gap
+  end
+  out.h = y
+  for r = 0, top do
+    for _, it in ipairs(ranks[r]) do
+      if not it.dummy then
+        out.boxes[#out.boxes + 1] = { id = it.id, label = it.label, tone = it.tone, current = it.current,
+          action = it.action, x = it.x, y = it.y, w = it.w, h = 3 }
+      end
+    end
+  end
+  for _, e in ipairs(edges) do
+    local pts, label = {}, nil
+    for _, s in ipairs(e.chain) do
+      if s.side then
+        pts[#pts + 1] = { s.side, s.sy }
+        pts[#pts + 1] = { s.xb, s.sy }
+      else
+        pts[#pts + 1] = { s.xa, s.y0 }
+      end
+      if s.xa ~= s.xb then
+        pts[#pts + 1] = { s.xa, s.ty }
+        pts[#pts + 1] = { s.xb, s.ty }
+      end
+      pts[#pts + 1] = { s.xb, s.y1 }
+      if s.label then
+        label = { x = s.label_x or s.xa + 2, y = s.label_y or s.ty or s.y0 + 1, text = s.label, over = s.label_over == true }
+      end
+    end
+    local tone = e.tone
+    if not tone and e.from.tone == "success" and (e.to.tone == "success" or e.to.current) then tone = "success" end
+    local first, last = e.chain[1], e.chain[#e.chain]
+    local side = first.side and (first.dir > 0 and "right" or "left")
+    out.wires[#out.wires + 1] = {
+      points = pts, tone = tone, up = e.back == true, label = label, side = side,
+      tail = e.back and { last.xb, e.z.y } or side and { first.side - first.dir, first.sy } or { first.xa, e.a.y + 2 },
+    }
+  end
+  return out
+end
+
 return M

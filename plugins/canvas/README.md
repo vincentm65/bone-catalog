@@ -74,6 +74,14 @@ or heatmap cell to show its values under it.
   - `heatmap {values: {"YYYY-MM-DD": n}, weeks}` (a calendar) or
     `{values: [[n]], rows, columns}` (a grid); `max` fixes the top of the
     colour scale (default: the largest value)
+  - `flow {nodes: [{id, label, tone, action}], edges: [{from, to, label, tone}], key}`:
+    a flowchart laid out top to bottom; edges that loop back are drawn
+    back up. `key` names the state value holding the current node's id,
+    drawn with a heavy border and ▶. A node with an `action` is clickable
+    (and focusable in the terminal). `tone` may be `"{key}"` to follow
+    state; an edge from a `success` node into a `success` or the current
+    node is drawn in `success`. The desktop app draws vector boxes and
+    arrows; the terminal draws the same layout with box characters.
   - `image {path, alt, width, height}`: drawn in the desktop app; the terminal
     shows its name and an open button.
 - **Layout:** `row {blocks}`, `column {blocks}`, `tabs {key, tabs: [{label, blocks}]}`.

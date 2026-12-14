@@ -1311,6 +1311,114 @@ function B.column(E, b, path)
   return N.blocks(E, b.blocks, path)
 end
 
+local function rounded(points, r)
+  local out = { points[1] }
+  for i = 2, #points - 1 do
+    local a, p, z = points[i - 1], points[i], points[i + 1]
+    local dx1, dy1, dx2, dy2 = p[1] - a[1], p[2] - a[2], z[1] - p[1], z[2] - p[2]
+    local l1, l2 = math.sqrt(dx1 * dx1 + dy1 * dy1), math.sqrt(dx2 * dx2 + dy2 * dy2)
+    if l1 > 0.01 and l2 > 0.01 and math.abs(dx1 * dy2 - dy1 * dx2) > 0.01 then
+      local k = min(r, l1 / 2, l2 / 2)
+      local s = { p[1] - dx1 / l1 * k, p[2] - dy1 / l1 * k }
+      local e = { p[1] + dx2 / l2 * k, p[2] + dy2 / l2 * k }
+      for t = 0, 4 do
+        local u = t / 4
+        out[#out + 1] = { (1 - u) ^ 2 * s[1] + 2 * (1 - u) * u * p[1] + u ^ 2 * e[1],
+          (1 - u) ^ 2 * s[2] + 2 * (1 - u) * u * p[2] + u ^ 2 * e[2] }
+      end
+    end
+  end
+  out[#out + 1] = points[#points]
+  return out
+end
+
+function B.flow(E, b)
+  local c = E.c
+  local F = model.flow(b, E.state)
+  if #F.boxes == 0 then return small("(no nodes)") end
+  local cols = F.w
+  for _, wire in ipairs(F.wires) do
+    if wire.label then cols = max(cols, wire.label.x + #wire.label.text + 1) end
+  end
+  local CX, CY, inset = model.clamp(floor((E.width or 600) / max(cols, 1)), 5, 9), 15, 3
+  local function X(x) return (x + 0.5) * CX end
+  local function Y(y) return (y + 0.5) * CY end
+  local wires = {}
+  for _, wire in ipairs(F.wires) do
+    if not wire.tone then wires[#wires + 1] = wire end
+  end
+  for _, wire in ipairs(F.wires) do
+    if wire.tone then wires[#wires + 1] = wire end
+  end
+  local node = { width = cols * CX, height = F.h * CY, shrink = 0, canvas = { fps = 0, draw = function()
+    local D = bone.gui.draw
+    local shapes = {}
+    local muted = alpha("Dim", "99") or color("Dim")
+    for _, wire in ipairs(wires) do
+      local ink = wire.tone and color(model.tone(wire.tone)) or muted
+      local pts = {}
+      for i, p in ipairs(wire.points) do pts[i] = { X(p[1]), Y(p[2]) } end
+      local top, bot = pts[1], pts[#pts]
+      local sx = wire.side == "right" and 1 or wire.side == "left" and -1 or 0
+      if sx ~= 0 then
+        top[1] = top[1] - sx * CX / 2
+      else
+        top[2] = top[2] - CY / 2 - inset
+      end
+      bot[2] = bot[2] + CY / 2 + inset
+      local head = wire.up and top or bot
+      local dx, dy = 0, wire.up and 1 or -1
+      if wire.up and sx ~= 0 then dx, dy = sx, 0 end
+      local tip = { head[1] + dx * 5, head[2] + dy * 5 }
+      head[1], head[2] = head[1] + dx * 11, head[2] + dy * 11
+      shapes[#shapes + 1] = D.polyline({ points = rounded(pts, 8), color = ink, width = 1.5 })
+      shapes[#shapes + 1] = D.polyline({ points = { tip, { tip[1] + dx * 8 - dy * 4.5, tip[2] + dy * 8 - dx * 4.5 },
+        { tip[1] + dx * 8 + dy * 4.5, tip[2] + dy * 8 + dx * 4.5 } }, closed = true, fill = ink, color = ink, width = 1 })
+      local l = wire.label
+      if l then
+        local tc = wire.tone and ink or color("Dim")
+        if l.over then
+          shapes[#shapes + 1] = D.text({ x = X(l.x) - CX / 2 + #l.text * CX / 2, y = Y(l.y) - 10, text = l.text, size = 11,
+            color = tc, align = "center", baseline = "middle" })
+        else
+          shapes[#shapes + 1] = D.text({ x = X(l.x) - CX / 2, y = Y(l.y), text = l.text, size = 11, color = tc,
+            align = "left", baseline = "middle" })
+        end
+      end
+    end
+    for _, box in ipairs(F.boxes) do
+      local group = box.tone and model.tone(box.tone) or nil
+      local dim = box.tone == "dim" or not group
+      local x, y, w, h = box.x * CX, box.y * CY + inset, box.w * CX, 3 * CY - 2 * inset
+      shapes[#shapes + 1] = D.rect({ x = x, y = y, w = w, h = h, radius = 8,
+        fill = dim and (alpha("Dim", "12") or "#80808012") or (alpha(group, box.current and "30" or "1c") or color(group)),
+        stroke = dim and (alpha("Dim", group and "66" or "99") or color("Dim")) or color(group),
+        width = box.current and 2 or 1.2 })
+      local ink = group and color(group) or color("Normal")
+      local cx, cy = x + w / 2, y + h / 2
+      if box.current then
+        local tw = cw(box.label, 13)
+        cx = cx + 6
+        local tx = cx - tw / 2 - 12
+        shapes[#shapes + 1] = D.polyline({ points = { { tx, cy - 4.5 }, { tx + 7, cy }, { tx, cy + 4.5 } }, closed = true,
+          fill = ink, color = ink, width = 1 })
+      end
+      shapes[#shapes + 1] = D.text({ x = cx, y = cy, text = box.label, size = 13, color = ink, align = "center",
+        baseline = "middle" })
+    end
+    return shapes
+  end } }
+  local holder = { width = cols * CX, height = F.h * CY, shrink = 0, align_self = "start", node }
+  for _, box in ipairs(F.boxes) do
+    if box.action then
+      holder[#holder + 1] = press({ position = "absolute", left = box.x * CX, top = box.y * CY + inset, width = box.w * CX,
+        height = 3 * CY - 2 * inset, radius = 8, z = 1, hover = { bg = alpha("Accent", "22") or "#80808022" },
+        transition = 120 }, function() model.press(c, box.action, box.label) end)
+    end
+  end
+  return holder
+end
+
 function N.block(E, b, path)
   local fn = B[b.type]
   if not fn then return small("canvas: unknown block " .. tostring(b.type), "ErrorMsg") end

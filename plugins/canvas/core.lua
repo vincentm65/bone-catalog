@@ -13,7 +13,7 @@ local KINDS = {
   stats = true, table = true, chart = true, progress = true, row = true, column = true,
   button = true, input = true, toggle = true, choice = true, slider = true, tabs = true,
   number = true, date = true, image = true, kv = true, tags = true, gauge = true,
-  timeline = true, heatmap = true,
+  timeline = true, heatmap = true, flow = true,
 }
 local CHARTS = { bar = true, column = true, line = true, area = true, spark = true, pie = true }
 local KEYED = { input = true, toggle = true, choice = true, slider = true, number = true, date = true }
@@ -35,6 +35,7 @@ Blocks are objects with a "type":
 - progress {label, value, max}, gauge {label, value, min, max, unit, prefix, tone}
 - kv {items: [{label, value, tone}]}, tags {items: [text or {text, tone}]}, timeline {items: [{time, title, text, tone}]}
 - heatmap: {values: {"YYYY-MM-DD": n}, weeks} (a calendar) or {values: [[n, ..], ..], rows, columns} (a grid); max sets the top of the colour scale
+- flow {nodes: [{id, label, tone, action}], edges: [{from, to, label, tone}], key}: a flowchart, laid out top to bottom, with loops drawn back up. key names the state value holding the current node's id (drawn highlighted). A node with an action is clickable. tone may be "{key}" to follow state; an edge from a success node into a success or the current node is drawn in success.
 - image {path, alt, width, height}: a local PNG, JPEG or WebP (the terminal shows a link that opens it)
 - row {blocks: [..]} side by side; column {blocks: [..]}; tabs {key, tabs: [{label, blocks}]}
 - button {label, action, primary, tone}
@@ -78,6 +79,8 @@ local function check_block(b, path, depth, count)
     return path .. " needs a key (the state value it edits)"
   end
   if t == "choice" and type(b.options) ~= "table" then return path .. " needs options" end
+  if t == "flow" and (type(b.nodes) ~= "table" or #b.nodes == 0) then return path .. " needs nodes" end
+  if t == "flow" and b.edges ~= nil and type(b.edges) ~= "table" then return path .. ".edges must be a list" end
   if t == "input" and b.format ~= nil and not FORMATS[b.format] then
     return path .. ".format must be email, url, number or integer"
   end

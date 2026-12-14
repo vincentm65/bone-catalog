@@ -478,4 +478,62 @@ local _, narrow_t = L.render(cl_c, 12, { container = "panel", places = mv_places
 assert(#narrow_t == 3 and narrow_t[1].line < narrow_t[3].line, "narrow wraps the buttons")
 for _, t in ipairs(narrow_t) do assert(t.to <= 12) end
 
+-- 17. Flow: layered layout, loops drawn back up, current node, clickable nodes, clipping
+refused({ id = "t", blocks = { { type = "flow" } } }, "needs nodes")
+refused({ id = "t", blocks = { { type = "flow", nodes = { { id = "a" } }, edges = 3 } } }, "edges must be a list")
+local fb = { type = "flow", key = "step",
+  nodes = {
+    { id = "tests", label = "Tests pass?", tone = "{t1}", action = { set = { step = "tests" } } },
+    { id = "fix", label = "Fix tests", action = { set = { step = "fix" } } },
+    { id = "review", label = "Reviewed?" },
+    { id = "ship", label = "Ship" },
+  },
+  edges = {
+    { from = "tests", to = "review", label = "yes" },
+    { from = "tests", to = "fix", label = "no" },
+    { from = "fix", to = "tests" },
+    { from = "review", to = "ship" },
+    { from = "tests", to = "nowhere" },
+  } }
+local F = model.flow(fb, { step = "review", t1 = "success" }, width)
+local at = {}
+for _, bx in ipairs(F.boxes) do at[bx.id] = bx end
+assert(#F.boxes == 4 and #F.wires == 4, "an edge to an unknown node is dropped")
+assert(at.tests.y < at.review.y and at.review.y < at.ship.y and at.fix.y == at.review.y, "ranks run top down")
+assert(at.review.x == at.tests.x and at.ship.x == at.tests.x, "the first edge keeps the main line in one column")
+assert(at.review.current and at.review.tone == "accent" and at.tests.tone == "success", "current and templated tones")
+for i = 1, #F.boxes do
+  for j = i + 1, #F.boxes do
+    local p, q = F.boxes[i], F.boxes[j]
+    assert(p.x + p.w <= q.x or q.x + q.w <= p.x or p.y + p.h <= q.y or q.y + q.h <= p.y, "boxes never overlap")
+  end
+end
+local ups = 0
+for _, wr in ipairs(F.wires) do
+  if wr.up then ups = ups + 1 end
+  assert(wr.points[1][2] > 0 and wr.points[#wr.points][2] < F.h, "wires stay inside")
+end
+assert(ups == 1, "the loop back to tests is drawn upward")
+assert(F.wires[3].side == "right" and F.wires[2].side == nil, "the loop enters tests from the side")
+assert(F.wires[1].tone == "success", "a success node into the current node lights its edge")
+local fc = model.local_canvas({ id = "flow", state = { step = "review", t1 = "success" }, blocks = { fb } })
+local f_lines, f_t = L.render(fc, 80, { container = "popup", focused = true })
+local f_text = {}
+for i, l in ipairs(f_lines) do f_text[i] = plain(l) end
+local joined = table.concat(f_text, "\n")
+for _, want in ipairs({ "▶ Reviewed?", "Tests pass?", "Fix tests", " yes ", " no ", "◀", "▼", "┏", "╭" }) do
+  assert(joined:find(want, 1, true), "flow shows " .. want .. "\n" .. joined)
+end
+assert(#f_t >= 6, "two clickable nodes give three rows of targets each")
+for _, t in ipairs(f_t) do
+  if not t.mouse and f_text[t.line]:find("Fix tests", 1, true) then t.press() end
+end
+assert(fc.state.step == "fix", "clicking a node runs its action")
+for _, w in ipairs({ 20, 50 }) do
+  for _, l in ipairs((L.render(fc, w, { container = "popup" }))) do assert(width(plain(l)) <= w, plain(l)) end
+end
+local loop = model.flow({ nodes = { { id = "a" }, { id = "b" } }, edges = { { from = "a", to = "b" }, { from = "b", to = "a" } } }, {}, width)
+assert(#loop.boxes == 2 and #loop.wires == 2, "a pure cycle lays out")
+assert(#model.flow({ nodes = {} }, {}, width).boxes == 0)
+
 print("canvas: ok")

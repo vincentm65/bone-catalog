@@ -73,7 +73,7 @@
     "name": "canvas",
     "title": "Canvas",
     "kind": "plugin",
-    "version": "1.2.1",
+    "version": "1.3.0",
     "description": "The agent shows stats, tables, charts and small interactive apps in the chat, a sidebar or a popup, in the terminal and the desktop app",
     "min_bone_version": "3.0.15",
     "capabilities": [
@@ -85,11 +85,11 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "fd9b0afffcbc89ec3b3e175e2fb5b1a79fdd8ee355ad869b5c9a1f7c3c1665dc"
+        "sha256": "056cff1b2446ba6139164d331f46ed49586e4c5c6902523026d4d1581d948482"
       },
       {
         "path": "core.lua",
-        "sha256": "c6bd0edf31e4746ea40dab10748d4b7a328550ba81a6cd1d05c15a0b0239ea3d"
+        "sha256": "57c99e34f99b4e0757ea44141de877bc0f7a2ac4a7a9d1b02eb17d9af0d6084b"
       },
       {
         "path": "gui.lua",
@@ -101,19 +101,19 @@
       },
       {
         "path": "lua/canvas/demo.lua",
-        "sha256": "ca13dcf69eb8f4bb203433d608a84044984490533be96fd8fc9d912b974b41f7"
+        "sha256": "b90afdbe1cc8f4bf956cb45f4896875517721f4d6f1191d9d16f5a1eaaf2f69e"
       },
       {
         "path": "lua/canvas/lines.lua",
-        "sha256": "a667650a3bd7de6ef248d4c35363c806157ee40a0c6840dc62ba49bd767d7429"
+        "sha256": "b099b438e920d10b04731ebca28da4b864e22f7c5f8bb549a1780b96a60eb2b4"
       },
       {
         "path": "lua/canvas/model.lua",
-        "sha256": "d12e6a5f71ba0c3f165405e442e86a18ec913c5603d717e3885df0ca47494f88"
+        "sha256": "bf033f5a77cf01dc6af2604bdc1ea64a628f500ad522ea0675197830af92d805"
       },
       {
         "path": "lua/canvas/nodes.lua",
-        "sha256": "0cc6ded6b1fdd54ca24c4d8ba4e6d1512c5d12a18f725525a04a313342aef822"
+        "sha256": "8460afb2cbfcb59fc7f1b38ff6512a0b79113a6c09756ca75975206ffba59ba3"
       },
       {
         "path": "lua/canvas/patch.lua",
@@ -121,7 +121,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "ef9892862afdeba75919ddc32b566cb3ab444a3617980dac0b5bc84e051b0d84"
+        "sha256": "34a104bf5594f6bfe7acb135805f7c971ae56f8950ced0ad1a410b981ca59798"
       },
       {
         "path": "tui.lua",
