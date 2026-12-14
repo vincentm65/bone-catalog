@@ -1,5 +1,5 @@
 -- Run from the catalog root: luajit tests/subagent_test.lua
-local hooks, tool, limit, created = {}, nil, nil, 0
+local hooks, tool, limit, created, opened = {}, nil, nil, 0, nil
 local settings, rpc, replies, results = {}, {}, {}, {}
 local run_impl = function() return { text = "done", outcome = { status = "completed" } } end
 bone = {
@@ -11,9 +11,10 @@ bone = {
   hook = function(name, fn) hooks[name] = fn end,
   tool = { register = function(spec) tool = spec end },
   rpc = { register = function(name, fn) rpc[name] = fn end },
+  fs = { list = function(dir) if dir:match("^/work") then return {} end return nil, "missing" end },
   session = {
-    create = function()
-      created = created + 1
+    create = function(opts)
+      created, opened = created + 1, opts
       return { session_id = "child" .. created }
     end,
     run = function(id)
@@ -268,6 +269,17 @@ reuse_tool.description = "delegate"
 hooks.request({ session_id = "root", tools = { reuse_tool } })
 assert(reuse_tool.description:find("Prefer reuse: for more work", 1, true))
 settings.prefer_reuse = nil
+
+-- cwd puts a new agent in another folder; relative paths start from the caller's.
+assert(done(tool.run({ prompt = "test", cwd = "/work/tree-a" }, { session_id = "root", cwd = "/repo" })))
+assert(opened.cwd == "/work/tree-a", opened.cwd)
+assert(done(tool.run({ prompt = "test", cwd = "tree-b" }, { session_id = "root", cwd = "/work" })))
+assert(opened.cwd == "/work/tree-b", opened.cwd)
+assert(done(tool.run({ prompt = "test" }, { session_id = "root", cwd = "/repo" })))
+assert(opened.cwd == nil, "no cwd keeps the owner's folder")
+local before_cwd = created
+local _, cwd_err = tool.run({ prompt = "test", cwd = "/nope" }, { session_id = "root", cwd = "/repo" })
+assert(cwd_err == "cwd is not a folder: /nope" and created == before_cwd, cwd_err)
 
 -- Invalid numeric settings fall back instead of crashing.
 limit, settings.max_concurrent = "invalid", false

@@ -62,6 +62,13 @@ local function text(value)
   if type(value) == "string" and value:match("%S") then return value end
 end
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+local function workdir(path, base)
+  if not path then return nil end
+  if path == "~" or path:match("^~[/\\]") then path = (os.getenv("HOME") or "") .. path:sub(2) end
+  if base and not path:match("^[/\\]") and not path:match("^%a:[/\\]") then path = base .. "/" .. path end
+  if not bone.fs.list(path) then return nil, "cwd is not a folder: " .. path end
+  return path
+end
 local function integer(key, default)
   local value = setting(key)
   if type(value) ~= "number" or value ~= value or value == math.huge then return default end
@@ -795,7 +802,8 @@ bone.tool.register({
     .. "To message an agent, pass its name as to with the message as prompt: a busy one reads "
     .. "it before its next step, an idle one takes it as more work and answers again. "
     .. "list = true shows who you can message and how long each has run; stop = true with to "
-    .. "stops a running agent. Set provider or model only when the user asks "
+    .. "stops a running agent. cwd starts a new agent in another folder, such as a git worktree "
+    .. "you made for it, so its tools run there. Set provider or model only when the user asks "
     .. "for them. Before calling, tell the user in one line what you are dispatching and why; "
     .. "when the answers arrive, sum up what came back.",
   parameters = {
@@ -809,6 +817,7 @@ bone.tool.register({
       stop = { type = "boolean", description = "With to: stop that agent's running turn (no prompt needed)." },
       provider = { type = "string", description = "Only when the user asks: one of the providers listed. Optional when model names a saved model." },
       model = { type = "string", description = "Only when the user asks: their words for the model (sonnet, haiku, a shorthand) or a saved model listed; matched for you." },
+      cwd = { type = "string", description = "For a new agent: the folder it works in (absolute, or relative to yours), e.g. a git worktree. Default: your folder." },
     },
     -- No required list: an empty Lua table would go out as {} (not []).
   },
@@ -835,6 +844,8 @@ bone.tool.register({
     if level > max_depth() then
       return nil, "sub-agents cannot start more sub-agents this deep"
     end
+    local cwd, bad_cwd = workdir(text(args.cwd), ctx.cwd)
+    if bad_cwd then return nil, bad_cwd end
     local root = caller and caller.root or ctx.session_id
     return turn(caller ~= nil, ctx.session_id, function()
       local name = unique(text(args.name) or setup, root)
@@ -843,7 +854,7 @@ bone.tool.register({
         task = text(args.task) or name, override = over, note = note,
       }
       local ok, info, create_err = pcall(bone.session.create, {
-        title = c.task, model = pin(spec_for(c)),
+        title = c.task, model = pin(spec_for(c)), cwd = cwd,
         owner = { session_id = ctx.session_id, call_id = ctx.call_id, name = name },
       })
       if ok and info then children[info.session_id] = c end

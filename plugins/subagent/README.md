@@ -45,6 +45,10 @@ one (or select it and press enter) to open its transcript.
   chats, the caller itself or an agent waiting on it.
   Needs a bone with `bone.session.cancel` (capability `core.session_cancel`);
   an older one says it is too old.
+- **Folder:** `cwd` starts a new agent in another folder (absolute, `~/`, or
+  relative to the caller's), so its tools run there: give each agent its own
+  `git worktree` and they can edit in parallel without touching each other's
+  files. The folder must exist; without `cwd` an agent works in the caller's.
 - **A team lasts:** an agent's start answer names its session, and the
   chat's transcript keeps it even after compacting (the model gets a summary
   instead; the old messages stay). After a reload or restart the plugin reads
