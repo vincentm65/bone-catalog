@@ -756,15 +756,16 @@ local ACTIONS = {
     local text = tostring(args.text or "")
     if text == "" then error("text must be non-empty", 0) end
     local paste_min = tonumber(setting("paste_min_chars", 0)) or 0
-    if paste_min > 0 and #text >= paste_min and not text:find("\n", 1, true) then
+    local n = select(2, text:gsub("[^\128-\191]", ""))
+    if paste_min > 0 and n >= paste_min and not text:find("\n", 1, true) then
       call("clipboard", { text = text })
       local seq = {}
       chord_events(keycodes("ctrl+v"), seq)
       send_keys(seq, 12)
-      return string.format("Pasted %d characters (ctrl+v).", #text)
+      return string.format("Pasted %d characters (ctrl+v).", n)
     end
-    call("type", { text = text }, 30000 + #text * 20)
-    return string.format("Typed %d characters.", #text)
+    call("type", { text = text }, 30000 + n * 40)
+    return string.format("Typed %d characters.", n)
   end,
 
   key = function(args)

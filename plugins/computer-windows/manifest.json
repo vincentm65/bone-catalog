@@ -1,6 +1,6 @@
 {
   "title": "Computer Use for Windows",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A windows_computer tool to see the Windows desktop and drive its mouse, keyboard and windows: screenshots, OCR marks, find text, and the accessibility tree",
   "capabilities": [
     "tool",

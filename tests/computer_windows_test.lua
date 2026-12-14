@@ -151,7 +151,7 @@ assert(not ok and tostring(e):find("unknown key nope", 1, true), tostring(e))
 
 down = true
 text = registered.run({ action = "type", text = "héllo\n", screenshot = false }, ctx)
-assert(text == "Typed 7 characters.", text)
+assert(text == "Typed 6 characters.", text)
 assert(#starts == 2 and typed[1] == "héllo\n", "a dead helper is started again and the call retried")
 
 token = "rotated"

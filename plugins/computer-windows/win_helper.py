@@ -429,7 +429,7 @@ def info(h):
 
 
 def listed(h):
-    if not IsWindowVisible(h) or GetWindowTextLengthW(h) == 0:
+    if not IsWindowVisible(h):
         return False
     cloaked = W.DWORD()
     if DwmGetWindowAttribute(h, 14, ctypes.byref(cloaked), 4) == 0 and cloaked.value:  # CLOAKED
@@ -589,7 +589,7 @@ def op_type(r):
             b = ch.encode("utf-16-le")
             units = [int.from_bytes(b[i:i + 2], "little") for i in range(0, len(b), 2)]
             send(*[unicode_input(u, False) for u in units], *[unicode_input(u, True) for u in units])
-        time.sleep(0.004)
+        time.sleep(0.02)
     return True
 
 
