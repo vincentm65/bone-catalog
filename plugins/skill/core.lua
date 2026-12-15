@@ -291,3 +291,24 @@ end
 bone.rpc.register("skills.list", function()
   return { skills = bone.skill._all(), dirs = dirs() }
 end)
+
+bone.rpc.register("skills.remove", function(args)
+  scan()
+  local name = (args or {}).name
+  local sk = name and skills[name]
+  if not sk then
+    error("no skill named " .. tostring(name), 0)
+  end
+  if not sk.scanned then
+    error(name .. " is registered in Lua; remove its bone.skill.register there", 0)
+  end
+  local backup = home((bone.config_dir or "~/.bone") .. "/skills-backup")
+  bone.fs.mkdir(backup)
+  local dest = backup .. "/" .. name .. "-" .. os.date("%Y%m%d-%H%M%S")
+  local ok, err = os.rename(sk.dir, dest)
+  if not ok then
+    error("cannot move " .. sk.dir .. ": " .. tostring(err), 0)
+  end
+  skills[name] = nil
+  return { backup = dest }
+end)

@@ -893,7 +893,7 @@
     "name": "skill",
     "title": "Skills",
     "kind": "plugin",
-    "version": "1.3.1",
+    "version": "1.4.0",
     "description": "Inject and load skills from configured directories",
     "min_bone_version": "3.0.14",
     "capabilities": [
@@ -904,19 +904,19 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "fa469e25bc3cd5a2b9added795f5541c988a42f3de86a584a3608417eefbbe52"
+        "sha256": "c313b7f560d3a7395cdb35e8c24eb39c0de44bf0a9ec144ce882ecfacf6aa859"
       },
       {
         "path": "core.lua",
-        "sha256": "8b34e762059228ef4746435329db6f69163805bf404718e5c021a5eaa839c480"
+        "sha256": "f7bafc87f1c2d76a49c766a204b7faf02e1e1a03421f8d689cffc532fbd41ca9"
       },
       {
         "path": "manifest.json",
-        "sha256": "9eb8a0f3e9d8ba09ec6a4ab993cb1f75cddd069f94095be07ed955c014d74bb4"
+        "sha256": "4a89e7bfbaef28daa8943397313e4beaf845d14e3948654fe437105d27613526"
       },
       {
         "path": "ui.lua",
-        "sha256": "8f4694f3fa66ed51737ac1c03c592d668ccfe3b0fb3541e6a691468e43b21dd3"
+        "sha256": "bfeae0c0c10a389951bd4bee93142344e274431cab9cefb0c94462fa8cc14840"
       }
     ]
   },

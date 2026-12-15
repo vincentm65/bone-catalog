@@ -35,9 +35,12 @@ a folder), `unregister(name)` and `list()`.
 
 In the TUI and the GUI, `/skill` (or `/skills`) opens a picker: one line per
 skill, typing filters, enter writes "Use the name skill: " into the prompt for
-you to finish. `/skill name task` skips the picker (names complete; an unknown
-name opens the picker and keeps the task). Either frontend gets the list
-through `bone.rpc.call("skills.list")` (`{ skills, dirs }`). In the chat a
+you to finish, and delete removes the selected skill by moving its folder to
+`~/.bone/skills-backup/<name>-<time>` (a skill registered in Lua is removed
+where it is registered). `/skill name task` skips the picker (names complete; an
+unknown name opens the picker and keeps the task). Either frontend gets the list
+through `bone.rpc.call("skills.list")` (`{ skills, dirs }`) and removes one
+with `bone.rpc.call("skills.remove", { name })` (`{ backup }`). In the chat a
 call reads `skill  name`, and a summary line "Loaded the name skill" (on a bone
 whose tool views can name summary lines), or "Loaded 3 skills" for several (on
 a bone whose summary lines read a view's `many` phrase; an older one names each);

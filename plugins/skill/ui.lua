@@ -88,16 +88,28 @@ local function pick(list, task)
   for _, r in ipairs(items) do
     width = math.max(width, bone.text.width(r.text))
   end
-  bone.ui.select(items, {
+  local picker
+  picker = bone.ui.select(items, {
     prompt = "Skills",
     format = function(r) return r.text end,
-    footer = "↑↓ move · enter use · esc close",
+    footer = "↑↓ move · enter use · del remove · esc close",
     width = math.max(width, 50) + 4,
     height = #items + 5,
     on_choice = function(r)
       if r then
         bone.prompt.set("Use the " .. r.name .. " skill: " .. (task or ""))
       end
+    end,
+    on_delete = function(r)
+      bone.rpc.call("skills.remove", { name = r.name }, function(res, err)
+        if err then
+          return bone.notify("skills: " .. tostring(err), "error")
+        end
+        bone.notify("removed " .. r.name .. " (moved to " .. tilde(res.backup) .. ")")
+        fetch(function(list)
+          picker:set_items(rows(list))
+        end)
+      end)
     end,
   })
 end
