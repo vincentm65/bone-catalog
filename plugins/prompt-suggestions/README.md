@@ -25,8 +25,8 @@ Open `/config prompt-suggestions` (or select **Prompt suggestions** in `/config`
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | Enabled | On | Generate predictions after successful replies. |
-| Provider | Blank | A configured provider's name. Blank uses the default provider. |
-| Model | Blank | A model ID accepted by that provider. Blank uses its default model. |
+| Provider | Blank | A configured provider's name. Blank uses the chat's own provider and model, as `/model` set them. |
+| Model | Blank | A model ID accepted by that provider. Blank uses its default model. Changing Provider clears it. |
 
 These persist in `settings.json` under `prompt-suggestions.enabled`,
 `prompt-suggestions.provider`, and `prompt-suggestions.model`. Provider and model
@@ -48,12 +48,13 @@ For example, the relevant settings object could be:
 Use your actual configured provider and model IDs. Prefer a fast, cheap model.
 Each prediction is an extra model call and may incur charges. The selected
 provider receives the last eight nonempty user/assistant text messages, each
-limited to 2,000 characters; no tool output, images, or reasoning is included.
+limited to its last 2,000 characters; no tool output, images, or reasoning is included.
 The prediction is limited to 160 characters and one line; long display text is
 clipped by the existing prompt renderer. No prediction is made for failed or
 cancelled turns, or for sessions not open as a chat here (sub-agents, another
 client's sessions). An unclear next step may produce nothing.
-A provider that is busy, rate limited, or unreachable simply produces no
+A provider that is busy, rate limited, out of quota, or unreachable, or a
+prediction whose stream breaks off or hits the output limit, simply produces no
 prediction for that turn, with no message; a mistake you can act on (an unknown
 provider name, a rejected model) is reported once, with the provider's own text
 shortened to a single line. Disable predictions if you do not want the extra

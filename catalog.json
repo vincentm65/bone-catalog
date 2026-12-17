@@ -766,7 +766,7 @@
     "name": "prompt-suggestions",
     "title": "Prompt Suggestions",
     "kind": "plugin",
-    "version": "1.1.6",
+    "version": "1.2.0",
     "description": "Next-prompt predictions in the terminal and desktop composer; Tab accepts, Escape dismisses",
     "min_bone_version": "3.0.2",
     "capabilities": [
@@ -776,7 +776,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "7d0a69114e919ae369ea9b2c22f345e9673836ee3dc294435b54e48cdbcc9bcc"
+        "sha256": "8237855e401502ed4f5613192f0d78520c5ff21ddd5373c05a454c404f7d1ba5"
       },
       {
         "path": "gui.lua",
@@ -788,11 +788,11 @@
       },
       {
         "path": "lua/prompt_suggestions.lua",
-        "sha256": "a74767cf7b196b258da768d612d7374900615266cc63a44b22479cc6fb972b72"
+        "sha256": "de662a93fb42a032a59eb9fbcd43c0e472b7ef854c9192eae862a7f34cf4af7b"
       },
       {
         "path": "manifest.json",
-        "sha256": "c72a0ce92609295743beffc34933d52c6d4c4629ee1cde7f7c0a978f0f253559"
+        "sha256": "6a6b2f756d73684c5e89e6030fed1f3efa30df52f74cf1eaa1814ea5f9e8647d"
       },
       {
         "path": "tui.lua",

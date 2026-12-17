@@ -23,6 +23,7 @@ local function mock(frontend, opts)
   frontend, opts = frontend or "tui", opts or {}
   -- m.session is the chat on screen; m.open holds the other chats open here.
   local m = { settings = {}, session = { session_id = "a" }, open = {}, events = {}, messages = {}, calls = {}, notices = {}, sets = {}, submits = 0,
+    models = {}, requests = {}, resets = {},
     complete_calls = 0, dismiss_calls = 0, shutdowns = {}, input = ctx(""), marks = { highlights = { { row = 0, from = 0, to = 1, hl = "Custom" } }, custom = "kept" } }
   m.original = {
     placeholder = function() return { { "Original placeholder", "Custom" } } end,
@@ -31,7 +32,14 @@ local function mock(frontend, opts)
     dismiss = function() m.dismiss_calls = m.dismiss_calls + 1; return m.dismiss_handled or false end,
   }
   local b = {
-    settings = { get = function(key) return m.settings[key] end },
+    settings = {
+      get = function(key) return m.settings[key] end,
+      reset = function(key) m.resets[#m.resets + 1] = key; m.settings[key] = nil end,
+    },
+    request = function(method, params, cb)
+      m.requests[#m.requests + 1] = { method = method, params = params, done = cb }
+      if not m.hold_requests then cb(m.models) end
+    end,
     chat = {
       session = function(opts)
         local s = m.session
@@ -179,13 +187,37 @@ for _, config in ipairs({
   { name = "whitespace defaults", provider = " \t", model = "  " },
   { name = "provider only", provider = "provider-x", want_provider = "provider-x" },
   { name = "model only", model = "model-y", want_model = "model-y" },
+  { name = "blank follows the chat's model", want_provider = "chat-p", want_model = "chat-m", chat = true },
+  { name = "model with the chat's provider", model = "model-y", want_provider = "chat-p", want_model = "model-y", chat = true },
+  { name = "explicit provider ignores the chat's", provider = "provider-x", want_provider = "provider-x", chat = true },
 }) do
   test(config.name, function()
     local m = mock(); m.settings["prompt-suggestions.provider"] = config.provider; m.settings["prompt-suggestions.model"] = config.model
+    if config.chat then
+      m.models = { { name = "other", model = "other-m" }, { name = "chat-p", model = "chat-m", current = true } }
+    end
     m:finish(); m:deliver_messages()
     eq(m.calls[1].req.provider, config.want_provider); eq(m.calls[1].req.options.model, config.want_model)
   end)
 end
+test("the chat's model is asked for that chat's session", function()
+  local m = mock(); m:show("b")
+  m:finish({ session_id = "a", outcome = { status = "completed" } }); m:deliver_messages()
+  eq(m.requests[1].method, "model/list"); eq(m.requests[1].params.session_id, "a")
+end)
+test("a dismissal while the model list is pending sends no request", function()
+  local m = mock(); m.hold_requests = true; m:finish(); m:deliver_messages()
+  eq(m.b.ui.actions.dismiss(), true); m.requests[1].done({ { name = "p", model = "x", current = true } })
+  eq(#m.calls, 0); m:absent()
+end)
+test("changing the provider clears a model meant for the old one", function()
+  local m = mock(); m.settings["prompt-suggestions.model"] = "old-model"
+  m:emit("settings/changed", { path = "prompt-suggestions.provider", value = "new" })
+  eq(m.resets[1], "prompt-suggestions.model"); eq(m.settings["prompt-suggestions.model"], nil)
+  m:emit("settings/changed", { path = "prompt-suggestions.model", value = "m" })
+  m:emit("settings/changed", { path = "prompt-suggestions.provider", value = "other" })
+  eq(#m.resets, 1, "nothing to clear")
+end)
 for _, condition in ipairs({ "disabled", "failed", "cancelled", "missing outcome", "not an open chat", "running", "starting", "no session" }) do
   test("does not request: " .. condition, function()
     local m = mock(); local ev = { session_id = "a", outcome = { status = "completed" } }
@@ -387,6 +419,9 @@ for _, case in ipairs({
   { "rate limited", "provider error: {\"error\":{\"code\":\"rate_limit_exceeded\"}}" },
   { "transport", "request failed: operation timed out" },
   { "bad gateway", "HTTP 502: {\"error\":{\"type\":\"bad_gateway\"}}" },
+  { "usage limit", 'HTTP 429 Too Many Requests: {"error":{"type":"usage_limit_reached","message":"The usage limit has been reached"}}' },
+  { "stream broke off", "the stream ended before the response completed" },
+  { "reply cut off", "response incomplete: max_output_tokens" },
 }) do
   test("transient provider failure stays quiet: " .. case[1], function()
     local m = mock(); m:finish(); m:deliver_messages(); m:deliver(nil, case[2])
@@ -440,7 +475,7 @@ test("context filters last eight text messages, clips Unicode, drops private fie
       reasoning = "private reasoning", tool_calls = { { name = "secret tool" } }, images = { "image" }, extra = "private" }
     messages[#messages + 1] = { role = "tool", content = "private output" }
   end
-  messages[23].content = string.rep("界", 2001)
+  messages[23].content = "cut" .. string.rep("界", 2000)
   messages[#messages + 1] = { role = "system", content = "private system" }
   messages[#messages + 1] = { role = "assistant", content = { { type = "image" } } }
   messages[#messages + 1] = { role = "user", content = " \n " }
@@ -451,10 +486,10 @@ test("context filters last eight text messages, clips Unicode, drops private fie
   for i = 1, 8 do
     local original = messages[(i + 3) * 2 + 1]; local included = sent[i + 1]
     eq(included.role, original.role)
-    eq(included.content, i == 8 and string.rep("界", 2000) or "message " .. (i + 4))
+    eq(included.content, i == 8 and "…" .. string.rep("界", 2000) or "message " .. (i + 4))
     for key in pairs(included) do if key ~= "role" and key ~= "content" then error("leaked field " .. key) end end
   end
-  eq(char_count(messages[23].content), 2001, "source messages unchanged")
+  eq(char_count(messages[23].content), 2003, "source messages unchanged")
 end)
 test("empty/non-conversational transcript does not request", function()
   local m = mock(); m:finish(); m:deliver_messages({}); eq(#m.calls, 0)

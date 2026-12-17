@@ -72,6 +72,15 @@ local function clip(text, limit)
   return table.concat(chars)
 end
 
+local function tail(text, limit)
+  local chars = {}
+  for char in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+    chars[#chars + 1] = char
+  end
+  if #chars <= limit then return text end
+  return "…" .. table.concat(chars, "", #chars - limit + 1)
+end
+
 -- Cursor columns count characters, not display cells.
 local function char_count(text)
   local _, count = text:gsub("[%z\1-\127\194-\244][\128-\191]*", "")
@@ -82,13 +91,14 @@ end
 -- must not report anything. Actionable mistakes (a provider name that does
 -- not exist, a model the provider rejects) still do.
 local TRANSIENT = { "server_is_overloaded", "overloaded", "rate_limit", "rate limited",
-  "service_unavailable", "server_error", "bad_gateway", "service unavailable",
-  "try again later", "timed out", "timeout", "request failed" }
+  "usage_limit", "service_unavailable", "server_error", "bad_gateway", "service unavailable",
+  "try again later", "timed out", "timeout", "request failed",
+  "ended before the response completed", "response incomplete" }
 local function transient(err)
   local text = err or ""
   if text:find("HTTP %d%d%d") then
     local status = tonumber(text:match("HTTP (%d%d%d)"))
-    if status >= 500 then return true end
+    if status >= 500 or status == 429 then return true end
   end
   for _, needle in ipairs(TRANSIENT) do
     if text:lower():find(needle, 1, true) then return true end
@@ -141,6 +151,19 @@ function M.accept()
   return true
 end
 
+local function target(id, done)
+  local provider = trim(bone.settings.get(settings .. "provider") or "")
+  local model = trim(bone.settings.get(settings .. "model") or "")
+  if provider ~= "" then return done(provider, model) end
+  bone.request("model/list", { session_id = id }, function(list)
+    local chosen = {}
+    for _, entry in ipairs(type(list) == "table" and list or {}) do
+      if entry.current then chosen = entry end
+    end
+    done(chosen.name, model ~= "" and model or chosen.model)
+  end)
+end
+
 local function suggest(ev)
   local id = ev.session_id
   if not enabled() or not ev.outcome or ev.outcome.status ~= "completed" then return end
@@ -180,7 +203,7 @@ local function suggest(ev)
       local m = messages[i]
       if (m.role == "user" or m.role == "assistant")
           and type(m.content) == "string" and trim(m.content) ~= "" then
-        table.insert(recent, 1, { role = m.role, content = clip(m.content, 2000) })
+        table.insert(recent, 1, { role = m.role, content = tail(m.content, 2000) })
         if #recent == 8 then break end
       end
     end
@@ -193,34 +216,43 @@ local function suggest(ev)
       "destructive actions or unrelated work. If there is no clear next step, " ..
       "return an empty response. Never return a slash command." })
     recent[#recent + 1] = { role = "user", content = "Predict my next prompt, or return nothing." }
-    local provider = trim(bone.settings.get(settings .. "provider") or "")
-    local model = trim(bone.settings.get(settings .. "model") or "")
-    local options = {}
-    if model ~= "" then options.model = model end
-    local handle = bone.model.complete({
-      provider = provider ~= "" and provider or nil,
-      messages = recent,
-      options = options,
-    }, nil, function(result, model_err)
+    target(id, function(provider, model)
       if not valid() then return end
-      entry.request = nil
-      if model_err then
-        if not transient(model_err) then
-          bone.notify("Prompt suggestions: " .. tostring(model_err), "error")
+      local options = {}
+      if type(model) == "string" and model ~= "" then options.model = model end
+      local handle = bone.model.complete({
+        provider = type(provider) == "string" and provider ~= "" and provider or nil,
+        messages = recent,
+        options = options,
+      }, nil, function(result, model_err)
+        if not valid() then return end
+        entry.request = nil
+        if model_err then
+          if not transient(model_err) then
+            bone.notify("Prompt suggestions: " .. tostring(model_err), "error")
+          end
+          return finish()
         end
-        return finish()
-      end
-      if not result or type(result.content) ~= "string" then return finish() end
-      local text = trim(result.content)
-      -- Ignore malformed predictions rather than silently accepting a fragment.
-      text = trim(text:gsub('^"(.*)"$', '%1'):gsub("^'(.*)'$", "%1"))
-      if text == "" or text:find("[%c]") or text:sub(1, 1) == "/" then return finish() end
-      if clip(text, 160) ~= text then return finish() end
-      entry.suggestion = text
-      touch()
+        if not result or type(result.content) ~= "string" then return finish() end
+        local text = trim(result.content)
+        -- Ignore malformed predictions rather than silently accepting a fragment.
+        text = trim(text:gsub('^"(.*)"$', '%1'):gsub("^'(.*)'$", "%1"))
+        if text == "" or text:find("[%c]") or text:sub(1, 1) == "/" then return finish() end
+        if clip(text, 160) ~= text then return finish() end
+        entry.suggestion = text
+        touch()
+      end)
+      if not valid() then handle:cancel() elseif entry.suggestion == nil then entry.request = handle end
     end)
-    if not valid() then handle:cancel() elseif entry.suggestion == nil then entry.request = handle end
   end)
+end
+
+local function settings_changed(ev)
+  if type(ev) == "table" and ev.path == settings .. "provider"
+      and trim(bone.settings.get(settings .. "model") or "") ~= "" then
+    bone.settings.reset(settings .. "model")
+  end
+  clear_all()
 end
 
 function M.install()
@@ -232,7 +264,7 @@ function M.install()
   bone.on("submit", function() clear(current().session_id) end)
   -- Each chat keeps its own prediction; only redraw for the one now shown.
   bone.on("chat/shown", touch)
-  bone.on("settings/changed", clear_all)
+  bone.on("settings/changed", settings_changed)
   bone.plugin.on_shutdown(function()
     closed = true
     clear_all()
