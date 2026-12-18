@@ -1,144 +1,88 @@
 # Canvas
 
-The agent shows stats, tables, charts and small interactive apps in the chat,
-the sidebar or a popup. The terminal and the desktop app draw the same spec.
+The agent builds small live or interactive apps from a JSON spec: stats, tables,
+charts, forms, dashboards, flows, custom components. They show in the chat, the
+sidebar or a popup, in the terminal and the desktop app.
 
-One plugin with three parts:
+One plugin with these parts:
 
-- `core.lua`: the `canvas` tool. It checks the spec, waits for a form when
-  `wait` is set, and handles `canvas.submit`.
-- `tui.lua` / `gui.lua`: each one line, `require("canvas.app").start(...)`.
-- `lua/canvas/`
-  - `model.lua`: state, bindings, actions, field checks, live refresh. Shared
-    by both apps.
-  - `patch.lua`: in-place updates (`state` paths and `append`), shared by the
-    core and both apps.
-  - `lines.lua`: the terminal renderer (spans, braille and block charts,
-    keys and mouse).
-  - `nodes.lua`: the desktop renderer (native widgets, canvas-drawn charts
-    that ease to new values).
-  - `app.lua`: chat cards, the sidebar panel, the popup and `/canvas`.
-  - `demo.lua`: the demo used by `/canvas demo`.
+- `core.lua`: the `canvas` tool. It checks the spec (ids, size, node count and
+  depth, expression and template syntax, action and source shapes), waits for a
+  form when `wait` is set, keeps state per chat, and serves the `canvas.*` RPCs
+  (submit, sync, load, global stores, saved apps).
+- `tui.lua` / `gui.lua`: one line each, starting the app for that frontend.
+- `lua/canvas/`: `init.lua` (public API: `handler`, `component`), `expr.lua`
+  (expressions), `runtime.lua` (state, computed, watch, sources), `actions.lua`,
+  `expand.lua` (spec to resolved tree), `stdlib.lua` (built-in components),
+  `demo.lua`, `tui.lua` and `gui.lua` (renderers), `app.lua` (chat cards, sidebar,
+  popup, `/canvas`), `patch.lua` (in-place updates).
+
+## Upgrading
+
+Version 2 replaces the original Canvas. If you installed the separate `canvas2`
+preview, remove that plugin and restart Bone after installing `canvas`. Use
+`/canvas` for commands and `require("canvas")` for Lua extensions.
+
+Canvas reads earlier chat cards from both versions. It renders classic `blocks`
+as a `view`. Legacy `refresh` commands are not replayed. The preview kept
+its own state file, `state/core/canvas2.json`. Back it up along with
+`state/core/canvas.json` before upgrading. Preview state is not imported
+automatically.
 
 ## Using it
 
-Ask the agent for a visual ("chart my disk use", "show a dashboard of the
-test run in the sidebar", "give me a form to pick the release options").
-The agent calls `canvas`.
+Ask for a visual ("chart my disk use", "a dashboard of the test run in the sidebar",
+"a form to pick the release options"). The agent calls `canvas`.
 
 | Command | Does |
 |---|---|
-| `/canvas` | open the latest canvas in this chat (popup, or the sidebar if it was placed there) |
+| `/canvas` | open the latest canvas in this chat |
 | `/canvas <id> [inline\|popup\|panel]` | move that canvas there |
-| `/canvas inline` / `popup` / `panel` | move the latest canvas inline in the chat, to a popup or to the sidebar |
-| `/canvas list` | the canvases in this chat and where they are open |
+| `/canvas list` | the canvases in this chat and where they are |
 | `/canvas close` | close the canvas popup and sidebar |
-| `/canvas stop` | stop every live refresh |
-| `/canvas demo [panel\|popup]` | a sample with every block type |
+| `/canvas stop` | stop every live source |
+| `/canvas demo [name] [panel\|popup]` | a sample; names: `gallery` (default), `dashboard`, `todo`, ... |
+| `/canvas save <name>` | save the latest canvas as an app |
+| `/canvas open <name> [panel\|popup]` | open a saved app as a local canvas |
+| `/canvas apps` | list saved apps |
+| `/canvas delete <name>` | delete a saved app |
 
-Keys in the terminal:
-- ↑↓ / Tab / j k move between controls; Home and End jump to the ends.
-- Enter or Space presses.
-- ←→ adjust a slider, stepper, date or choice, switch tabs or table pages.
-- A focused sidebar shows a key hint at the bottom.
-- Enter on an input edits it; Enter, Esc or Tab finishes.
-- Esc closes the popup.
-- The sidebar ends with a `✕ close` button; q closes a focused sidebar.
-- Every canvas ends with `show inline / popup / sidebar` buttons that move
-  it to the other two places. A canvas the user moved stays there until
-  the agent sends it again.
-- The mouse works everywhere: chat card, sidebar and popup.
+Keys in the terminal: Tab, arrows, j and k move focus; Enter or Space press;
+← → adjust sliders, steppers and choices; Enter edits an input, Enter or Esc
+finishes; Page Up/Down scroll a popup, Home/End jump to either end;
+Esc closes the popup; q closes a focused sidebar. The mouse works
+in the chat card, the sidebar and the popup.
 
-In the desktop app, controls are native widgets. Hover a chart, heatmap
-cell, pie slice or trend line for its values. Esc in an input leaves the
-input; a second Esc closes the popup. The sidebar and the popup each have
-a × button in their header, next to buttons that move the canvas inline
-into the chat, to a popup or to the sidebar; a chat card has Sidebar and
-Pop out links. In the terminal, click a chart column
-or heatmap cell to show its values under it.
+In the desktop app the controls are native widgets; hover a chart for its values.
+The sidebar and the popup have a close button and buttons that move the canvas.
 
-## The spec (what the agent sends)
+## The spec
 
-`{ id, title, place = "chat"|"panel"|"popup", blocks, state, refresh, wait }`
+See the `canvas` tool description: nodes (`col`, `row`, `text`, `input`, `draw`,
+`each`, components), layout and look fields, expressions with functions, actions,
+sources, built-in components.
 
-- **Content:**
-  - `text {text, tone}`, `heading`, `markdown`, `code`, `list {items}`, `divider`
-  - `stats {items: [{label, value, prefix, unit, delta, good: "up"|"down", tone, trend}]}`
-  - `table {columns, rows, sort, page, select}` (a cell may be `{text, tone}`).
-    Headers sort on click (`sort = false` turns it off), `page` rows per page
-    (default 10, 0 = all), `select = "key"` puts the clicked row in state.
-  - `progress {label, value, max}`, `gauge {label, value, min, max, unit, prefix, tone}`
-  - `chart {chart: bar|column|line|area|spark|pie, labels, series: [{name, values}], items, stacked, unit, height, min, max}`.
-    Negative values draw below (or left of) zero.
-  - `kv {items: [{label, value, tone}]}`, `tags {items}`, `timeline {items: [{time, title, text, tone}]}`
-  - `heatmap {values: {"YYYY-MM-DD": n}, weeks}` (a calendar) or
-    `{values: [[n]], rows, columns}` (a grid); `max` fixes the top of the
-    colour scale (default: the largest value)
-  - `flow {nodes: [{id, label, tone, action}], edges: [{from, to, label, tone}], key}`:
-    a flowchart laid out top to bottom; edges that loop back are drawn
-    back up. `key` names the state value holding the current node's id,
-    drawn with a heavy border and ▶. A node with an `action` is clickable
-    (and focusable in the terminal). `tone` may be `"{key}"` to follow
-    state; edges share one muted colour unless given a `tone`. The desktop app draws vector boxes and
-    arrows; the terminal draws the same layout with box characters.
-  - `image {path, alt, width, height}`: drawn in the desktop app; the terminal
-    shows its name and an open button.
-- **Layout:** `row {blocks}`, `column {blocks}`, `tabs {key, tabs: [{label, blocks}]}`.
-- **Controls:**
-  - `button {label, action, primary, tone}`
-  - `input {key, label, placeholder, required, format: email|url|number|integer, min_length, max_length, message}`
-  - `toggle {key, label}`
-  - `choice {key, options, multiple}`
-  - `slider {key, min, max, step}`
-  - `number {key, min, max, step, unit}`: a −/+ stepper
-  - `date {key, min, max}`: a `YYYY-MM-DD` value with a month calendar
-  - Any control takes `required`. A sending button checks every visible
-    control first, marks the ones to fix in red, and switches to their tab.
-- **Any block:**
-  - `when: "key" | "!key" | {key: value}` shows it only then.
-  - `bind: "key"` reads its data from state.
-  - `{key}` inside a string shows a state value.
-- **Actions:** `{set: {k: v}, toggle: "k", add: {k: n}, send: "message", open: "path or URL", copy: "text", close: true}`.
-  - `open` opens a file or link with the system's opener; `copy` puts the
-    text on the clipboard. Both may hold `{key}`.
-  - `send` posts `[canvas <id>] message` plus the state as JSON to the agent.
-  - With `wait = true`, the tool call itself returns the state on the first send.
-- **refresh:** `{command, every = 5, for = 600}` reruns a shell command while
-  the canvas is shown. The JSON object it prints is merged into state.
-  - It stops on `/canvas stop`, the Stop button, or when its popup or sidebar
-    closes.
-  - Opening the canvas again restarts it.
+For a responsive layout, set `min_item_width` on a `row` (in cells). Items
+share the available space and wrap when there is no longer room. `stats` does
+this by default with a minimum of 14 cells. For example, these charts stack
+in a sidebar and sit side by side in a wider popup:
 
-Calling `canvas` again with the same `id` replaces that canvas, and the older
-chat card says "updated below".
+```json
+{"row":[{"chart":"line","values":[12,18,14]},{"chart":"column","values":[3,8,5]}],"gap":2,"min_item_width":26}
+```
 
-**Updates in place:** `{id, state: {"a.b": v}, append: {key: v or [v]}, keep, title}`
-with no `blocks` changes values without drawing a new card. What the user
-set stays. The chat shows a one-line "↻ updated" note. `append` keeps the
-last `keep` items (default 200).
-
-**Reading:** `{id, read: true}` returns the canvas's current state without
-waiting for a send.
-
-**Saved state:** the values the user sets are saved per chat (through
-`bone.state`) and come back after a restart or when you switch chats.
+An update in place keeps what the user set: `{id, state: {"a.b": v}, append: {...}}`.
+Read a canvas with `{id, read: true}`. Run its `on[event]` with `{id, emit, data}`.
+Open a saved app with `{app: "name", state: {...}}`.
 
 ## Limits
 
-- Terminal charts are drawn in characters: blocks, eighths and braille.
-  Nothing animates in the terminal.
-- In a terminal chat card, an input opens a small popup to edit.
-- Pie charts are a stacked bar with a legend in the terminal and a donut in the
-  desktop app.
-- The terminal shows an image as a link, not the picture.
+- 512 KB per spec, 2000 nodes, nesting 24 deep. Up to 300 canvases and 100 saved
+  apps; the global store is 64 KB.
+- Terminal charts are drawn in characters and do not animate.
 - Tooltips are desktop only; the terminal shows values on click.
-- Size limits: 256 KB per spec, 400 blocks, nesting 8 deep. Up to 300
-  canvases are saved.
 
 ## Testing
 
-- `tests/canvas_test.lua` in bone-catalog checks the tool's input checks,
-  state paths, text, actions and the terminal renderer.
-  Run it with `luajit tests/canvas_test.lua` from the catalog root.
-- By hand: run `/canvas demo` and `/canvas demo panel` in both apps, then
-  `/health`.
+`luajit tests/canvas_app_test.lua` from the catalog root, and
+`python3 tests/canvas_tmux_test.py` for the terminal app.

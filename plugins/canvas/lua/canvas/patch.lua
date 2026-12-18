@@ -73,7 +73,7 @@ function P.apply(state, op)
 end
 
 function P.is_patch(args)
-  return type(args) == "table" and args.blocks == nil and not args.read
+  return type(args) == "table" and args.view == nil and args.blocks == nil and not args.read and args.emit == nil and args.app == nil
     and (args.state ~= nil or args.append ~= nil or args.title ~= nil)
 end
 

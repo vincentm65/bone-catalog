@@ -1,169 +1,57 @@
 local P = require("canvas.patch")
+local C = require("canvas.spec")
 
-local MAX_BYTES = 256 * 1024
-local MAX_BLOCKS = 400
-local MAX_DEPTH = 8
 local MAX_SAVED = 300
+local MAX_APPS = 100
+local MAX_GLOBAL = 64 * 1024
 local MAX_IDS = 2000
 local MAX_OPS = 100
-local PLACES = { chat = true, panel = true, popup = true }
 
-local KINDS = {
-  text = true, heading = true, markdown = true, code = true, list = true, divider = true,
-  stats = true, table = true, chart = true, progress = true, row = true, column = true,
-  button = true, input = true, toggle = true, choice = true, slider = true, tabs = true,
-  number = true, date = true, image = true, kv = true, tags = true, gauge = true,
-  timeline = true, heatmap = true, flow = true,
-}
-local CHARTS = { bar = true, column = true, line = true, area = true, spark = true, pie = true }
-local KEYED = { input = true, toggle = true, choice = true, slider = true, number = true, date = true }
-local FORMATS = { email = true, url = true, number = true, integer = true }
+local DESCRIPTION = [==[
+Show a canvas in the chat, the sidebar or a popup: a small live app (stats, tables, charts, forms, controls) written as JSON, with expressions, live sources and events. Same in the terminal and the desktop app.
 
-local submitted = {}
-local waiting = {}
+Args: id (stable; the same id replaces that canvas), title, place (chat|panel|popup), state, computed {name: expr} (read as plain names), sources {name: source}, watch {expr: actions | {debounce: ms, do: actions}}, on {load: actions, <event>: actions}, components {name: {props: {p: default}, main: "p", view: node}}, view (a node, or a list = column), wait (true: the call returns the state when a send action runs), timeout (seconds).
+Without view: update in place {id, state: {"a.b": v}, append: {k: v|[v]}, keep: n, title}; read {id, read: true}; run on[event] {id, emit: "event", data: {...}}; open a saved app {app: "name", state: {...}}.
 
-local DESCRIPTION = [[
-Show the user a visual in the chat, the sidebar or a popup: stats, tables, charts, and small interactive apps (forms, pickers, dashboards, wizards). Drawn in the terminal and the desktop app alike.
+NODES: one kind key whose value is the content; other keys are props.
+col|row|stack: [nodes] (stack overlays). text: template. spans: ["str", {text, tone, bold, italic, underline, strike, code, link}]. input: state path to edit (placeholder, multiline, password, format email|url|number|integer, required, min_length, max_length, on_change, on_submit). draw: [shapes] with width+height in cells; shapes {rect:true,x,y,w,h,fill,stroke,radius} {line:true,x1,y1,x2,y2,color,width} {circle:true,x,y,r,fill,stroke} {poly:[[x,y]],color,fill,closed} {text:"s",x,y,color,align} {arc:true,x,y,r,from,to,width,color} (degrees, 0 = up); a shape may be {each,as,do} or have if. image: path (alt). markdown: template. code: template (lang). space: n | true (grow).
+each: list expression (an object gives {key,value} entries) with as (item), index (i, 1-based), do: node|[nodes], key: expr, empty: node, limit.
+use: component name, other fields are props, children: [nodes] fill the view's {slot: true}. Or put the component name as the kind key with its main value: {button: "Save", primary: true}. error: message.
+Any node: if: expr, else: node. Layout in cells (1 cell = one terminal character): width height min_width max_width min_height max_height (n | "50%") grow shrink gap padding margin (n | [v,h] | [t,r,b,l]) align (start|center|end|stretch) justify (start|center|end|between) wrap scroll. For responsive equal columns set min_item_width on row or stats; they wrap to fit.
+Look: tone (normal|dim|accent|success|warning|error|series1..series6|#hex) bg border (true|round|single|heavy|double|dashed) border_color title bold italic underline strike size (small|body|lead|title) text_align truncate hover {bg,tone,border_color} tooltip animate.
+Events (actions): on_click on_change on_submit on_hover on_drag on_key {"left": actions, "ctrl+s": actions}. on_click/on_key make a node focusable. key: stable identity; id: target of focus.
 
-Arguments: id (stable name; calling again with the same id replaces that canvas), title, place ("chat" default, "panel" = sidebar, "popup"), blocks (the content), state (starting values controls read and write), refresh, wait.
+TEMPLATES: every string field. "{= expr}" as the whole string is the raw value (number, list); inside text it interpolates; {a.b} is a plain path; \{ is a literal brace.
+EXPRESSIONS (JS-like): 1, 'str', true, false, null, [a, b], {k: v}; a.b, a[1] (1-based); + - * / % (+ joins strings), == != < <= > >=, && || ! ??, c ? a : b, x in list, lambdas x => e and (x, i) => e. Names: each vars, props, event, computed, state, global (shared stores), canvas {id,title,place,width}, now (ms).
+Functions (pure): len count sum avg min max round(x,n) floor ceil abs clamp(x,lo,hi) pct(a,b) num str json parse upper lower trim contains starts ends replace(s,a,b) split join(list,sep) pad slice(x,from,to) first last keys values entries map(list,f|key) filter find findi some every sort(list,key?) sortdesc reverse unique group(list,key) pluck range(n|a,b,step) concat push remove(list,i) set(obj,k,v) merge fmt (12.3k) fixed(x,n) bytes dur(ms) ago(ms) date(ms,'YYYY-MM-DD HH:mm') if(c,a,b) lerp scale(v,lo,hi,a,b) ticks type match(s,lua_pattern) sin(deg) cos(deg) atan2(y,x) sqrt pow random(a?,b?).
 
-Blocks are objects with a "type":
-- text {text, tone}, heading {text}, markdown {text}, code {text}, list {items}, divider
-- stats {items: [{label, value, prefix, unit, delta, tone, good:"up"|"down", trend: [numbers]}]} (prefix "$", unit "%" or " ms"; trend draws a small line in the tile)
-- table {columns, rows, sort (default true: click a header), page (rows per page, default 10; 0 = all), select: "key" (a click puts that row in state; add action to act on it)}; a cell may be {text or value, tone}
-- chart {chart: bar|column|line|area|spark|pie, labels: [..], series: [{name, values: [..]}], stacked, unit, height, min, max}; for bar/pie also items: [{label, value}]. Negative values work. Hovering (desktop) or clicking (terminal) shows a point's values.
-- progress {label, value, max}, gauge {label, value, min, max, unit, prefix, tone}
-- kv {items: [{label, value, tone}]}, tags {items: [text or {text, tone}]}, timeline {items: [{time, title, text, tone}]}
-- heatmap: {values: {"YYYY-MM-DD": n}, weeks} (a calendar) or {values: [[n, ..], ..], rows, columns} (a grid); max sets the top of the colour scale
-- flow {nodes: [{id, label, tone, action}], edges: [{from, to, label, tone}], key}: a flowchart, laid out top to bottom, with loops drawn back up. key names the state value holding the current node's id (drawn highlighted). A node with an action is clickable. tone may be "{key}" to follow state; edges share one muted colour unless given a tone.
-- image {path, alt, width, height}: a local PNG, JPEG or WebP (the terminal shows a link that opens it)
-- row {blocks: [..]} side by side; column {blocks: [..]}; tabs {key, tabs: [{label, blocks}]}
-- button {label, action, primary, tone}
-- input {key, label, placeholder, action, required, format: email|url|number|integer, min_length, max_length, message}
-- toggle {key, label}, choice {key, label, options: [..], multiple}, slider {key, label, min, max, step, unit}
-- number {key, label, min, max, step, unit} (a −/+ stepper), date {key, label, min, max} (value "YYYY-MM-DD", with a calendar)
-Any control: required = true. A sending button checks every visible control first and marks the ones to fix.
-Any block: when ("key", "!key" or {key: value}) shows it only then; bind ("key") reads its data (value, items, rows, series) from state. Strings may hold {key} to show a state value.
-tone: normal, dim, accent, success, warning, error.
+ACTIONS: one step object or a list, run in order; strings are templates evaluated when run ("{= x + 1}" gives a number). One step key per object; a failing step stops the list unless try: true.
+set {"path": v} (global.x = shared store), toggle "path", add {"path": n}, push {"path": v}, remove {"path": i}, unset "path"; run "cmd" (shell in the chat folder, interpolations are shell-quoted; into, as json|text|lines, busy, then, catch; event.result / event.error); stream "cmd" (into|append, keep, as, on_line); stop "name"; refresh "source"; after ms + do; if expr + then/else; call "handler" + args, into; emit "event" + data (runs on[event] in every open canvas); send "message" (+ state: false to omit state; reaches you as "[canvas id] message", or returns from a waiting call); open "path|url"; copy "text"; notify "text" + level; close true; place "chat|panel|popup"; focus "id"; flash "text" + tone; validate true (marks bad required/format inputs and stops).
+SOURCES (run while shown): {run: "cmd", every: s (5), for: s, into, as} polls (a JSON object printed merges into state); {stream: "cmd", into|append, keep, as}; {every: ms, do: actions} a timer. when: expr limits it.
 
-An action is {set: {key: value}, toggle: "key", add: {key: n}, send: "message", open: "path or URL", copy: "text", close: true}; a button with no action sends. "send" gives you the message as a user message starting [canvas <id>], with the state as JSON. With wait = true the call instead waits until the user presses a sending control and returns the state; use it for forms whose answer you need now.
+BUILT-IN COMPONENTS {name: main, props}: heading label badge tags(items) divider card(title; children) button(label; on_click, primary, tone, disabled) link toggle|checkbox(label; bind) choice(bind; options, multiple) slider(bind; min,max,step) number(bind) date(bind) progress(value; label,max) gauge(value,min,max,unit) stat(label; value,unit,prefix,delta,good,trend) stats(items) kv(items:[{label,value,tone}]) list(items) table(columns, rows; sort, page, select, on_select) tabs(bind; tabs:[{label,view}]) chart(chart: bar|column|line|area|spark|pie|scatter; items | labels+series:[{name,values}]; stacked,min,max,unit,height) sparkline(values) heatmap(values) timeline(items:[{time,title,text,tone}]) tree(items) log(lines) spinner kbd empty alert(text; tone) steps(items; current) flow(nodes:[{id,label,tone,on_click}], edges:[{from,to,label,tone}]; bind = current node id).
 
-Update in place (no redraw, keeps what the user changed): call with id and no blocks, giving state {key or "a.b": value} and/or append {key: value or [values]} (keep: max list length, default 200), optionally title. Good for live numbers and growing charts.
-Read what the user has set without waiting for a send: {id, read: true} returns the canvas's current state.
-State is saved, so a canvas keeps its values after bone restarts.
+EXAMPLES
+Dashboard: {"id":"ci","title":"CI","place":"panel","state":{"runs":[]},"computed":{"bad":"count(runs, r => r.status != 'ok')"},"sources":{"poll":{"run":"gh run list --json name,status","every":30,"into":"runs","as":"json"}},"view":[{"text":"{= len(runs)} runs, {= bad} failing","tone":"{= bad > 0 ? 'error' : 'success'}"},{"each":"runs","as":"r","do":{"row":[{"text":"{= r.name}","grow":1,"truncate":true},{"badge":"{= r.status}"}]}}]}
+Form: {"id":"rel","place":"popup","wait":true,"state":{"tag":"","bump":"patch"},"view":[{"input":"tag","placeholder":"v1.2.0","required":true},{"choice":"bump","options":["patch","minor","major"]},{"button":"Release","primary":true,"on_click":[{"validate":true},{"send":"release {= tag} ({= bump})"}]}]}
+Component: {"id":"b","components":{"step":{"props":{"title":"","tone":"accent"},"main":"title","view":{"col":[{"text":"{= title}","tone":"{= tone}","bold":true},{"slot":true}],"border":true,"padding":1}}},"view":[{"step":"Build","tone":"success","children":[{"text":"42 passed"}]}]}]==]
 
-refresh {command, every (seconds, default 5), for (seconds, default 600)} reruns a shell command while the canvas is shown and merges the JSON object it prints into state, so bound blocks update live.
+local submitted, waiting = {}, {}
 
-Keep it small and glanceable. Prefer the chat for a one-off result, the panel for something to keep watching, a popup for a form. Sidebars and popups have their own close control, and the user can move any canvas between the chat, a popup and the sidebar, so don't add Close or move buttons.]]
-
-local function sorted_names(set)
-  local names = {}
-  for k in pairs(set) do names[#names + 1] = k end
-  table.sort(names)
-  return table.concat(names, ", ")
-end
-
-local function check_block(b, path, depth, count)
-  if type(b) ~= "table" then return path .. " must be an object" end
-  count.n = count.n + 1
-  if count.n > MAX_BLOCKS then return "too many blocks (at most " .. MAX_BLOCKS .. ")" end
-  if depth > MAX_DEPTH then return path .. " is nested too deeply" end
-  local t = b.type
-  if type(t) ~= "string" or not KINDS[t] then
-    return path .. ".type must be one of: " .. sorted_names(KINDS)
-  end
-  if t == "chart" and b.chart ~= nil and not CHARTS[b.chart] then
-    return path .. ".chart must be bar, column, line, area, spark or pie"
-  end
-  if KEYED[t] and (type(b.key) ~= "string" or b.key == "") then
-    return path .. " needs a key (the state value it edits)"
-  end
-  if t == "choice" and type(b.options) ~= "table" then return path .. " needs options" end
-  if t == "flow" and (type(b.nodes) ~= "table" or #b.nodes == 0) then return path .. " needs nodes" end
-  if t == "flow" and b.edges ~= nil and type(b.edges) ~= "table" then return path .. ".edges must be a list" end
-  if t == "input" and b.format ~= nil and not FORMATS[b.format] then
-    return path .. ".format must be email, url, number or integer"
-  end
-  if t == "image" and (type(b.path) ~= "string" or b.path == "") then
-    return path .. " needs a path (a local image file)"
-  end
-  if t == "table" and b.select ~= nil and type(b.select) ~= "string" then
-    return path .. ".select must be a state key"
-  end
-  if t == "row" or t == "column" then
-    if type(b.blocks) ~= "table" then return path .. " needs blocks" end
-    for i, c in ipairs(b.blocks) do
-      local err = check_block(c, path .. ".blocks[" .. i .. "]", depth + 1, count)
-      if err then return err end
-    end
-  end
-  if t == "tabs" then
-    if type(b.tabs) ~= "table" or #b.tabs == 0 then return path .. " needs tabs" end
-    for i, tab in ipairs(b.tabs) do
-      if type(tab) ~= "table" or type(tab.blocks) ~= "table" then
-        return path .. ".tabs[" .. i .. "] needs label and blocks"
-      end
-      for j, c in ipairs(tab.blocks) do
-        local err = check_block(c, path .. ".tabs[" .. i .. "].blocks[" .. j .. "]", depth + 1, count)
-        if err then return err end
-      end
-    end
-  end
-end
-
-local function check_id(args)
-  if type(args.id) ~= "string" or not args.id:match("^[%w_.%-]+$") or #args.id > 64 then
-    return "id must be 1-64 letters, digits, _ . or -"
-  end
-end
-
-local function check_size(args)
-  local ok, encoded = pcall(bone.json.encode, args)
-  if not ok then return "the canvas could not be encoded" end
-  if #encoded > MAX_BYTES then return "the canvas is too large (over 256 KB); show less data" end
-end
-
-local function check_patch(args)
-  if args.state ~= nil and type(args.state) ~= "table" then return "state must be an object" end
-  if args.append ~= nil and type(args.append) ~= "table" then return "append must be an object" end
-  return check_size(args)
-end
-
-local function check(args)
-  local err = check_id(args)
-  if err then return err end
-  if args.read then return nil end
-  if P.is_patch(args) then return check_patch(args) end
-  if args.place ~= nil and not PLACES[args.place] then return "place must be chat, panel or popup" end
-  if type(args.blocks) ~= "table" or #args.blocks == 0 then
-    return "blocks must be a non-empty list (or leave blocks out and give state or append to update the canvas)"
-  end
-  if args.state ~= nil and type(args.state) ~= "table" then return "state must be an object" end
-  err = check_size(args)
-  if err then return err end
-  local count = { n = 0 }
-  for i, b in ipairs(args.blocks) do
-    err = check_block(b, "blocks[" .. i .. "]", 1, count)
-    if err then return err end
-  end
-  local r = args.refresh
-  if r ~= nil and (type(r) ~= "table" or type(r.command) ~= "string" or r.command == "") then
-    return "refresh needs a command"
-  end
-end
-
-local function where(place)
-  if place == "panel" then return "in the sidebar" end
-  if place == "popup" then return "in a popup" end
-  return "in the chat"
-end
-
-local loaded, store = pcall(function() return bone.state.load("canvas") end)
-if not loaded or type(store) ~= "table" then store = {} end
-if type(store.canvases) ~= "table" then store.canvases = {} end
+local ok, loaded = pcall(bone.state.load, "canvas")
+local store = ok and type(loaded) == "table" and loaded or {}
+store.canvases = type(store.canvases) == "table" and store.canvases or {}
+store.apps = type(store.apps) == "table" and store.apps or {}
+store.global = type(store.global) == "table" and store.global or {}
 
 local function save()
   pcall(bone.state.save, "canvas", store)
+end
+
+local function count(t)
+  local n = 0
+  for _ in pairs(t) do n = n + 1 end
+  return n
 end
 
 local function trim()
@@ -195,14 +83,14 @@ end
 
 local function remember_call(key, call_id, args)
   local e = entry(key)
-  e.base, e.ids, e.ops = call_id, { call_id }, {}
+  e.base, e.ids, e.ops, e.state = call_id, { call_id }, {}, {}
   for k, v in pairs(type(args.state) == "table" and args.state or {}) do e.state[k] = P.copy(v) end
   save()
 end
 
 local function remember_patch(key, call_id, args)
   local e = entry(key)
-  local op = { state = args.state, append = args.append, keep = args.keep }
+  local op = { state = args.state, append = args.append, keep = args.keep, title = args.title }
   P.apply(e.state, op)
   push(e.ids, call_id, MAX_IDS)
   push(e.ops, { id = call_id, op = op }, MAX_OPS)
@@ -217,12 +105,33 @@ local function changed_keys(args)
   return #names > 0 and table.concat(names, ", ") or "the title"
 end
 
-local function read(args, ctx)
-  local e = store.canvases[(ctx.session_id or "") .. "|" .. args.id]
+local function open_app(args)
+  local saved = type(args.app) == "string" and store.apps[args.app]
+  if type(saved) ~= "table" or type(saved.spec) ~= "table" then
+    return nil, ("no saved app named %q (see /canvas apps)"):format(tostring(args.app))
+  end
+  return C.open(saved.spec, args)
+end
+
+local function read(args, key)
+  local e = store.canvases[key]
   if type(e) ~= "table" then
     return nil, ("no canvas named %q in this chat yet; show one first"):format(args.id)
   end
   return bone.json.encode({ canvas = args.id, state = e.state or {}, updated = os.date("%Y-%m-%d %H:%M:%S", e.at or os.time()) })
+end
+
+local function emit(args, key)
+  if type(store.canvases[key]) ~= "table" then
+    return nil, ("no canvas named %q in this chat yet; show one first"):format(args.id)
+  end
+  return ("Sent event %q to canvas %q."):format(args.emit, args.id)
+end
+
+local function where(place)
+  if place == "panel" then return "in the sidebar" end
+  if place == "popup" then return "in a popup" end
+  return "in the chat"
 end
 
 bone.tool.register({
@@ -234,19 +143,19 @@ bone.tool.register({
       id = { type = "string", description = "Stable name; reuse it to update this canvas." },
       title = { type = "string" },
       place = { type = "string", enum = { "chat", "panel", "popup" } },
-      blocks = { type = "array", items = { type = "object" }, description = "The content, top to bottom. Leave out to update state in place." },
-      state = { type = "object", description = "Starting values for controls and bindings; without blocks, values to change in place." },
-      append = { type = "object", description = "Without blocks: values to add to the end of state lists." },
+      view = { description = "A node, or a list of nodes (a column). See the description." },
+      state = { type = "object", description = "Starting values for controls and bindings; without view, values to change in place." },
+      computed = { type = "object", description = "Derived values: name to expression." },
+      sources = { type = "object", description = "Live data: name to a source (run, stream or a timer)." },
+      watch = { type = "object", description = "Expression to actions, run when it changes." },
+      on = { type = "object", description = "Event name to actions; load runs when shown." },
+      components = { type = "object", description = "Reusable views: name to {props, main, view}." },
+      append = { type = "object", description = "Without view: values to add to the end of state lists." },
       keep = { type = "number", description = "With append: the longest a list may grow (default 200)." },
-      read = { type = "boolean", description = "Return the canvas's current state instead of showing it." },
-      refresh = {
-        type = "object",
-        properties = {
-          command = { type = "string" },
-          every = { type = "number" },
-          ["for"] = { type = "number" },
-        },
-      },
+      read = { type = "boolean", description = "Return the canvas's current state." },
+      emit = { type = "string", description = "Run the canvas's on[event] with data." },
+      data = { type = "object", description = "With emit: the event data." },
+      app = { type = "string", description = "Show a saved app by name, with state merged in." },
       wait = { type = "boolean", description = "Wait for the user to submit and return the state." },
       timeout = { type = "number", description = "Seconds to wait with wait = true (default 1800)." },
     },
@@ -254,10 +163,16 @@ bone.tool.register({
   },
   display = { title = "title", summary = "showed a canvas", running = "showing a canvas" },
   run = function(args, ctx)
-    local err = check(args)
+    if args.app ~= nil then
+      local spec, err = open_app(args)
+      if not spec then return nil, err end
+      args = spec
+    end
+    local err = C.check(args)
     if err then return nil, err end
     local key = (ctx.session_id or "") .. "|" .. args.id
-    if args.read then return read(args, ctx) end
+    if args.read then return read(args, key) end
+    if args.emit ~= nil then return emit(args, key) end
     if P.is_patch(args) then
       if type(store.canvases[key]) ~= "table" then
         return nil, ("no canvas named %q in this chat yet; show one first"):format(args.id)
@@ -333,4 +248,56 @@ bone.rpc.register("canvas.load", function(args)
     end
   end
   return { canvases = out }
+end)
+
+bone.rpc.register("canvas.global", function(args)
+  if type(args) ~= "table" then error("op is required") end
+  if args.op == "get" then return store.global end
+  if args.op ~= "set" or type(args.path) ~= "string" or args.path == "" then error("set needs a path") end
+  local path = (args.path:gsub("^global%.", ""))
+  local next_global = P.copy(store.global)
+  P.set(next_global, path, P.copy(args.value))
+  if #bone.json.encode(next_global) > MAX_GLOBAL then error("the global store is full (over 64 KB)") end
+  store.global = next_global
+  save()
+  return { ok = true }
+end)
+
+bone.rpc.register("canvas.apps", function(args)
+  if type(args) ~= "table" then error("op is required") end
+  if args.op == "list" then
+    local out = {}
+    for name, a in pairs(store.apps) do
+      local spec = type(a) == "table" and type(a.spec) == "table" and a.spec or {}
+      out[#out + 1] = { name = name, title = spec.title or name, at = type(a) == "table" and a.at or 0 }
+    end
+    table.sort(out, function(x, y) return x.name < y.name end)
+    return { apps = out }
+  end
+  local name = args.name
+  if type(name) ~= "string" or not name:match("^[%w_.%-]+$") or #name > 64 then
+    error("name must be 1-64 letters, digits, _ . or -")
+  end
+  if args.op == "get" then
+    local a = store.apps[name]
+    if type(a) ~= "table" then error("no saved app named " .. name) end
+    return { name = name, spec = a.spec }
+  end
+  if args.op == "delete" then
+    store.apps[name] = nil
+    save()
+    return { ok = true }
+  end
+  if args.op == "save" then
+    if type(args.spec) ~= "table" or type(args.spec.view) ~= "table" then error("spec needs a view") end
+    local err = C.spec(args.spec)
+    if err then error(err) end
+    if store.apps[name] == nil and count(store.apps) >= MAX_APPS then
+      error("too many saved apps (at most " .. MAX_APPS .. "); delete one first")
+    end
+    store.apps[name] = { spec = P.copy(args.spec), at = os.time() }
+    save()
+    return { ok = true }
+  end
+  error("op must be list, get, save or delete")
 end)

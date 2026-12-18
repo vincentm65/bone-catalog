@@ -73,9 +73,9 @@
     "name": "canvas",
     "title": "Canvas",
     "kind": "plugin",
-    "version": "1.3.1",
-    "description": "The agent shows stats, tables, charts and small interactive apps in the chat, a sidebar or a popup, in the terminal and the desktop app",
-    "min_bone_version": "3.0.15",
+    "version": "2.0.0",
+    "description": "The agent builds small live or interactive apps (stats, tables, charts, forms, dashboards) from a JSON spec, shown in the chat, the sidebar or a popup, in the terminal and the desktop app",
+    "min_bone_version": "3.0.16",
     "capabilities": [
       "tool",
       "ui",
@@ -84,44 +84,76 @@
     ],
     "files": [
       {
+        "path": "DESIGN.md",
+        "sha256": "c48f837863a92dce6a081731f49eeb7f60cb108fc9adb96937e9ef896870b424"
+      },
+      {
         "path": "README.md",
-        "sha256": "7434f8412835501b09b743ec51c1820d50981b090179fa7c19e351760ffb0772"
+        "sha256": "bc1aaf139b7e85706bdc074a79ab4a948e27424e291d405abf7ed05120b344bf"
       },
       {
         "path": "core.lua",
-        "sha256": "c6f1c851d4171ec0a96be3e44e626e06043553edd93f795b5402024eb6945021"
+        "sha256": "f6cdec866989548d5ea4e224a3ea207e41eb5c916872d3fddae2978ef9ae67a4"
       },
       {
         "path": "gui.lua",
         "sha256": "99be5fb86e9e4d459a62ec716e63dc169c9e64a3420b9b93d75eca5a4ea1c459"
       },
       {
+        "path": "lua/canvas/actions.lua",
+        "sha256": "e3ce5aa82cc16fa56c0ca0309f2c6de64bf09e0e656e4656fe51f94ff35e0f04"
+      },
+      {
         "path": "lua/canvas/app.lua",
-        "sha256": "37ef81902b241f28930154835045d99a840583cbc68a356fd849122d00c064b7"
+        "sha256": "eadb01a2257bc731c676f1ee520169ce391a54295848fda28ef3ff84057788b7"
       },
       {
         "path": "lua/canvas/demo.lua",
-        "sha256": "b90afdbe1cc8f4bf956cb45f4896875517721f4d6f1191d9d16f5a1eaaf2f69e"
+        "sha256": "05e4c2bb1f70fd2c2178380fa28e66a7b228bd78d61e03fe6f3e2f911183c6d7"
       },
       {
-        "path": "lua/canvas/lines.lua",
-        "sha256": "b099b438e920d10b04731ebca28da4b864e22f7c5f8bb549a1780b96a60eb2b4"
+        "path": "lua/canvas/expand.lua",
+        "sha256": "57e7c7c8163cbfc6d9a552f24113db81dcf14af797f6d77b3ed69871227d9073"
       },
       {
-        "path": "lua/canvas/model.lua",
-        "sha256": "0b69223fbe455500e59e443468565f281d079984ad4c6472de9efd23df7b7aca"
+        "path": "lua/canvas/expr.lua",
+        "sha256": "d5e18e515373e531cc5c302c0895cd6e5b75e3211f194375e037e7eddbf64017"
       },
       {
-        "path": "lua/canvas/nodes.lua",
-        "sha256": "8460afb2cbfcb59fc7f1b38ff6512a0b79113a6c09756ca75975206ffba59ba3"
+        "path": "lua/canvas/gui.lua",
+        "sha256": "5b47bb82b3280511e81039558af4610a059c382042f9dc7a13eeb4798ff4d642"
+      },
+      {
+        "path": "lua/canvas/init.lua",
+        "sha256": "ca72780a4ce2f608e398b833c75a983634e21299cae7c4e1d1e9c748632da7e9"
       },
       {
         "path": "lua/canvas/patch.lua",
-        "sha256": "2e9d9744def7dcbd21f29565af7aba7d0ed5ab771d069d8a94952888ae895327"
+        "sha256": "2b50b1f11512b8cf87f91202879f01d146ee1ad7f783a8f1d38748e5b0a55571"
+      },
+      {
+        "path": "lua/canvas/runtime.lua",
+        "sha256": "ba556a0c518533ed9198c5da56b6ecca6a83125ec9db499abc327d1f1fcd4ef6"
+      },
+      {
+        "path": "lua/canvas/spec.lua",
+        "sha256": "38104fb760a271efbf68e12475657d369acad6a6f00d200feb2a02c1bf039e41"
+      },
+      {
+        "path": "lua/canvas/stdlib.lua",
+        "sha256": "89b1deb476332ba935351fa1c8122e5c69074bb49c00ba6ba5d9db29d1f51eac"
+      },
+      {
+        "path": "lua/canvas/style.lua",
+        "sha256": "ee39fce9cf8e2d976cd58cac9e6e4d374ec921afbad7513de33808be84f85756"
+      },
+      {
+        "path": "lua/canvas/tui.lua",
+        "sha256": "4e6701880124bfa4aabf45b71a253aa0fec3543e268415e3f7f6e0952d7ca893"
       },
       {
         "path": "manifest.json",
-        "sha256": "fd5893a6bb38d41c7372229146d933acdb0394fbd4cedd2687fdd0683543b4eb"
+        "sha256": "061aeecae0242cd27f3b592d95cda26714c63cbbf5c7922e650b471e98fa848d"
       },
       {
         "path": "tui.lua",
