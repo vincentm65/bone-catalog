@@ -1,6 +1,6 @@
 {
   "title": "Native Agents",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Run chats through Claude Code, Codex or any ACP agent with their own agent loop and tools, while Bone keeps the transcript, its tools, approvals and subagents",
   "capabilities": [
     "provider",

@@ -40,6 +40,23 @@ def auth_overrides(spec, extra_env):
     return PARENT_SESSION + API_KEYS if subscribed else PARENT_SESSION
 
 
+def listed_models(event):
+    if event.get("type") != "control_response":
+        return None
+    found = []
+    for model in ((event.get("response") or {}).get("response") or {}).get("models") or []:
+        name = model.get("resolvedModel") or model.get("value")
+        if name and not model.get("overflow") and name not in found:
+            found.append(name)
+    return found
+
+
+def model_query(version):
+    env = {k: v for k, v in os.environ.items() if k not in auth_overrides({}, None)}
+    argv = executable({}) + ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+    return argv, env, [{"type": "control_request", "request_id": "models", "request": {"subtype": "initialize"}}], listed_models
+
+
 def summary(tool, arguments):
     if isinstance(arguments, dict):
         for key in DETAIL_KEYS:

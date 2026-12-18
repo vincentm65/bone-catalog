@@ -4,6 +4,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -12,6 +13,7 @@ import uuid
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_LIMIT = 30000
 STOP_GRACE = 3
+MODELS_TIMEOUT = 45
 
 
 def read_json(path, default=None):
@@ -199,8 +201,30 @@ class Run:
 def load_backend(name):
     sys.dont_write_bytecode = True
     sys.path.insert(0, HERE)
-    module = __import__(name + "_backend")
-    return module.run
+    return __import__(name + "_backend")
+
+
+def models(kind):
+    argv, env, lines, pick = load_backend(kind).model_query(VERSION)
+    proc = subprocess.Popen(argv, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
+    timer = threading.Timer(MODELS_TIMEOUT, proc.kill)
+    timer.start()
+    try:
+        proc.stdin.write("".join(json.dumps(line) + "\n" for line in lines))
+        proc.stdin.flush()
+        for line in proc.stdout:
+            try:
+                found = pick(json.loads(line))
+            except (ValueError, AttributeError, TypeError):
+                continue
+            if found is not None:
+                return found
+        return []
+    finally:
+        timer.cancel()
+        proc.kill()
+        proc.wait()
 
 
 def terminate(signum, frame):
@@ -233,7 +257,7 @@ def serve(run_dir, owner):
             cwd = run.spec.get("cwd")
             if cwd and not os.path.isdir(cwd):
                 raise RuntimeError("the chat's folder " + cwd + " no longer exists: start the chat in a folder that exists")
-            load_backend(run.spec["backend"])(run)
+            load_backend(run.spec["backend"]).run(run)
             run.emit({"t": "done"})
         except Exception as e:
             traceback.print_exc()
@@ -380,6 +404,11 @@ def main():
         find(run_dir, sys.argv[3], int(sys.argv[4]))
     elif command == "mcp":
         mcp(run_dir)
+    elif command == "models":
+        try:
+            print(json.dumps(models(run_dir)))
+        except (OSError, RuntimeError):
+            print("[]")
 
 
 if __name__ == "__main__":

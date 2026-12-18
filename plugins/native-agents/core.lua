@@ -34,11 +34,12 @@ tools can write files and run commands.]],
 
 local saved = bone.state.load(STATE)
 local sessions = type(saved.sessions) == "table" and saved.sessions or {}
+local models = type(saved.models) == "table" and saved.models or {}
 local runs = {}
 local cwds = {}
 
 local function save()
-  bone.state.save(STATE, { sessions = sessions })
+  bone.state.save(STATE, { sessions = sessions, models = models })
 end
 
 local function setting(key, default)
@@ -105,19 +106,22 @@ end
 local function render(messages)
   local out = {}
   for _, m in ipairs(messages) do
+    local shown = string.rep(" [image]", #(m.images or {}))
     if m.role == "user" then
-      out[#out + 1] = "User: " .. clip(m.content, 4000)
+      out[#out + 1] = "User: " .. text_of(m.content) .. shown
     elseif m.role == "assistant" then
-      if text_of(m.content) ~= "" then out[#out + 1] = "Assistant: " .. clip(m.content, 4000) end
+      if text_of(m.content) ~= "" then out[#out + 1] = "Assistant: " .. text_of(m.content) end
       for _, c in ipairs(m.tool_calls or {}) do
-        out[#out + 1] = "Assistant called " .. tostring(c.name) .. " " .. clip(c.arguments, 1000)
+        out[#out + 1] = "Assistant called " .. tostring(c.name) .. " " .. clip(c.arguments, 4000)
       end
     elseif m.role == "tool" then
-      out[#out + 1] = "Result" .. (m.is_error and " (error)" or "") .. ": " .. clip(m.content, 2000)
+      out[#out + 1] = "Result" .. (m.is_error and " (error)" or "") .. ": " .. clip(m.content, 8000) .. shown
     end
   end
   return table.concat(out, "\n\n")
 end
+
+local EARLIER_IMAGES = 8
 
 local function prompt_for(delta, resumed, earlier)
   local users, images = {}, {}
@@ -129,8 +133,13 @@ local function prompt_for(delta, resumed, earlier)
   end
   local text = table.concat(users, "\n\n")
   if resumed or #earlier == 0 then return text, images end
+  local seen = {}
+  for _, m in ipairs(earlier) do images_of(m, seen) end
+  local all = {}
+  for i = math.max(1, #seen - EARLIER_IMAGES + 1), #seen do all[#all + 1] = seen[i] end
+  for _, image in ipairs(images) do all[#all + 1] = image end
   return "Earlier in this conversation (recorded by Bone, before you joined):\n\n" .. render(earlier)
-    .. "\n\n---\n\n" .. text, images
+    .. "\n\n---\n\n" .. text, all
 end
 
 local function bone_tools(tools, mode)
@@ -474,6 +483,7 @@ bone.on_ready(function()
   for name, entry in pairs(defaults) do
     if not bone.config.providers[name] then
       if limit and limit > OVERHEAD[name] then entry.compact_limit = limit - OVERHEAD[name] end
+      if type(models[name]) == "table" then entry.models = models[name] end
       bone.config.providers[name] = entry
     end
   end
@@ -484,6 +494,18 @@ bone.on_ready(function()
 end)
 
 local IDLE_LIMIT = 7 * 24 * 3600
+local MODELS_TTL = 24 * 3600
+
+bone.timer.after(10000, function()
+  if (tonumber(models.at) or 0) > os.time() - MODELS_TTL then return end
+  models.at = os.time()
+  for name, kind in pairs({ claude_native = "claude", codex_native = "codex" }) do
+    local r = bone.system("python3 -I " .. quote(RUNNER) .. " models " .. kind, { timeout = 60000 })
+    local ok, list = pcall(bone.json.decode, r and r.stdout or "")
+    if ok and type(list) == "table" and #list > 0 then models[name] = list end
+  end
+  save()
+end)
 for sid, st in pairs(sessions) do
   if type(st) ~= "table" or (tonumber(st.used_at) or 0) < os.time() - IDLE_LIMIT then sessions[sid] = nil end
 end

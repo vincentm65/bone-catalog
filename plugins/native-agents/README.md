@@ -22,6 +22,8 @@ bone.config.providers.claude_acp = { type = "acp", model = "default", command = 
 bone.config.providers.codex_acp = { type = "acp", model = "default", command = { "npx", "-y", "@agentclientprotocol/codex-acp" } }
 ```
 
+The `claude_native` and `codex_native` entries this plugin adds list the models the CLIs offer in `/model`, asked once a day in the background and used from the next start; a `models` list in your settings or `core.lua` replaces it.
+
 Entry options: `model`, `reasoning_effort`, `command` (or `executable`), `env`, and for ACP `mode` (an agent mode; by default one is picked to match the `permissions` setting).
 
 ## Settings
@@ -33,7 +35,7 @@ Entry options: `model`, `reasoning_effort`, `command` (or `executable`), `env`, 
 
 ## How it works
 
-Each model call starts a detached runner (`runner.py serve DIR`) that drives the CLI and writes events to `DIR/events.jsonl`. The provider reads them back between waits: text and reasoning stream into the turn, native steps become `native` calls, and a Bone tool call is returned to Bone as the real call, whose result goes back to the agent through `DIR/answers/`. Messages sent while the agent works go in `DIR/inbox/` and reach the agent in the same run: Claude Code and Codex get them at once, ACP agents when their current prompt ends. The agent's session id is saved per chat and provider, so the next turn resumes it and sends only the new messages; a new session, or a history that was edited or compacted, gets the earlier transcript as text. Bone's own model calls without tools (compaction summaries, recaps) run with the agent's tools turned off.
+Each model call starts a detached runner (`runner.py serve DIR`) that drives the CLI and writes events to `DIR/events.jsonl`. The provider reads them back between waits: text and reasoning stream into the turn, native steps become `native` calls, and a Bone tool call is returned to Bone as the real call, whose result goes back to the agent through `DIR/answers/`. Messages sent while the agent works go in `DIR/inbox/` and reach the agent in the same run: Claude Code and Codex get them at once, ACP agents when their current prompt ends. The agent's session id is saved per chat and provider, so the next turn resumes it and sends only the new messages; a new session, or a history that was edited or compacted, gets the earlier transcript as text (messages in full, tool calls and results clipped) with its last 8 images. Bone's own model calls without tools (compaction summaries, recaps) run with the agent's tools turned off.
 
 Cancelling interrupts the agent and stops the run and every process it started; the next turn resumes the session without repeating the cancelled message. A runner whose bone has gone stops by itself, and its folder is removed unless `keep_runs` is on.
 
@@ -41,7 +43,7 @@ Cancelling interrupts the agent and stops the run and every process it started; 
 
 - Text arrives in chunks per poll, not token by token.
 - A native step shows in the chat once it has finished; cancelling while it runs stops it and records it as `Cancelled`.
-- Images in earlier messages that the agent's session never saw (a new session or a switched provider) are left out of the transcript it gets; new images reach it. An ACP agent that does not take images is told how many were left out.
+- Of the images in earlier messages that the agent's session never saw (a new session or a switched provider), only the last 8 reach it. An ACP agent that does not take images is told how many were left out.
 - Several Bone tool calls in one Claude Code message run one at a time.
 - Codex shows only the reasoning summaries its model sends, often none.
 - With `tools` on `bone`, Codex, natively or through codex-acp, still sees its code-mode `exec` tool and `apply_patch`, which no setting removes (Codex sets them per model); the read-only sandbox blocks writes and network for them. With `codex_native` a blocked attempt shows as a failed `exec` step; through codex-acp it leaves no record in the chat.
