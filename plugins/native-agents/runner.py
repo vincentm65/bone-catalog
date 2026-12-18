@@ -57,15 +57,16 @@ def one_line(text, limit=160):
 
 def child_pids():
     children = {}
-    for name in os.listdir("/proc"):
-        if not name.isdigit():
-            continue
+    try:
+        table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return children
+    for line in table.splitlines():
         try:
-            with open("/proc/" + name + "/stat") as f:
-                parent = int(f.read().rsplit(")", 1)[1].split()[1])
-        except (OSError, ValueError, IndexError):
+            pid, parent = map(int, line.split())
+        except ValueError:
             continue
-        children.setdefault(parent, []).append(int(name))
+        children.setdefault(parent, []).append(pid)
     return children
 
 
@@ -102,6 +103,7 @@ class Run:
         self.dir = run_dir
         self.spec = read_json(os.path.join(run_dir, "spec.json"), {})
         self.inbox_seen = set()
+        self.images = list(self.spec.get("images") or [])
         self.lock = threading.Lock()
 
     def emit(self, event):
@@ -154,9 +156,15 @@ class Run:
                     continue
                 self.inbox_seen.add(name)
                 value = read_json(os.path.join(inbox, name), {})
-                if value.get("text"):
-                    texts.append(value["text"])
+                if value.get("text") or value.get("images"):
+                    texts.append(value.get("text") or "")
+                    self.images += value.get("images") or []
         return texts
+
+    def take_images(self):
+        with self.lock:
+            images, self.images = self.images, []
+        return images
 
     def mcp_server(self):
         return {"name": "bone", "command": sys.executable,
@@ -209,6 +217,8 @@ def watch_owner(owner):
 
 
 def serve(run_dir, owner):
+    if os.getpgrp() != os.getpid():
+        os.setsid()
     signal.signal(signal.SIGTERM, terminate)
     with open(os.path.join(run_dir, "pid"), "w") as f:
         f.write(str(os.getpid()))

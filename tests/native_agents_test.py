@@ -33,7 +33,7 @@ while True:
     if message.get('type') != 'user':
         continue
     out(dict(message, isReplay=True))
-    prompt = message['message']['content'][0]['text']
+    prompt = next(b['text'] for b in message['message']['content'] if b['type'] == 'text')
     with open(os.environ['NATIVE_TEST_LOG'], 'a') as log:
         log.write(json.dumps({'session': session, 'resume': resumed, 'prompt': prompt, 'tools': arg('--tools')}) + '\n')
     if 'SLOW' in prompt:

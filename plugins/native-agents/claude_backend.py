@@ -5,9 +5,9 @@ import subprocess
 import threading
 import time
 
-AUTH_OVERRIDES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK",
-                  "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN",
-                  "CLAUDE_CODE_OAUTH_TOKEN_FILE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")
+PARENT_SESSION = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")
+API_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+ROUTING = ("ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
 BONE_PREFIX = "mcp__bone__"
 DETAIL_KEYS = ("command", "file_path", "notebook_path", "path", "pattern", "url", "query", "description", "prompt")
 
@@ -25,6 +25,19 @@ def executable(spec):
         if path and os.access(path, os.X_OK):
             return [path]
     raise RuntimeError("Claude Code is not installed: install it, then run `claude auth login`")
+
+
+def auth_overrides(spec, extra_env):
+    env = {**os.environ, **(extra_env or {})}
+    if any(env.get(name) for name in ROUTING) or not any(env.get(name) for name in API_KEYS):
+        return PARENT_SESSION
+    try:
+        status = subprocess.run(executable(spec) + ["auth", "status"], capture_output=True, text=True, timeout=15,
+                                env={k: v for k, v in env.items() if k not in API_KEYS + PARENT_SESSION})
+        subscribed = json.loads(status.stdout).get("authMethod") == "claude.ai"
+    except (OSError, RuntimeError, ValueError, AttributeError, subprocess.SubprocessError):
+        subscribed = False
+    return PARENT_SESSION + API_KEYS if subscribed else PARENT_SESSION
 
 
 def summary(tool, arguments):
@@ -78,7 +91,7 @@ def command_line(r):
 class Claude:
     def __init__(self, r):
         self.r = r
-        env = r.child_env(drop=AUTH_OVERRIDES)
+        env = r.child_env(drop=auth_overrides(r.spec, r.spec.get("env")))
         env.update({"DISABLE_AUTOUPDATER": "1", "MCP_TOOL_TIMEOUT": "86400000", "MCP_TIMEOUT": "60000",
                     "ENABLE_TOOL_SEARCH": "false"})
         self.stderr_path = os.path.join(r.dir, "claude.stderr")
@@ -108,7 +121,9 @@ class Claude:
 
     def prompt(self, text):
         self.sent += 1
-        self.write({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}})
+        images = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}
+                  for data in self.r.take_images()]
+        self.write({"type": "user", "message": {"role": "user", "content": images + [{"type": "text", "text": text}]}})
 
     def close(self):
         with self.write_lock:

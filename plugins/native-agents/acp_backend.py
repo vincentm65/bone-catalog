@@ -5,7 +5,7 @@ import re
 import subprocess
 import threading
 
-from claude_backend import AUTH_OVERRIDES
+from claude_backend import auth_overrides
 from codex_backend import CODEX_TOOL_FEATURES
 
 PROTOCOL_VERSION = 1
@@ -344,7 +344,7 @@ class Client:
         if not command:
             raise RuntimeError("No ACP agent command: set `command` in the provider entry, "
                                "e.g. { 'npx', '-y', '@zed-industries/claude-agent-acp' }")
-        env = agent_env(self.spec, {**AGENT_ENV, **self.run.child_env(drop=AUTH_OVERRIDES)})
+        env = agent_env(self.spec, {**AGENT_ENV, **self.run.child_env(drop=auth_overrides({}, self.spec.get("env")))})
         try:
             self.connection = Connection(command, self.spec.get("cwd") or None, env,
                                          os.path.join(self.run.dir, "agent.log"), self.run.write_line,
@@ -452,8 +452,12 @@ class Client:
 
     def prompt(self, text):
         self.prompts += 1
-        result = self.call("session/prompt", {"sessionId": self.session_id,
-                                              "prompt": [{"type": "text", "text": text}]})
+        images = self.run.take_images()
+        if not (self.capabilities.get("promptCapabilities") or {}).get("image"):
+            text += "\n\n(%d attached image(s) left out: this agent does not take images)" % len(images) if images else ""
+            images = []
+        result = self.call("session/prompt", {"sessionId": self.session_id, "prompt": [
+            {"type": "image", "mimeType": "image/png", "data": data} for data in images] + [{"type": "text", "text": text}]})
         self.report_usage(result.get("usage"))
         if result.get("stopReason") == "refusal":
             raise RuntimeError("The ACP agent refused this request")

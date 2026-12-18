@@ -15,7 +15,7 @@ It needs no changes to Bone itself: it is a provider, a tool, hooks and a tool v
 | `claude_native` | `claude_native` | `claude -p` in stream-json mode (Claude Code CLI) |
 | `codex_native` | `codex_native` | `codex app-server` (Codex CLI) |
 
-Sign in with the CLIs first: `claude auth login`, `codex login`. The health check "Native agents" reports which are found. Any ACP agent works as a provider entry of type `acp`, for example Claude Code or Codex through their ACP adapters:
+Sign in with the CLIs first: `claude auth login`, `codex login`. The health check "Native agents" reports which are found. Each CLI uses the same sign-in as in your terminal: an API key, a proxy (`ANTHROPIC_BASE_URL`), Bedrock or Vertex set in the environment works too. The one exception: when Claude Code has its own claude.ai login and no proxy or cloud is set, a stray `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is left out, so the subscription is used rather than API billing; set it in the entry's `env` to use it anyway. Runs on Linux and macOS, with `python3`. Any ACP agent works as a provider entry of type `acp`, for example Claude Code or Codex through their ACP adapters:
 
 ```lua
 bone.config.providers.claude_acp = { type = "acp", model = "default", command = { "npx", "-y", "@zed-industries/claude-agent-acp" } }
@@ -41,10 +41,10 @@ Cancelling interrupts the agent and stops the run and every process it started; 
 
 - Text arrives in chunks per poll, not token by token.
 - A native step shows in the chat once it has finished; cancelling while it runs stops it and records it as `Cancelled`.
-- Images in user messages are not passed to the agent; images from Bone's tools (`read_file` of a PNG) are.
+- Images in earlier messages that the agent's session never saw (a new session or a switched provider) are left out of the transcript it gets; new images reach it. An ACP agent that does not take images is told how many were left out.
 - Several Bone tool calls in one Claude Code message run one at a time.
 - Codex shows only the reasoning summaries its model sends, often none.
-- With `tools` on `bone`, Codex, natively or through codex-acp, still sees its `apply_patch` tool, which no setting removes; the read-only sandbox blocks it, and a blocked attempt leaves no record in the chat.
+- With `tools` on `bone`, Codex, natively or through codex-acp, still sees its code-mode `exec` tool and `apply_patch`, which no setting removes (Codex sets them per model); the read-only sandbox blocks writes and network for them, and a blocked attempt leaves no record in the chat.
 - After compaction the agent starts a new session with the compacted history.
 - Bone's token estimates leave out what the agent still adds to each call with `tools` on `bone`: about 1.5k tokens for Claude Code and 3.5k for Codex.
 - ACP agents' calls to Bone's MCP tools are told apart by their titles.

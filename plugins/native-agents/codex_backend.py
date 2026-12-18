@@ -57,6 +57,11 @@ def policy(spec):
     return "never", "danger-full-access"
 
 
+def user_input(text, images):
+    return ([{"type": "image", "url": "data:image/png;base64," + data} for data in images]
+            + [{"type": "text", "text": text, "text_elements": []}])
+
+
 def thread_settings(spec):
     approval, sandbox = policy(spec)
     settings = {"cwd": spec.get("cwd") or None, "approvalPolicy": approval, "sandbox": sandbox}
@@ -342,19 +347,19 @@ class Codex:
         self.queued += self.r.steers()
         if not self.queued or not self.steerable or self.turn is not None:
             return
-        text = "\n\n".join(self.queued)
+        text, images = "\n\n".join(self.queued), self.r.take_images()
         try:
             self.request("turn/steer", {"threadId": self.thread_id, "expectedTurnId": self.turn_id,
-                                        "input": [{"type": "text", "text": text, "text_elements": []}]})
+                                        "input": user_input(text, images)})
             self.queued = []
         except RuntimeError:
+            self.r.images = images + self.r.images
             self.steerable = False
 
     def run_turn(self, text):
         self.turn, self.last_error = None, None
         self.queued, self.steerable = [], True
-        params = {"threadId": self.thread_id, "input": [{"type": "text", "text": text, "text_elements": []}],
-                  "summary": "auto"}
+        params = {"threadId": self.thread_id, "input": user_input(text, self.r.take_images()), "summary": "auto"}
         if self.r.spec.get("effort"):
             params["effort"] = self.r.spec["effort"]
         self.turn_id = self.request("turn/start", params)["turn"]["id"]

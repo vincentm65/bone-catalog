@@ -68,6 +68,12 @@ local function text_of(content)
   return bone.json.encode(content)
 end
 
+local function images_of(m, out)
+  out = out or {}
+  for _, image in ipairs(m.images or {}) do out[#out + 1] = image.data end
+  return out
+end
+
 local function key(m)
   if m.role == "user" then return "u:" .. digest(text_of(m.content)) end
   if m.role == "tool" then return "t:" .. tostring(m.call_id) end
@@ -114,14 +120,17 @@ local function render(messages)
 end
 
 local function prompt_for(delta, resumed, earlier)
-  local users = {}
+  local users, images = {}, {}
   for _, m in ipairs(delta) do
-    if m.role == "user" then users[#users + 1] = text_of(m.content) end
+    if m.role == "user" then
+      users[#users + 1] = text_of(m.content)
+      images_of(m, images)
+    end
   end
   local text = table.concat(users, "\n\n")
-  if resumed or #earlier == 0 then return text end
+  if resumed or #earlier == 0 then return text, images end
   return "Earlier in this conversation (recorded by Bone, before you joined):\n\n" .. render(earlier)
-    .. "\n\n---\n\n" .. text
+    .. "\n\n---\n\n" .. text, images
 end
 
 local function bone_tools(tools, mode)
@@ -173,9 +182,10 @@ local function start(kind, sid, req, system, history)
   if made.code ~= 0 then error("native-agents: could not make a run folder in /tmp: check that /tmp exists and has free space", 0) end
   local dir = made.stdout
   local mode = setting("tools", "bone") == "native" and "native" or "bone"
+  local prompt, images = prompt_for(delta, resumed, earlier)
   write_json(dir .. "/spec.json", {
     backend = kind, cwd = sid and cwds[sid] or home, model = o.model, effort = o.reasoning_effort,
-    system = PREFACE[mode] .. "\n\nBone instructions:\n" .. system, prompt = prompt_for(delta, resumed, earlier),
+    system = PREFACE[mode] .. "\n\nBone instructions:\n" .. system, prompt = prompt, images = images,
     resume = resumed and st.session or nil, permissions = setting("permissions", "full"),
     command = o.command or o.executable, env = o.env, mode = o.mode, keep_runs = setting("keep_runs", false),
     native_tools = sid ~= nil and mode == "native",
@@ -189,8 +199,8 @@ local function start(kind, sid, req, system, history)
       used_at = os.time() }
     save()
   end
-  local launched = bone.system("cd " .. quote(dir) .. " && setsid -f python3 -I " .. quote(RUNNER) .. " serve " .. quote(dir)
-    .. " $PPID > runner.log 2>&1 < /dev/null; echo started", { timeout = 10000 })
+  local launched = bone.system("cd " .. quote(dir) .. " && { python3 -I " .. quote(RUNNER) .. " serve " .. quote(dir)
+    .. " $PPID > runner.log 2>&1 < /dev/null & } && echo started", { timeout = 10000 })
   if not launched then stop(run); return nil end
   return run
 end
@@ -210,10 +220,8 @@ end
 local function answer(run, seen, last, history)
   for id, m in pairs(seen) do
     if run.bone_calls[id] then
-      local images = {}
-      for _, image in ipairs(m.images or {}) do images[#images + 1] = image.data end
       write_json(run.dir .. "/answers/" .. id .. ".json", { content = text_of(m.content), is_error = m.is_error == true,
-        images = images })
+        images = images_of(m) })
     elseif run.approvals[id] and not run.approved[id] then
       write_json(run.dir .. "/answers/" .. id .. ".json", { allow = false, message = text_of(m.content) })
     end
@@ -222,7 +230,8 @@ local function answer(run, seen, last, history)
     local m = history[i]
     if m.role == "user" then
       run.steered = (run.steered or 0) + 1
-      write_json(string.format("%s/inbox/%06d.json", run.dir, run.steered), { text = text_of(m.content) })
+      write_json(string.format("%s/inbox/%06d.json", run.dir, run.steered), { text = text_of(m.content),
+        images = images_of(m) })
     end
   end
   run.awaiting = nil
