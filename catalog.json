@@ -701,6 +701,54 @@
     ]
   },
   {
+    "name": "native-agents",
+    "title": "Native Agents",
+    "kind": "plugin",
+    "version": "0.1.0",
+    "description": "Run chats through Claude Code, Codex or any ACP agent with their own agent loop and tools, while Bone keeps the transcript, its tools, approvals and subagents",
+    "min_bone_version": "3.0.16",
+    "capabilities": [
+      "provider",
+      "tool",
+      "hook",
+      "system"
+    ],
+    "files": [
+      {
+        "path": "README.md",
+        "sha256": "bfb3d2840a455380d83ed5275d28720ae34aba59bb2126fe867a2c7d87438fd3"
+      },
+      {
+        "path": "acp_backend.py",
+        "sha256": "1fb0114a511e389e1b16c843090a5ac8ea4fecde17c48a4937a0bf98d6fd2849"
+      },
+      {
+        "path": "claude_backend.py",
+        "sha256": "68e38971a21353e03ccb9e25333eb4b8fe3eba643bcf53700820c465baeff1fc"
+      },
+      {
+        "path": "codex_backend.py",
+        "sha256": "78ca750d5c296d81217811bdeaf14cd68e2727da9226df53dfdbc073ead7898a"
+      },
+      {
+        "path": "core.lua",
+        "sha256": "8420324f760807df34c619cf8b61075ddd14968fae86412d18c7d7715facfd90"
+      },
+      {
+        "path": "manifest.json",
+        "sha256": "92b804b19304b7493f998092d45361b83607e74a0ea9040ddfa9ffbeaa8add31"
+      },
+      {
+        "path": "runner.py",
+        "sha256": "15f1ea4d95621708af75fea51825c9d8eb6d447205f35a51baf578bb1c43af40"
+      },
+      {
+        "path": "ui.lua",
+        "sha256": "2087dc18f19ebf83cca2008c9252deb5a1e9f2ba2f543931294feec451041033"
+      }
+    ]
+  },
+  {
     "name": "notebook",
     "title": "Notebook",
     "kind": "tui",

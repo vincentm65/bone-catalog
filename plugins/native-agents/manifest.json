@@ -1,0 +1,50 @@
+{
+  "title": "Native Agents",
+  "version": "0.1.0",
+  "description": "Run chats through Claude Code, Codex or any ACP agent with their own agent loop and tools, while Bone keeps the transcript, its tools, approvals and subagents",
+  "capabilities": [
+    "provider",
+    "tool",
+    "hook",
+    "system"
+  ],
+  "min_bone_version": "3.0.16",
+  "settings": [
+    {
+      "key": "tools",
+      "label": "Shell and file tools",
+      "type": "string",
+      "choices": [
+        "bone",
+        "native"
+      ],
+      "default": "bone",
+      "desc": "bone: the agent uses Bone's shell, read_file, write_file and edit_file (background jobs, diffs, approvals and hooks as in any Bone chat) and its own tools are off; native: the agent uses its own tools"
+    },
+    {
+      "key": "permissions",
+      "label": "Native tool permissions",
+      "type": "string",
+      "choices": [
+        "full",
+        "bone"
+      ],
+      "default": "full",
+      "desc": "With native tools: full lets the agent run its own tools freely; bone sends each native tool use through Bone's approvals and tool_call hooks"
+    },
+    {
+      "key": "bone_tools",
+      "label": "Offer Bone's tools",
+      "type": "boolean",
+      "default": true,
+      "desc": "Give the agent Bone's other tools (subagent, canvas, web search, plugins) over MCP"
+    },
+    {
+      "key": "keep_runs",
+      "label": "Keep run folders",
+      "type": "boolean",
+      "default": false,
+      "desc": "Keep each run's /tmp/bone-native.* folder (events, answers, logs) for debugging"
+    }
+  ]
+}
