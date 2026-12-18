@@ -44,7 +44,7 @@ Cancelling interrupts the agent and stops the run and every process it started; 
 - Images in earlier messages that the agent's session never saw (a new session or a switched provider) are left out of the transcript it gets; new images reach it. An ACP agent that does not take images is told how many were left out.
 - Several Bone tool calls in one Claude Code message run one at a time.
 - Codex shows only the reasoning summaries its model sends, often none.
-- With `tools` on `bone`, Codex, natively or through codex-acp, still sees its code-mode `exec` tool and `apply_patch`, which no setting removes (Codex sets them per model); the read-only sandbox blocks writes and network for them, and a blocked attempt leaves no record in the chat.
+- With `tools` on `bone`, Codex, natively or through codex-acp, still sees its code-mode `exec` tool and `apply_patch`, which no setting removes (Codex sets them per model); the read-only sandbox blocks writes and network for them. With `codex_native` a blocked attempt shows as a failed `exec` step; through codex-acp it leaves no record in the chat.
 - After compaction the agent starts a new session with the compacted history.
-- Bone's token estimates leave out what the agent still adds to each call with `tools` on `bone`: about 1.5k tokens for Claude Code and 3.5k for Codex.
+- Bone's token estimates leave out what the agent still adds to each call with `tools` on `bone`: about 1.5k tokens for Claude Code and 3.5k for Codex. The `claude_native` and `codex_native` entries this plugin adds get a `compact_limit` that much below `compact.limit`, when one is set.
 - ACP agents' calls to Bone's MCP tools are told apart by their titles.

@@ -464,13 +464,18 @@ local defaults = {
   claude_native = { type = "claude_native", model = "claude-sonnet-5-5" },
   codex_native = { type = "codex_native", model = "default" },
 }
+local OVERHEAD = { claude_native = 1500, codex_native = 3500 }
 bone.on_ready(function()
   local own, only = 0, nil
   for name in pairs(bone.config.providers) do
     if not defaults[name] then own, only = own + 1, name end
   end
+  local limit = tonumber(bone.settings.get("compact.limit")) or tonumber((bone.config.compact or {}).limit)
   for name, entry in pairs(defaults) do
-    if not bone.config.providers[name] then bone.config.providers[name] = entry end
+    if not bone.config.providers[name] then
+      if limit and limit > OVERHEAD[name] then entry.compact_limit = limit - OVERHEAD[name] end
+      bone.config.providers[name] = entry
+    end
   end
   local saved = bone.settings.get("provider")
   if bone.config.provider == nil and not (saved and bone.config.providers[saved]) and own < 2 then

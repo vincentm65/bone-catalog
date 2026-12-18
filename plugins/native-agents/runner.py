@@ -22,6 +22,9 @@ def read_json(path, default=None):
         return default
 
 
+VERSION = (read_json(os.path.join(HERE, "manifest.json"), {}) or {}).get("version") or "0"
+
+
 def write_json(path, value):
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
@@ -98,6 +101,7 @@ def wait_answer(run_dir, answer_id, poll=0.1):
 
 class Run:
     write_line = staticmethod(write_line)
+    version = VERSION
 
     def __init__(self, run_dir):
         self.dir = run_dir
@@ -353,7 +357,7 @@ def mcp(run_dir):
             send({"jsonrpc": "2.0", "id": request_id, "result": {
                 "protocolVersion": params.get("protocolVersion") or "2025-06-18",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "bone", "version": "0.1.0"}}})
+                "serverInfo": {"name": "bone", "version": VERSION}}})
         elif method == "tools/list":
             send({"jsonrpc": "2.0", "id": request_id, "result": {"tools": [
                 {"name": t["name"], "description": t.get("description") or "",

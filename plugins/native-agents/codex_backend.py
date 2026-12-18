@@ -23,7 +23,10 @@ REQUEST_TIMEOUT = 60
 START_CHECK = "check that `codex app-server` starts in a terminal"
 NEXT_STEPS = {"modelNotFound": "set the provider's model to default or to a model your Codex account offers",
               "invalid_request_error": "check the provider's model and reasoning_effort",
-              "unauthorized": "run `codex login`"}
+              "unauthorized": "run `codex login`",
+              "usageLimitExceeded": "wait until it resets, or pick another provider with /model",
+              "rateLimitExceeded": "send the message again in a minute",
+              "serverOverloaded": "OpenAI's servers are overloaded right now, send the message again in a minute"}
 
 
 def executable(spec):
@@ -109,7 +112,7 @@ def call_input(item):
 def blocks_text(blocks):
     parts = []
     for block in blocks or []:
-        if isinstance(block, dict) and block.get("type") in ("text", "inputText"):
+        if isinstance(block, dict) and block.get("type") in ("text", "inputText", "input_text"):
             parts.append(block.get("text") or "")
         elif isinstance(block, dict) and block.get("type") in ("image", "inputImage"):
             parts.append("[image]")
@@ -152,6 +155,9 @@ def result_text(item):
 def error_text(error):
     message = (error or {}).get("message") or ""
     kind = (error or {}).get("codexErrorInfo")
+    if isinstance(kind, dict) and kind:
+        status = (next(iter(kind.values())) or {}).get("httpStatusCode") or 0
+        kind = "rateLimitExceeded" if status == 429 else "serverOverloaded" if status >= 500 else None
     try:
         inner = json.loads(message)["error"]
         message, kind = inner["message"], inner.get("type")
@@ -183,6 +189,9 @@ class Codex:
         self.steerable = True
         self.last_error = None
         self.closed = False
+        self.rollout = None
+        self.rollout_at = 0
+        self.execs = {}
         command = command_line(r)
         try:
             self.proc = subprocess.Popen(command, cwd=r.spec.get("cwd") or None, env=r.child_env(),
@@ -325,7 +334,7 @@ class Codex:
             self.r.step()
 
     def initialize(self):
-        self.request("initialize", {"clientInfo": {"name": "bone", "title": "Bone", "version": "0.1.0"},
+        self.request("initialize", {"clientInfo": {"name": "bone", "title": "Bone", "version": self.r.version},
                                     "capabilities": None})
         self.write({"jsonrpc": "2.0", "method": "initialized"})
         account = self.request("account/read", {})
@@ -341,7 +350,39 @@ class Codex:
             key = "developerInstructions" if spec.get("native_tools") is not False else "baseInstructions"
             result = self.request("thread/start", dict(settings, **{key: spec.get("system") or None}))
         self.thread_id = result["thread"]["id"]
+        if spec.get("native_tools") is False:
+            self.rollout = result["thread"].get("path")
         return self.thread_id
+
+    def read_rollout(self):
+        if not self.rollout:
+            return
+        try:
+            with open(self.rollout, "rb") as f:
+                f.seek(self.rollout_at)
+                data = f.read()
+        except OSError:
+            return
+        data = data[:data.rfind(b"\n") + 1]
+        self.rollout_at += len(data)
+        for line in data.splitlines():
+            try:
+                payload = json.loads(line).get("payload")
+            except (ValueError, AttributeError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            call_id, kind = payload.get("call_id"), payload.get("type")
+            if kind == "custom_tool_call" and payload.get("name") == "exec":
+                self.execs[call_id] = payload.get("input") or ""
+            elif kind == "custom_tool_call_output" and call_id in self.execs:
+                code, said = self.execs.pop(call_id), payload.get("output")
+                text = said if isinstance(said, str) else blocks_text(said)
+                if text.startswith("Script failed"):
+                    self.r.native_call(call_id, "exec", code, {"code": code})
+                    self.r.native_result(call_id, text, True)
+                    if not self.pending:
+                        self.r.step()
 
     def steer(self):
         self.queued += self.r.steers()
@@ -362,10 +403,16 @@ class Codex:
         params = {"threadId": self.thread_id, "input": user_input(text, self.r.take_images()), "summary": "auto"}
         if self.r.spec.get("effort"):
             params["effort"] = self.r.spec["effort"]
+        try:
+            self.rollout_at = os.path.getsize(self.rollout or "")
+        except OSError:
+            self.rollout_at = 0
         self.turn_id = self.request("turn/start", params)["turn"]["id"]
         while self.turn is None:
             self.dispatch(self.next_message(STEER_POLL))
+            self.read_rollout()
             self.steer()
+        self.read_rollout()
         self.check_turn()
 
     def check_turn(self):

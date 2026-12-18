@@ -195,9 +195,15 @@ class Claude:
         self.results += 1
         if event.get("is_error") or event.get("subtype") not in (None, "success"):
             self.failure = str(event.get("result") or event.get("subtype") or "Claude Code failed")
-            if event.get("api_error_status") == 404:
+            status = event.get("api_error_status")
+            if status == 404:
                 self.failure = ("the model " + str(self.r.spec.get("model")) + " does not exist or this account cannot use it;"
                                 " pick another with /model or set the provider's model in core.lua")
+            elif status == 429:
+                said = "the usage or rate limit is reached" if self.failure.startswith("API Error") else self.failure.rstrip(".")
+                self.failure = said + ": wait until it resets, or pick another provider with /model"
+            elif status in (500, 502, 503, 529):
+                self.failure = "Anthropic's servers are overloaded right now: send the message again in a minute"
         with self.write_lock:
             self.send_steers()
             if self.consumed >= self.sent:

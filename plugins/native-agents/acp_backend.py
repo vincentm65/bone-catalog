@@ -9,7 +9,7 @@ from claude_backend import auth_overrides
 from codex_backend import CODEX_TOOL_FEATURES
 
 PROTOCOL_VERSION = 1
-CLIENT_INFO = {"name": "bone", "title": "Bone", "version": "0.1.0"}
+CLIENT_INFO = {"name": "bone", "title": "Bone"}
 CLIENT_CAPABILITIES = {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}
 AGENT_ENV = {"DISABLE_AUTOUPDATER": "1", "MCP_TOOL_TIMEOUT": "86400000", "MCP_TIMEOUT": "60000",
              "ENABLE_TOOL_SEARCH": "false", "MAX_MCP_OUTPUT_TOKENS": "100000"}
@@ -352,7 +352,7 @@ class Client:
         except OSError as error:
             raise RuntimeError("Could not start the ACP agent `%s`: %s" % (command_text(command), error)) from error
         result = self.call("initialize", {"protocolVersion": PROTOCOL_VERSION,
-                                          "clientCapabilities": CLIENT_CAPABILITIES, "clientInfo": CLIENT_INFO},
+                                          "clientCapabilities": CLIENT_CAPABILITIES, "clientInfo": {**CLIENT_INFO, "version": self.run.version}},
                            START_TIMEOUT)
         self.capabilities = result.get("agentCapabilities") or {}
 
