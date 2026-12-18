@@ -469,6 +469,7 @@ class Client:
                            usage.get("outputTokens"), cached)
 
     def prompt_until_idle(self, text):
+        self.message = None
         while text:
             self.prompt(text)
             text = "\n\n".join(self.refusals + self.run.steers())
@@ -556,6 +557,9 @@ def run(r):
     try:
         client.start()
         loaded = client.open_session()
-        client.prompt_until_idle(first_prompt(r.spec, loaded, takes_system_prompt(client.capabilities)))
+        text = first_prompt(r.spec, loaded, takes_system_prompt(client.capabilities))
+        while text is not None:
+            client.prompt_until_idle(text)
+            text = r.next_prompt()
     finally:
         client.stop()

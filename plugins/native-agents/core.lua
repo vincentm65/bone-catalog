@@ -17,6 +17,8 @@ local RUNNER = bone.config_dir .. "/plugins/native-agents/runner.py"
 local MIRROR = "native"
 local SHELL_AND_FILES = { shell = true, read_file = true, write_file = true, edit_file = true }
 local STATE = "native-agents"
+local STREAM = bone.has_capability("core.http_stream")
+local IDLE_RUNS = 4
 local PREFACE = {
   native = [[You are running inside Bone, a coding agent harness, with your own native tools.
 Use your own tools for files, search and shell commands. Bone's own tools are offered to you
@@ -37,6 +39,8 @@ local sessions = type(saved.sessions) == "table" and saved.sessions or {}
 local models = type(saved.models) == "table" and saved.models or {}
 local runs = {}
 local cwds = {}
+local idled = 0
+local closing = false
 
 local function save()
   bone.state.save(STATE, { sessions = sessions, models = models })
@@ -53,6 +57,15 @@ local function write_json(path, value)
   f:write(bone.json.encode(value))
   f:close()
   assert(os.rename(path .. ".tmp", path))
+end
+
+local function canonical(value)
+  if type(value) ~= "table" then return bone.json.encode(value) end
+  local keys, parts = {}, {}
+  for k in pairs(value) do keys[#keys + 1] = k end
+  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+  for _, k in ipairs(keys) do parts[#parts + 1] = bone.json.encode(tostring(k)) .. ":" .. canonical(value[k]) end
+  return "{" .. table.concat(parts, ",") .. "}"
 end
 
 local function read_file(path)
@@ -174,7 +187,7 @@ local function stop(run)
   if not setting("keep_runs", false) then os.execute("rm -rf -- " .. quote(run.dir)) end
 end
 
-local function start(kind, sid, req, system, history)
+local function start(kind, sid, req, system, history, old)
   local o = req.options or {}
   local backend = bone.json.encode({ kind, o.command or o.executable or "" })
   local st = sid and sessions[sid]
@@ -185,23 +198,37 @@ local function start(kind, sid, req, system, history)
   for i, m in ipairs(history) do
     if i < first then earlier[#earlier + 1] = m else delta[#delta + 1] = m end
   end
+  local mode = setting("tools", "bone") == "native" and "native" or "bone"
+  local spec = {
+    backend = kind, cwd = sid and cwds[sid] or home, model = o.model, effort = o.reasoning_effort,
+    system = PREFACE[mode] .. "\n\nBone instructions:\n" .. system, permissions = setting("permissions", "full"),
+    command = o.command or o.executable, env = o.env, mode = o.mode, keep_runs = setting("keep_runs", false),
+    native_tools = sid ~= nil and mode == "native", idle = sid and (tonumber(setting("idle_minutes", 10)) or 10) * 60 or 0,
+  }
+  local tools = sid and bone_tools(req.tools, mode) or {}
+  local same = canonical({ spec, tools })
+  local prompt, images = prompt_for(delta, resumed, earlier)
+  if old and old.idle and old.same == same and resumed then
+    old.steered = (old.steered or 0) + 1
+    if pcall(write_json, string.format("%s/inbox/%06d.json", old.dir, old.steered), { text = prompt, images = images }) then
+      old.idle, old.keys = false, keys_of(history)
+      runs[sid] = old
+      st.used_at = os.time()
+      save()
+      return old
+    end
+  end
+  if old then stop(old) end
   local made = bone.system("d=$(mktemp -d /tmp/bone-native.XXXXXX) && mkdir \"$d/answers\" \"$d/inbox\" && printf %s \"$d\"",
     { timeout = 5000 })
   if not made then return nil end
   if made.code ~= 0 then error("native-agents: could not make a run folder in /tmp: check that /tmp exists and has free space", 0) end
   local dir = made.stdout
-  local mode = setting("tools", "bone") == "native" and "native" or "bone"
-  local prompt, images = prompt_for(delta, resumed, earlier)
-  write_json(dir .. "/spec.json", {
-    backend = kind, cwd = sid and cwds[sid] or home, model = o.model, effort = o.reasoning_effort,
-    system = PREFACE[mode] .. "\n\nBone instructions:\n" .. system, prompt = prompt, images = images,
-    resume = resumed and st.session or nil, permissions = setting("permissions", "full"),
-    command = o.command or o.executable, env = o.env, mode = o.mode, keep_runs = setting("keep_runs", false),
-    native_tools = sid ~= nil and mode == "native",
-  })
-  write_json(dir .. "/tools.json", sid and bone_tools(req.tools, mode) or {})
+  spec.prompt, spec.images, spec.resume = prompt, images, resumed and st.session or nil
+  write_json(dir .. "/spec.json", spec)
+  write_json(dir .. "/tools.json", tools)
   local run = { dir = dir, kind = kind, sid = sid, offset = 0, open = {}, order = {}, cache = {}, approvals = {},
-    approved = {}, bone_calls = {}, recorded = {}, usage = {}, keys = keys_of(history) }
+    approved = {}, bone_calls = {}, recorded = {}, usage = {}, keys = keys_of(history), same = same }
   if sid then
     runs[sid] = run
     sessions[sid] = { backend = backend, session = resumed and st.session or nil, keys = resumed and st.keys or nil,
@@ -281,7 +308,6 @@ end
 
 local function finish(run, history, answered)
   if run.sid then
-    runs[run.sid] = nil
     local st = sessions[run.sid]
     if st then
       st.keys = keys_of(history)
@@ -289,6 +315,21 @@ local function finish(run, history, answered)
       st.used_at = os.time()
       save()
     end
+    if answered and not closing then
+      idled = idled + 1
+      run.idle, run.idle_at = true, idled
+      local idle = {}
+      for _, r in pairs(runs) do
+        if r.idle then idle[#idle + 1] = r end
+      end
+      table.sort(idle, function(a, b) return a.idle_at > b.idle_at end)
+      for i = IDLE_RUNS + 1, #idle do
+        runs[idle[i].sid] = nil
+        stop(idle[i])
+      end
+      return
+    end
+    runs[run.sid] = nil
   end
   stop(run)
 end
@@ -349,11 +390,33 @@ end
 local function pump(run, history, emit)
   if run.final then
     local text = run.final
+    run.final = nil
     finish(run, history, true)
     return { content = text ~= "" and text or "(done)", tool_calls = {}, usage = usage_of(run) }
   end
   local state = { text = "", reasoning = "" }
+  local function take(ev, pos)
+    local result = handle(run, ev, state, emit)
+    run.offset = pos
+    if not result then return nil end
+    if state.failed then finish(run, history); error(state.failed, 0) end
+    if state.done then finish(run, history, true) end
+    return result
+  end
   while true do
+    local url = STREAM and read_file(run.dir .. "/url") or ""
+    if url ~= "" then
+      local ok, s = pcall(bone.http_stream, { url = url .. "?from=" .. run.offset })
+      while ok and s and s.status == 200 do
+        local got, data = pcall(s.next, s)
+        if not got or not data then break end
+        local pos, line = data:match("^(%d+) (.*)$")
+        local parsed, ev = pcall(bone.json.decode, line or "")
+        local result = parsed and type(ev) == "table" and take(ev, tonumber(pos))
+        if result then s:close(); return result end
+      end
+      if ok and s then s:close() end
+    end
     local r = bone.system("python3 -I " .. quote(RUNNER) .. " wait " .. quote(run.dir) .. " " .. run.offset .. " 2000",
       { timeout = 15000 })
     if not r then
@@ -366,15 +429,8 @@ local function pump(run, history, emit)
     for line in body:gmatch("[^\n]*\n") do
       pos = pos + #line
       local ok, ev = pcall(bone.json.decode, line)
-      if ok and type(ev) == "table" then
-        local result = handle(run, ev, state, emit)
-        if result then
-          run.offset = pos
-          if state.failed then finish(run, history); error(state.failed, 0) end
-          if state.done then finish(run, history, true) end
-          return result
-        end
-      end
+      local result = ok and type(ev) == "table" and take(ev, pos)
+      if result then return result end
     end
     run.offset = tonumber(offset)
     if alive == "0" and body == "" then
@@ -397,8 +453,8 @@ local function complete(kind, req, emit)
   if ok then
     answer(run, seen, last, history)
   else
-    if run then runs[sid] = nil; stop(run) end
-    run = start(kind, sid, req, table.concat(system, "\n\n"), history)
+    if run then runs[sid] = nil end
+    run = start(kind, sid, req, table.concat(system, "\n\n"), history, run)
     if not run then return nil end
   end
   return pump(run, history, emit)
@@ -437,6 +493,16 @@ bone.tool.register {
   end,
 }
 
+bone.on_shutdown(function()
+  closing = true
+  for sid, run in pairs(runs) do
+    if run.idle then
+      runs[sid] = nil
+      stop(run)
+    end
+  end
+end)
+
 bone.hook("system", function(ev)
   cwds[ev.session_id] = ev.cwd
 end)
@@ -444,7 +510,7 @@ end)
 bone.hook("turn_end", function(ev)
   cwds[ev.session_id] = nil
   local run = runs[ev.session_id]
-  if not run then return end
+  if not run or run.idle then return end
   runs[ev.session_id] = nil
   stop(run)
   local natives = {}
@@ -474,6 +540,10 @@ local defaults = {
   codex_native = { type = "codex_native", model = "default" },
 }
 local OVERHEAD = { claude_native = 1500, codex_native = 3500 }
+for name, entry in pairs(defaults) do
+  if type(models[name]) == "table" then entry.models = models[name] end
+  bone.config.providers[name] = bone.config.providers[name] or entry
+end
 bone.on_ready(function()
   local own, only = 0, nil
   for name in pairs(bone.config.providers) do
@@ -481,10 +551,9 @@ bone.on_ready(function()
   end
   local limit = tonumber(bone.settings.get("compact.limit")) or tonumber((bone.config.compact or {}).limit)
   for name, entry in pairs(defaults) do
-    if not bone.config.providers[name] then
-      if limit and limit > OVERHEAD[name] then entry.compact_limit = limit - OVERHEAD[name] end
-      if type(models[name]) == "table" then entry.models = models[name] end
-      bone.config.providers[name] = entry
+    bone.config.providers[name] = bone.config.providers[name] or entry
+    if bone.config.providers[name] == entry and limit and limit > OVERHEAD[name] then
+      entry.compact_limit = limit - OVERHEAD[name]
     end
   end
   local saved = bone.settings.get("provider")

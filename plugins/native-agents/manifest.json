@@ -1,6 +1,6 @@
 {
   "title": "Native Agents",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Run chats through Claude Code, Codex or any ACP agent with their own agent loop and tools, while Bone keeps the transcript, its tools, approvals and subagents",
   "capabilities": [
     "provider",
@@ -38,6 +38,13 @@
       "type": "boolean",
       "default": true,
       "desc": "Give the agent Bone's other tools (subagent, canvas, web search, plugins) over MCP"
+    },
+    {
+      "key": "idle_minutes",
+      "label": "Keep agents running",
+      "type": "integer",
+      "default": 10,
+      "desc": "Minutes a chat's agent stays running after a turn, so the next message reaches it at once instead of restarting and resuming it; 0 stops it after each turn"
     },
     {
       "key": "keep_runs",

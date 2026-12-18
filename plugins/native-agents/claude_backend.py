@@ -120,11 +120,11 @@ class Claude:
         self.pending = set()
         self.sent = 0
         self.consumed = 0
-        self.results = 0
         self.failure = None
         self.closed = False
         self.texted = False
         self.gap = False
+        self.idle_at = None
 
     def write(self, message):
         with self.write_lock:
@@ -138,6 +138,7 @@ class Claude:
 
     def prompt(self, text):
         self.sent += 1
+        self.idle_at = None
         images = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}
                   for data in self.r.take_images()]
         self.write({"type": "user", "message": {"role": "user", "content": images + [{"type": "text", "text": text}]}})
@@ -209,7 +210,6 @@ class Claude:
                     "request_id": event.get("request_id"), "response": response}})
 
     def on_result(self, event):
-        self.results += 1
         if event.get("is_error") or event.get("subtype") not in (None, "success"):
             self.failure = str(event.get("result") or event.get("subtype") or "Claude Code failed")
             status = event.get("api_error_status")
@@ -223,8 +223,14 @@ class Claude:
                 self.failure = "Anthropic's servers are overloaded right now: send the message again in a minute"
         with self.write_lock:
             self.send_steers()
-            if self.consumed >= self.sent:
+            if self.consumed < self.sent:
+                return
+            if self.failure:
                 self.close()
+            else:
+                self.texted = False
+                self.idle_at = time.monotonic()
+                self.r.emit({"t": "done"})
 
     def handle(self, event):
         kind = event.get("type")
@@ -250,7 +256,10 @@ class Claude:
 
     def forward_steers(self):
         while not self.closed:
-            self.send_steers()
+            with self.write_lock:
+                self.send_steers()
+                if self.r.idle_over(self.idle_at):
+                    self.close()
             time.sleep(0.3)
 
     def run(self):
@@ -270,7 +279,7 @@ class Claude:
         code = self.proc.wait()
         if self.failure:
             raise RuntimeError("Claude Code: " + self.failure)
-        if code != 0 or self.results == 0:
+        if self.idle_at is None:
             with open(self.stderr_path, errors="replace") as f:
                 said = " ".join(f.read().split())[-600:]
             what, step = (("was killed by signal " + str(-code), "send the message again") if code < 0 else

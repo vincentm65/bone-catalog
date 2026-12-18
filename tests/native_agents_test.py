@@ -234,9 +234,15 @@ with tempfile.TemporaryDirectory(prefix='bone3-native-test-') as raw:
 
         outcome, messages = turn(sid, 'again')
         assert outcome['status'] == 'completed', outcome
-        assert 'resumed=' + session in messages[-1]['content'], messages[-1]
-        assert calls()[-1] == {'session': session, 'resume': session, 'prompt': 'again', 'tools': ''}, calls()[-1]
+        assert 'session=%s resumed=none' % session in messages[-1]['content'], messages[-1]
+        assert calls()[-1] == {'session': session, 'resume': None, 'prompt': 'again', 'tools': ''}, calls()[-1]
 
+        assert len(runs()) == 1, runs()
+        rpc('core/reload', {})
+        stopped = time.monotonic() + 5
+        while runs() and time.monotonic() < stopped:
+            time.sleep(0.1)
+        assert not runs(), 'a core reload must stop idle runs'
         rpc('settings/set', {'path': 'native-agents.tools', 'value': 'native'})
         rpc('settings/set', {'path': 'native-agents.permissions', 'value': 'bone'})
         outcome, messages = turn(sid, 'APPROVE')
@@ -288,8 +294,14 @@ with tempfile.TemporaryDirectory(prefix='bone3-native-test-') as raw:
             assert 'resumed=none' in messages[-1]['content'] and first['prompt'].endswith('hi'), (provider, first, messages[-1])
             outcome, messages = turn(backend, 'again')
             assert outcome['status'] == 'completed', (provider, outcome)
-            assert calls()[-1] == {'session': first['session'], 'resume': first['session'], 'prompt': 'again'}, (provider, calls()[-1])
-            assert 'resumed=' + first['session'] in messages[-1]['content'], (provider, messages[-1])
+            assert calls()[-1] == {'session': first['session'], 'resume': None, 'prompt': 'again'}, (provider, calls()[-1])
+            rpc('settings/set', {'path': 'native-agents.idle_minutes', 'value': 0})
+            for prompt in ('third', 'fourth'):
+                outcome, messages = turn(backend, prompt)
+                assert outcome['status'] == 'completed', (provider, outcome)
+                assert calls()[-1] == {'session': first['session'], 'resume': first['session'], 'prompt': prompt}, (provider, calls()[-1])
+                assert 'resumed=' + first['session'] in messages[-1]['content'], (provider, messages[-1])
+            rpc('settings/set', {'path': 'native-agents.idle_minutes', 'value': 10})
     finally:
         process.stdin.close()
         process.wait(timeout=20)

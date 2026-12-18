@@ -9,11 +9,15 @@ import threading
 import time
 import traceback
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_LIMIT = 30000
 STOP_GRACE = 3
 MODELS_TIMEOUT = 45
+IDLE_POLL = 0.3
+EVENT_POLL = 0.05
+KEEPALIVE = 5
 
 
 def read_json(path, default=None):
@@ -46,6 +50,16 @@ def append_event(run_dir, event):
         os.write(fd, line)
     finally:
         os.close(fd)
+
+
+def read_from(path, offset):
+    try:
+        with open(path, "rb") as f:
+            f.seek(offset)
+            data = f.read()
+    except OSError:
+        return b""
+    return data[: data.rfind(b"\n") + 1]
 
 
 def clip(text, limit=OUTPUT_LIMIT):
@@ -172,6 +186,32 @@ class Run:
             images, self.images = self.images, []
         return images
 
+    def close_inbox(self):
+        inbox = os.path.join(self.dir, "inbox")
+        with self.lock:
+            try:
+                os.rename(inbox, inbox + ".closed")
+                waiting = [n for n in os.listdir(inbox + ".closed") if n.endswith(".json") and n not in self.inbox_seen]
+            except OSError:
+                return True
+            if waiting:
+                os.rename(inbox + ".closed", inbox)
+            return not waiting
+
+    def idle_over(self, since):
+        return since is not None and time.monotonic() - since >= (self.spec.get("idle") or 0) and self.close_inbox()
+
+    def next_prompt(self):
+        self.emit({"t": "done"})
+        since = time.monotonic()
+        while True:
+            texts = self.steers()
+            if texts:
+                return "\n\n".join(texts)
+            if self.idle_over(since):
+                return None
+            time.sleep(IDLE_POLL)
+
     def mcp_server(self):
         return {"name": "bone", "command": sys.executable,
                 "args": ["-I", os.path.join(HERE, "runner.py"), "mcp", self.dir]}
@@ -244,6 +284,48 @@ def watch_owner(owner):
         time.sleep(1)
 
 
+def serve_events(run_dir):
+    token = uuid.uuid4().hex
+    path = os.path.join(run_dir, "events.jsonl")
+
+    class Events(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            route, _, offset = self.path.partition("?from=")
+            if route != "/" + token or not offset.isdigit():
+                self.send_error(404)
+                return
+            offset, quiet = int(offset), 0
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            try:
+                while True:
+                    data = read_from(path, offset)
+                    if not data and quiet < KEEPALIVE:
+                        time.sleep(EVENT_POLL)
+                        quiet += EVENT_POLL
+                        continue
+                    out = b""
+                    for line in data.split(b"\n")[:-1]:
+                        offset += len(line) + 1
+                        out += b"data: %d %s\n\n" % (offset, line)
+                    self.wfile.write(out or b":\n\n")
+                    self.wfile.flush()
+                    quiet = 0
+            except OSError:
+                pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Events)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    with open(os.path.join(run_dir, "url.tmp"), "w") as f:
+        f.write("http://127.0.0.1:%d/%s" % (server.server_address[1], token))
+    os.replace(os.path.join(run_dir, "url.tmp"), os.path.join(run_dir, "url"))
+
+
 def serve(run_dir, owner):
     if os.getpgrp() != os.getpid():
         os.setsid()
@@ -254,11 +336,13 @@ def serve(run_dir, owner):
     threading.Thread(target=watch_owner, args=(owner,), daemon=True).start()
     try:
         try:
+            serve_events(run_dir)
             cwd = run.spec.get("cwd")
             if cwd and not os.path.isdir(cwd):
                 raise RuntimeError("the chat's folder " + cwd + " no longer exists: start the chat in a folder that exists")
             load_backend(run.spec["backend"]).run(run)
-            run.emit({"t": "done"})
+            if run.spec.get("idle"):
+                raise SystemExit(0)
         except Exception as e:
             traceback.print_exc()
             run.emit({"t": "error", "message": one_line(str(e) or type(e).__name__, 2000)})
@@ -267,6 +351,8 @@ def serve(run_dir, owner):
     except SystemExit:
         if not run.spec.get("keep_runs"):
             shutil.rmtree(run_dir, ignore_errors=True)
+        elif os.path.exists(os.path.join(run_dir, "pid")):
+            os.remove(os.path.join(run_dir, "pid"))
         raise
 
 
@@ -284,21 +370,11 @@ def alive(run_dir):
 def wait(run_dir, offset, timeout_ms):
     path = os.path.join(run_dir, "events.jsonl")
     deadline = time.time() + timeout_ms / 1000
-    data = b""
     while True:
-        try:
-            with open(path, "rb") as f:
-                f.seek(offset)
-                data = f.read()
-        except OSError:
-            data = b""
-        end = data.rfind(b"\n")
-        if end >= 0 or time.time() >= deadline:
+        data = read_from(path, offset)
+        if data or time.time() >= deadline or not alive(run_dir):
             break
-        if not alive(run_dir):
-            break
-        time.sleep(0.05)
-    data = data[: end + 1] if end >= 0 else b""
+        time.sleep(EVENT_POLL)
     sys.stdout.write("%d %d\n" % (offset + len(data), 1 if alive(run_dir) else 0))
     sys.stdout.write(data.decode(errors="replace"))
 

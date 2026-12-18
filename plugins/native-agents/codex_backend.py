@@ -452,8 +452,11 @@ def run(r):
         codex.initialize()
         r.session(codex.open_thread())
         prompt = r.spec.get("prompt") or ""
-        while prompt:
+        while prompt is not None:
             codex.run_turn(prompt)
-            prompt = "\n\n".join(codex.queued + r.steers())
+            more = codex.queued + r.steers()
+            if not more:
+                codex.tail = ""
+            prompt = "\n\n".join(more) if more else r.next_prompt()
     finally:
         r.stop_child(codex.proc, codex.close)
