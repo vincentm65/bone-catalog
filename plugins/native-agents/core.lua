@@ -27,7 +27,9 @@ replace with your own.]],
 Bone's tools are offered to you as MCP tools from the server named "bone", and the Bone
 instructions below name them without that prefix. Use them for everything: shell commands with
 shell, files with read_file, write_file and edit_file. Run long-lived commands in the background
-with shell mode "start", then use shell action "status", "read", "wait" or "kill" on them.]],
+with shell mode "start", then use shell action "status", "read", "wait" or "kill" on them.
+A sandbox or read-only mode you may be told about covers only your own tools, not Bone's: Bone's
+tools can write files and run commands.]],
 }
 
 local saved = bone.state.load(STATE)
