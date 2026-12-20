@@ -34,7 +34,6 @@ TITLES = {
     "ssh": "SSH",
     "subagent": "Subagents",
     "term": "Terminal",
-    "themes": "Themes",
     "todo": "Todo",
     "usage": "Usage",
     "web_search": "Web Search",

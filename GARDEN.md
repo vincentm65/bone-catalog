@@ -73,7 +73,7 @@ beds. The scan covers everything.
 | Bed | Scope |
 |---|---|
 | agents | `plugins/`: subagent, claude-code, codex, grok, mcp, skill, behavior, goal, todo, review, fork, recap, ask_user, context, usage, chat-titler, prompt-suggestions, idle_compact |
-| tools | `plugins/`: files, md, git-diff, term, shell, ssh, windows, web_search, themes |
+| tools | `plugins/`: files, md, git-diff, term, shell, ssh, windows, web_search |
 | tuis | `tuis/` |
 | infra | `tests/`, the root scripts, `README.md`, every package's `README.md` and `manifest.json` |
 
