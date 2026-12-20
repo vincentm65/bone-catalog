@@ -68,6 +68,11 @@ assert(band[2].text == "make tests pass" and band[2].truncate)
 assert(band[3].text == "turn 7 · 1m" and band[3].tone == "dim")
 assert(band[4].text == "check ✗" and band[4].tone == "error")
 assert(tui.clocks.refresh == 1 and tui.clocks.invalidate == 0)
+local stopped
+bone.cmd = setmetatable({}, { __call = function(_, text) stopped = text end })
+assert(band[5].kind == "button" and band[5].label == "Stop")
+band[5].on_press()
+assert(stopped == "/goal stop")
 
 tui.events["turn/finished"]({ session_id = "s1" })
 local again = tui.requests[#tui.requests]
@@ -83,8 +88,8 @@ panel = show(gui, goal)
 assert(panel.spec.size == 1)
 assert(gui.clocks.refresh == 0 and gui.clocks.invalidate == 0)
 band = panel.spec.view()
-assert(band[3].text == "turn 7 · 1m")
+assert(band[3].text == "turn 7 · 1m" and band[5].kind == "button")
 assert(gui.clocks.invalidate == 1 and gui.clocks.ms == 30000 and gui.clocks.refresh == 0)
 assert(gui.commands.goal and gui.commands.goal.spec.desc:find("/goal", 1, true))
 
-print("goal: one band view, 30s redraw in each frontend and completion hide passed")
+print("goal: one band view with a Stop button, 30s redraw in each frontend and completion hide passed")

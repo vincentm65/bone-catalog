@@ -39,8 +39,8 @@ It ends when:
 There is no limit on rounds. In the terminal and the desktop app, a band
 under the chat shows the running goal and its round:
 `◎ make the parser tests pass  turn 7  12m`.
-It redraws every 30 seconds while the goal is running. The band does not
-take the pointer.
+It redraws every 30 seconds while the goal is running. The band has a Stop
+button, which runs `/goal stop`.
 
 ## Isolation
 

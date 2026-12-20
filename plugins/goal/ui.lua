@@ -46,6 +46,7 @@ local function band()
     { kind = "text", text = (g.text:gsub("%s+", " ")), truncate = true },
     { kind = "text", text = "turn " .. (g.turns + 1) .. " · " .. elapsed(g), tone = "dim" },
     g.check_ok == false and { kind = "text", text = "check ✗", tone = "error" } or nil,
+    { kind = "button", label = "Stop", on_press = function() bone.cmd("/goal stop") end },
   }
 end
 

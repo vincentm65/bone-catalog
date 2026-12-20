@@ -591,7 +591,7 @@
     "name": "goal",
     "title": "Goal",
     "kind": "plugin",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "description": "Keep a chat working on an objective, turn after turn, until it is done: /goal <objective>. A status band shows it in the terminal and the desktop app.",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -601,7 +601,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "cf8f77e164d70d360fdb4e4748acd73711b128991f37ca865bc7e63abc1e043f"
+        "sha256": "282c72c7080ec0441bcff6f8ebde2349831371bae3471b924e512a0bcde73520"
       },
       {
         "path": "core.lua",
@@ -609,11 +609,11 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "a2c782225b36ca02b6061dd958b24bd3d86e5a45c61f714bebe5e07cef718737"
+        "sha256": "fd44598803b6e6f25ac83db50a7e8f0f1562c3a9344792ab0de6d5bc8972cb32"
       },
       {
         "path": "ui.lua",
-        "sha256": "455e8ee3b9645131eb7c612ca250ec07a81e3e2d6971aeb3d69df47923652cae"
+        "sha256": "0544c46b625c405f114182144cb5f4c8f2ab6fc7694d3d468fa4ef033a85ee6c"
       }
     ]
   },
