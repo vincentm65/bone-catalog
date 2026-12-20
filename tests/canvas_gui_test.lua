@@ -1,4 +1,4 @@
-package.path = "plugins/canvas/lua/?.lua;" .. package.path
+package.path = "plugins/canvas/lua/?.lua;plugins/canvas/lua/?/init.lua;" .. package.path
 
 local HL = {
   Normal = { fg = "#dddddd", bg = "#0a0a0a" },
@@ -398,5 +398,9 @@ for _, key in ipairs({ "ctrl+enter", "ctrl+s" }) do
   eq(field.on_key(key), true, "multiline takes " .. key)
   eq(notes:get("saved"), text, "multiline submits the latest text")
 end
+
+local shown = require("canvas").node({ text = "hello" }, 320)
+eq(shown and shown.direction, "column", "node renders a view for embedding")
+eq(require("canvas").node("x", 320), nil, "node needs a view")
 
 print("canvas gui: ok")

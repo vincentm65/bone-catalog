@@ -1625,9 +1625,12 @@ reg('flow', {props = {nodes = {}, edges = {}}, own = {width = true, height = tru
       e.oi, e.ii = outs[e.a.id], ins[e.b.id]
     end
   end
-  local shapes = {}
+  local shapes, reach = {}, 0
   for _, e in ipairs(edges) do
     local c = e.tone or 'dim'
+    if e.label then
+      reach = max(reach, (e.lane and e.lx + 2 or e.b.x + e.b.w * (e.ii or 1) / ((ins[e.b.id] or 0) + 1) + 2) + len(e.label))
+    end
     if e.lane then
       local y1, y2 = e.a.y + 1.5, e.b.y + 1.5
       shapes[#shapes + 1] = Poly({{e.a.x + e.a.w, y1}, {e.lx + 0.5, y1}, {e.lx + 0.5, y2}, {e.b.x + e.b.w + 1, y2}}, c, nil, false)
@@ -1647,7 +1650,7 @@ reg('flow', {props = {nodes = {}, edges = {}}, own = {width = true, height = tru
     shapes[#shapes + 1] = R(n.x, n.y, n.w, 3, nil, {stroke = c, radius = 0.5, on_click = n.action, tooltip = n.action and esc(n.label) or nil})
     shapes[#shapes + 1] = Tx(n.text, n.x + n.w / 2, n.y + 1, n.current and 'accent' or (n.tone and n.tone ~= 'dim' and n.tone or 'normal'), 'center')
   end
-  return {draw = shapes, width = cw + (lanes > 0 and (3 + lanes * 2) or 0) + 1, height = maxrank * 6 + 3,
+  return {draw = shapes, width = max(cw + (lanes > 0 and (3 + lanes * 2) or 0) + 1, ceil(reach) + 1), height = maxrank * 6 + 3,
     native = {is = 'plot', kind = 'flow'}}
 end})
 

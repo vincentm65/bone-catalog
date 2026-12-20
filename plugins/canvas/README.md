@@ -11,7 +11,7 @@ One plugin with these parts:
   form when `wait` is set, keeps state per chat, and serves the `canvas.*` RPCs
   (submit, sync, load, global stores, saved apps).
 - `tui.lua` / `gui.lua`: one line each, starting the app for that frontend.
-- `lua/canvas/`: `init.lua` (public API: `handler`, `component`), `expr.lua`
+- `lua/canvas/`: `init.lua` (public API: `handler`, `component`, `lines`, `node`), `expr.lua`
   (expressions), `runtime.lua` (state, computed, watch, sources), `actions.lua`,
   `expand.lua` (spec to resolved tree), `stdlib.lua` (built-in components),
   `demo.lua`, `tui.lua` and `gui.lua` (renderers), `app.lua` (chat cards, sidebar,
@@ -75,11 +75,28 @@ An update in place keeps what the user set: `{id, state: {"a.b": v}, append: {..
 Read a canvas with `{id, read: true}`. Run its `on[event]` with `{id, emit, data}`.
 Open a saved app with `{app: "name", state: {...}}`.
 
+## Embedding
+
+Other plugins draw a view without a canvas around it, for display only (no
+sources, events or actions):
+
+```lua
+local ok, canvas = pcall(require, "canvas")
+local rows = canvas.lines({ chart = "bar", items = { 3, 5 } }, 40)
+local node = canvas.node({ view = {...}, state = {...} }, 360)
+```
+
+`lines(spec, width)` returns terminal rows of `{text, group}` spans and
+`node(spec, width_px)` a desktop node. `spec` is a view node, a list of nodes,
+or `{view, state, computed, components}`. Both return `nil, error` for a bad spec.
+
 ## Limits
 
 - 512 KB per spec, 2000 nodes, nesting 24 deep. Up to 300 canvases and 100 saved
   apps; the global store is 64 KB.
-- Terminal charts are drawn in characters and do not animate.
+- Terminal charts are drawn in characters and do not animate. In a `draw` (and
+  `flow`), straight lines and box outlines use box-drawing characters, which
+  join where they meet; curves and diagonals use braille dots.
 - Tooltips are desktop only; the terminal shows values on click.
 
 ## Testing

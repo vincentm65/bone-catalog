@@ -73,7 +73,7 @@
     "name": "canvas",
     "title": "Canvas",
     "kind": "plugin",
-    "version": "2.0.0",
+    "version": "2.2.0",
     "description": "The agent builds small live or interactive apps (stats, tables, charts, forms, dashboards) from a JSON spec, shown in the chat, the sidebar or a popup, in the terminal and the desktop app",
     "min_bone_version": "3.0.16",
     "capabilities": [
@@ -89,7 +89,7 @@
       },
       {
         "path": "README.md",
-        "sha256": "bc1aaf139b7e85706bdc074a79ab4a948e27424e291d405abf7ed05120b344bf"
+        "sha256": "8fc65bdde99c70b7dafd95da0f6b8a67958bb745144390956564d479f2ebe786"
       },
       {
         "path": "core.lua",
@@ -125,7 +125,7 @@
       },
       {
         "path": "lua/canvas/init.lua",
-        "sha256": "ca72780a4ce2f608e398b833c75a983634e21299cae7c4e1d1e9c748632da7e9"
+        "sha256": "0ad60c54468d7e590c0ea90b2e979aaf4c74367371a6d76f05ccc8076a86b2ae"
       },
       {
         "path": "lua/canvas/patch.lua",
@@ -141,7 +141,7 @@
       },
       {
         "path": "lua/canvas/stdlib.lua",
-        "sha256": "89b1deb476332ba935351fa1c8122e5c69074bb49c00ba6ba5d9db29d1f51eac"
+        "sha256": "ad9f8b462abad27ab4434cfbd69025970d8cab3410dc5a30734026e901aff190"
       },
       {
         "path": "lua/canvas/style.lua",
@@ -149,11 +149,11 @@
       },
       {
         "path": "lua/canvas/tui.lua",
-        "sha256": "4e6701880124bfa4aabf45b71a253aa0fec3543e268415e3f7f6e0952d7ca893"
+        "sha256": "43d69ca9d7eed555ad2f271e88a049b1378258ebd89a882767f33c97f7e732db"
       },
       {
         "path": "manifest.json",
-        "sha256": "061aeecae0242cd27f3b592d95cda26714c63cbbf5c7922e650b471e98fa848d"
+        "sha256": "821a98b77e9e36087afbc59a95a810420890c0f52354eb95c4820759989232e4"
       },
       {
         "path": "tui.lua",

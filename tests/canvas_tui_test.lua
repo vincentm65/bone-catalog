@@ -1,4 +1,4 @@
-package.path = "plugins/canvas/lua/?.lua;" .. package.path
+package.path = "plugins/canvas/lua/?.lua;plugins/canvas/lua/?/init.lua;" .. package.path
 
 local hl = {}
 
@@ -409,8 +409,10 @@ end
 
 do
   local lines = render(draw_root({ { shape = "line", x1 = 0, y1 = 0, x2 = 3, y2 = 0 } }, 4, 1), 4)
-  eq("braille horizontal line", line_text(lines, 1), br(9) .. br(9) .. br(9) .. br(1))
-  eq("braille line group", (select(2, cell(lines, 1, 1))), "Accent")
+  eq("straight line in box characters", line_text(lines, 1), "────")
+  eq("line group", (select(2, cell(lines, 1, 1))), "Accent")
+  lines = render(draw_root({ { shape = "line", x1 = 0, y1 = 0, x2 = 3, y2 = 2 } }, 4, 3), 4)
+  ok("a diagonal line stays braille", braille_count(lines) > 0)
 end
 
 do
@@ -424,7 +426,15 @@ do
   ok("rect outline corner is drawn", cell(lines, 3, 3) ~= " ")
   ok("rect outline stays inside its box", cell(lines, 4, 4) == " ")
   ok("rect outline corner is drawn", (cell(lines, 1, 1)) ~= " ")
-  eq("rect outline has no blocks", braille_count(lines) > 0, true)
+  eq("rect outline in box characters", line_text(lines, 1):sub(1, 9), "┌─┐")
+  eq("rect outline has no braille", braille_count(lines), 0)
+  lines = render(draw_root({
+    { shape = "rect", x = 0, y = 0, w = 3, h = 3, radius = 1 },
+    { shape = "line", x1 = 3, y1 = 1, x2 = 5, y2 = 1 },
+    { shape = "rect", x = 5, y = 0, w = 3, h = 3 },
+  }, 8, 3), 8)
+  eq("rounded corners and a joined line", line_text(lines, 2), "│ │──┤ │")
+  eq("rounded top", line_text(lines, 1), "╭─╮  ┌─┐")
 end
 
 do
@@ -908,6 +918,23 @@ do
   T.key(rt, ui, "down")
   eq("down wraps", ui.cursor, 1)
   ok("unmapped key is not handled", not T.key(rt, ui, "z"))
+end
+
+do
+  local C = require("canvas")
+  local lines = C.lines({ view = { text = "{= n} cats" }, state = { n = 3 } }, 20)
+  ok("lines renders a view with state", lines and lines[1][1][1]:find("3 cats", 1, true))
+  lines = C.lines({ { text = "a" }, { text = "b" } }, 10)
+  eq("lines takes a list of nodes", #lines, 2)
+  local none, err = C.lines({ view = { text = "{= (}" } }, 10)
+  ok("a bad spec gives an error", none == nil and type(err) == "string")
+  lines = C.lines({ view = { flow = true, nodes = { { id = "a", label = "canvas" }, { id = "b", label = "ask" } },
+    edges = { { from = "a", to = "b", label = "lines/node" } } } }, 40)
+  local all = {}
+  for r = 1, #lines do all[r] = line_text(lines, r) end
+  all = table.concat(all, "\n")
+  ok("a flow edge label is not cut", all:find("lines/node", 1, true) ~= nil)
+  ok("a flow draws in box characters", all:find("╭", 1, true) ~= nil and braille_count(lines) == 0)
 end
 
 print(string.format("canvas tui: %d checks, %d failed", checks, fails))

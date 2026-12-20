@@ -1,6 +1,6 @@
 {
   "title": "Canvas",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "description": "The agent builds small live or interactive apps (stats, tables, charts, forms, dashboards) from a JSON spec, shown in the chat, the sidebar or a popup, in the terminal and the desktop app",
   "capabilities": ["tool", "ui", "command", "system"],
   "min_bone_version": "3.0.16"

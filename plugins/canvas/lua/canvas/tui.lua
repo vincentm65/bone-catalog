@@ -855,11 +855,68 @@ local function utf8char(cp)
 end
 
 local function canvas(cw, ch)
-  local G = { cw = cw, ch = ch, X = cw * 2, Y = ch * 4, bits = {}, grp = {}, prio = {}, over = {} }
+  local G = { cw = cw, ch = ch, X = cw * 2, Y = ch * 4, bits = {}, grp = {}, prio = {}, over = {}, box = {} }
   for y = 0, ch - 1 do
-    G.bits[y], G.grp[y], G.prio[y], G.over[y] = {}, {}, {}, {}
+    G.bits[y], G.grp[y], G.prio[y], G.over[y], G.box[y] = {}, {}, {}, {}, {}
   end
   return G
+end
+
+local UP, RIGHT, DOWN, LEFT = 1, 2, 4, 8
+local BOX = {
+  [1] = "╵", [2] = "╶", [3] = "└", [4] = "╷", [5] = "│", [6] = "┌", [7] = "├", [8] = "╴",
+  [9] = "┘", [10] = "─", [11] = "┴", [12] = "┐", [13] = "┤", [14] = "┬", [15] = "┼",
+}
+local ROUND = { [3] = "╰", [6] = "╭", [9] = "╯", [12] = "╮" }
+
+local function arm(G, cx, cy, m, stub, grp)
+  if cx < 0 or cy < 0 or cx >= G.cw or cy >= G.ch then return end
+  local b = G.box[cy][cx] or { m = 0, stub = 0 }
+  b.m, b.stub, b.grp = bit.bor(b.m, m), bit.bor(b.stub, stub), grp
+  G.box[cy][cx] = b
+  return b
+end
+
+local function seg(G, x1, y1, x2, y2, grp, open1, open2)
+  local horiz = y1 == y2
+  local p1, p2 = horiz and x1 or y1, horiz and x2 or y2
+  local lo, hi = open1, open2
+  if p1 > p2 then p1, p2, lo, hi = p2, p1, open2, open1 end
+  local back, fwd = horiz and LEFT or UP, horiz and RIGHT or DOWN
+  for v = p1, p2 do
+    local m = bit.bor(v > p1 and back or 0, v < p2 and fwd or 0)
+    local stub = bit.bor(v == p1 and lo and back or 0, v == p2 and hi and fwd or 0)
+    if horiz then arm(G, v, y1, m, stub, grp) else arm(G, x1, v, m, stub, grp) end
+  end
+end
+
+local function straight(raw)
+  if #raw < 2 then return false end
+  for i = 2, #raw do
+    if raw[i - 1][1] ~= raw[i][1] and raw[i - 1][2] ~= raw[i][2] then return false end
+  end
+  return true
+end
+
+local function box_poly(G, raw, closed, grp)
+  local n = #raw
+  local last = closed and n + 1 or n
+  for i = 2, last do
+    local a, b = raw[i - 1], raw[(i - 1) % n + 1]
+    local ax, ay, bx, by = floor(a[1]), floor(a[2]), floor(b[1]), floor(b[2])
+    if ax ~= bx or ay ~= by then
+      seg(G, ax, ay, bx, by, grp, not closed and i == 2, not closed and i == n)
+    end
+  end
+end
+
+local function box_char(b)
+  local m = b.m
+  for _, s in ipairs({ UP, RIGHT, DOWN, LEFT }) do
+    local perp = (s == UP or s == DOWN) and bit.bor(LEFT, RIGHT) or bit.bor(UP, DOWN)
+    if bit.band(b.stub, s) ~= 0 and bit.band(b.m, perp) == 0 then m = bit.bor(m, s) end
+  end
+  return b.round and ROUND[m] or BOX[m]
 end
 
 local function dot(G, px, py, grp, pr)
@@ -983,7 +1040,19 @@ function SHAPE.rect(G, s)
   local f, st = tone_group(s.fill), tone_group(s.stroke)
   if not f and not st then st = "Accent" end
   if f then fill_rect(G, x, y, w, h, f) end
-  if st then
+  local cx0, cy0, cx1, cy1 = floor(x), floor(y), ceil(x + w) - 1, ceil(y + h) - 1
+  if st and not G.plot and cx1 > cx0 and cy1 > cy0 then
+    seg(G, cx0, cy0, cx1, cy0, st)
+    seg(G, cx0, cy1, cx1, cy1, st)
+    seg(G, cx0, cy0, cx0, cy1, st)
+    seg(G, cx1, cy0, cx1, cy1, st)
+    if s.radius and num0(s.radius) > 0 then
+      for _, p in ipairs({ { cx0, cy0 }, { cx1, cy0 }, { cx0, cy1 }, { cx1, cy1 } }) do
+        local b = G.box[p[2]] and G.box[p[2]][p[1]]
+        if b then b.round = true end
+      end
+    end
+  elseif st then
     local x2, y2 = max(sx(x), sx(x + w) - 1), max(sy(y), sy(y + h) - 1)
     stroke(G, { { sx(x), sy(y) }, { x2, sy(y) }, { x2, y2 }, { sx(x), y2 } }, true, st, 3)
   end
@@ -994,6 +1063,8 @@ function SHAPE.line(G, s)
   local x1, y1, x2, y2 = num0(s.x1), num0(s.y1), num0(s.x2), num0(s.y2)
   if G.plot and s.color == "dim" and y1 == y2 then
     for x = x1, x2, 3 do dot(G, sx(x), sy(y1), "Dim", 0) end
+  elseif not G.plot and (y1 == y2 or x1 == x2) and (floor(x1) ~= floor(x2) or floor(y1) ~= floor(y2)) then
+    seg(G, floor(x1), floor(y1), floor(x2), floor(y2), tone_group(s.color) or "Accent", true, true)
   else
     plot_line(G, sx(x1), sy(y1), sx(x2), sy(y2), tone_group(s.color) or "Accent")
   end
@@ -1011,18 +1082,22 @@ function SHAPE.circle(G, s)
 end
 
 function SHAPE.poly(G, s)
-  local pts = {}
+  local pts, raw = {}, {}
   local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
   for i, p in ipairs(s.points or NOKIDS) do
     if i > MAX_POINTS then break end
     local px, py = num0(p[1]), num0(p[2])
-    pts[i] = { sx(px), sy(py) }
+    pts[i], raw[i] = { sx(px), sy(py) }, { px, py }
     x0, y0, x1, y1 = min(x0, px), min(y0, py), max(x1, px), max(y1, py)
   end
   if #pts == 0 then return nil end
   local f, col = tone_group(s.fill), tone_group(s.color)
   if f then fill_poly(G, pts, f) end
-  if col or not f then stroke(G, pts, s.closed == true, col or "Accent", f and 3 or 1) end
+  if not f and not G.plot and straight(raw) then
+    box_poly(G, raw, s.closed == true, col or "Accent")
+  elseif col or not f then
+    stroke(G, pts, s.closed == true, col or "Accent", f and 3 or 1)
+  end
   return x0, y0, x1 + 1, y1 + 1
 end
 
@@ -1154,9 +1229,12 @@ local function paint_draw(n, g, c, ix, iy, iw, ih)
   end
   for cy = 0, ch - 1 do
     for cx = 0, iw - 1 do
-      local o = G.over[cy][cx]
+      local o, b = G.over[cy][cx], G.box[cy][cx]
+      local bc = b and box_char(b)
       if o then
         put(g, ix + cx, iy + cy, o[1], mix(o[2]), c)
+      elseif bc then
+        put(g, ix + cx, iy + cy, bc, mix(b.grp), c)
       elseif G.bits[cy][cx] then
         put(g, ix + cx, iy + cy, utf8char(0x2800 + G.bits[cy][cx]), mix(G.grp[cy][cx]), c)
       end
