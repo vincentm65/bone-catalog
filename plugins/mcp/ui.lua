@@ -390,7 +390,10 @@ local function on_key(k)
     change(s, function(all) all[s.name].disabled = (not on) or nil end, (on and "enabled " or "disabled ") .. s.name)
   elseif k == "d" and s then
     st.confirm = function()
-      change(s, function(all) all[s.name] = nil end, "removed " .. s.name)
+      change(s, function(all)
+        all[s.name] = nil
+        if s.signed_in then bone.request("mcp/sign_out", { name = s.name }) end
+      end, "removed " .. s.name)
     end
   else
     -- Not ours: the window scrolls.
