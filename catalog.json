@@ -1004,7 +1004,7 @@
     "name": "ssh",
     "title": "SSH",
     "kind": "plugin",
-    "version": "3.0.0",
+    "version": "3.0.1",
     "description": "Open a desktop bone window on another machine over ssh, with saved connections, a form and connection tests",
     "min_bone_version": "3.0.7",
     "capabilities": [
@@ -1027,11 +1027,11 @@
       },
       {
         "path": "lua/ssh/dialog.lua",
-        "sha256": "5b62df21eb53ee3bf22b912d7b80f4933a14cc8e5186bc05a73933b5e34afdd1"
+        "sha256": "27615c36141009f5e2d06f8d0fbb7ef10e590a49d021656541a93bcaaf63c726"
       },
       {
         "path": "manifest.json",
-        "sha256": "683a31ecb2a15b4bb0b6584fb6e5f0b118a88e7d01c986e1b327e6a779833ab1"
+        "sha256": "a4e5b67bf4dbba2d07adeb155300c9ed25a528c2ad90f8da6c7c6d2b10dc103d"
       },
       {
         "path": "ssh_window.py",

@@ -411,7 +411,7 @@ function M.open(opts)
     end
     local list = rows()
     if st.ask then
-      if k == "y" or k == "enter" then st.ask.yes() return true end
+      if k == "y" then st.ask.yes() return true end
       if k == "n" or k == "esc" then st.ask = nil; refresh() return true end
       return true
     end
