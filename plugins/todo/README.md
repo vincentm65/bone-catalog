@@ -14,8 +14,8 @@ a fork keeps its parent's list. The terminal and the desktop app both show
 that chat's list in a drawer across the bottom, one checklist view drawn by
 each: in the terminal a blank row above the title and progress count, in the
 desktop app a card with the same title, above the prompt. It
-hides when the list is empty or every item is completed. `/todo` shows an
-unfinished list again. The drawer is as tall as the list, up to the panel
+hides when the list is empty or every item is completed. `/todo clear` hides it
+until the next `todo` call, and `/todo` shows it again. The drawer is as tall as the list, up to the panel
 cap of 10 rows. In the desktop app (and the phone app) the drawer starts
 collapsed to the current item and how many more there are ("▸ 3 more"):
 click it to show the whole list, and click any entry of the whole list to

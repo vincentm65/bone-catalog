@@ -4,6 +4,11 @@
 -- chats; /todo also syncs it manually.
 local STATE = { pending = "todo", in_progress = "active", completed = "done" }
 local panel
+local hidden = {}
+
+local function chat_id()
+  return (bone.chat.session() or {}).session_id or ""
+end
 
 -- The latest finished, successful todo call in this chat's history. A still
 -- running call is skipped, so the drawer keeps the previous list until the
@@ -12,8 +17,10 @@ local panel
 -- call first: if it is finished and successful it alone decides, and the whole
 -- history is walked only while a call is running or failed.
 local function scan(calls)
+  local floor = hidden[chat_id()] or 0
   for i = #calls, 1, -1 do
     local c = calls[i]
+    if c.index and c.index <= floor then return nil end
     if c.done then
       local args = c.arguments
       if not c.is_error and type(args) == "table" and type(args.items) == "table" then
@@ -103,4 +110,8 @@ end
 for _, event in ipairs({ "ready", "chat/shown", "submit", "tool/finished", "turn/finished" }) do
   bone.on(event, function() bone.defer(0, sync) end)
 end
-bone.cmd.create("todo", sync, { desc = "show this chat's unfinished todo list" })
+bone.cmd.create("todo", function(c)
+  local last = (bone.chat.items({ kind = "tool", name = "todo", last = 1 }) or {})[1]
+  hidden[chat_id()] = c.args == "clear" and last and last.index or nil
+  sync()
+end, { desc = "show this chat's unfinished todo list; /todo clear hides it until the model writes a new one" })

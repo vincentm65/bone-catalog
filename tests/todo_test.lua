@@ -5,9 +5,11 @@ bone = {
   tool = { register = function(spec) tools[spec.name] = spec end },
   hook = function() end,
   chat = {
+    session = function() return { session_id = current } end,
     items = function(opts)
       local out = {}
-      for _, c in ipairs(chats[current] or {}) do
+      for i, c in ipairs(chats[current] or {}) do
+        c.index = i
         local kind = c.kind or "tool"
         local name = c.name or "todo"
         local kind_ok = (not opts or not opts.kind) or kind == opts.kind
@@ -85,12 +87,12 @@ view = panel.spec.view()
 assert(view.items[2].text == "finished" and view.items[2].state == "done")
 current = "B"; assert(panel.spec.view() == nil and panel.hidden)
 events["turn/finished"]({ session_id = "B" }); assert(panel.hidden)
-current = "A"; events["/todo"](); assert(not panel.hidden)
+current = "A"; events["/todo"]({}); assert(not panel.hidden)
 -- Completion never resurrects the older unfinished list, including on draw/switch.
 chats.A[2].arguments.items[1].status = "completed"
 assert(panel.spec.view() == nil and panel.hidden)
 events["tool/finished"](); assert(panel.hidden)
-events["/todo"](); assert(panel.hidden)
+events["/todo"]({}); assert(panel.hidden)
 chats.A[#chats.A + 1] = call({ { text = "next", status = "pending" } })
 events["tool/finished"](); assert(not panel.hidden)
 assert(panel.title == "Todo 0/1" and panel.spec.view().items[1].state == "todo")
@@ -138,5 +140,12 @@ chats.A[#chats.A + 1] = call({ { text = "solo", status = "pending" } })
 view = panel.spec.view()
 assert(#view.items == 1 and view.items[1].text == "solo" and not view.items[1].on_press)
 bone.has_capability, bone.gui = nil, nil
+
+events["/todo"]({ args = "clear" }); assert(panel.hidden, "/todo clear hides the list")
+events["tool/finished"](); assert(panel.hidden, "and it stays hidden")
+events["/todo"]({}); assert(not panel.hidden, "/todo shows it again")
+events["/todo"]({ args = "clear" })
+chats.A[#chats.A + 1] = call({ { text = "fresh", status = "pending" } })
+events["tool/finished"](); assert(not panel.hidden, "a new list shows")
 
 print("todo: validation, per-chat isolation, title, completion hide, reopen, history window, running calls and GUI collapse passed")

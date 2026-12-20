@@ -1125,7 +1125,7 @@
     "name": "todo",
     "title": "Todo",
     "kind": "plugin",
-    "version": "1.5.1",
+    "version": "1.5.2",
     "description": "A checklist the model keeps for multi-step work, shown under that chat in the terminal and the desktop app",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -1135,7 +1135,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "9102ec5cd897f8af14ade3ec34985ee994fa69ce8f16d30dc4185b096fa59225"
+        "sha256": "1b07bd96a423d93251009956e2824a57ef03ae10deaf92cf14a326362ce789d6"
       },
       {
         "path": "core.lua",
@@ -1143,11 +1143,11 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "f04e01356812161e2acd30fd69ce40a9b1fcbc2163c419e437b11025f0feb3ca"
+        "sha256": "1e3014adb336d28302ebd34055dfdd0ac9a61b54f56b466d1a6a6b4e7f005973"
       },
       {
         "path": "ui.lua",
-        "sha256": "45399b9ac6476e1c9acaca858f0bd7ffb265db0949c01d0da634882e283a1557"
+        "sha256": "addb2b44d2644ce683d50e23152f9da1a9f19a3900902f5e50be5876c6d877d2"
       }
     ]
   },
