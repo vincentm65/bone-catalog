@@ -1,32 +1,16 @@
--- ask_user, terminal half: questions are asked in the input field, like the
--- first bone. The queue and the answer live in ui.lua (loaded before this
--- file, and not loaded by the desktop). While one is open the field becomes
--- the question: the prompt is swapped out of the layout for a region drawn
--- in the prompt's own style (background, border, padding, prefix) holding
--- the question, its options, an input row and the keys. Typing still goes
--- into the (hidden) prompt, so editing works as usual; the region draws its
--- text and cursor. The draft you had in the prompt comes back afterwards.
---
---   ↑↓ move · enter choose · 1-9 pick · space toggle (multi) · esc cancel
---
--- Typed text is the answer for text questions and your own answer for
--- choice questions (always an option). A question belongs to its session's
--- chat: it shows only while that chat is on screen, and is put away (typed
--- answer and choice kept) while another chat is.
-
-local ask = package.loaded["ask_user.ui"]
-if not ask then
+local form = package.loaded["ask_user.ui"]
+if not form then
   error("ask_user: ui.lua must be loaded before tui.lua")
 end
 
 local REGION = "ask_user"
 local CONTEXT = "ask_user"
-local MAX_OPTIONS = 8 -- option rows shown at once; the list scrolls
-local MAX_INPUT = 4 -- input rows shown at once
--- The layout Rust draws when the TUI library sets none (bare does not).
+local MAX_OPTIONS = 8
+local MAX_INPUT = 4
+local MAX_PREVIEW = 12
+local MAX_VISUAL = 20
+local SIDE_BY_SIDE = 100
 local DEFAULT_LAYOUT = { "top", "chat", "divider", "above_prompt", "prompt", "statusline" }
-
--- Helpers ---------------------------------------------------------------------
 
 local function copy(t)
   if type(t) ~= "table" then
@@ -47,8 +31,6 @@ local function utf8_chars(s)
   return out
 end
 
--- Style: look like the prompt ---------------------------------------------------
-
 local BORDERS = {
   rounded = "╭╮╰╯─│",
   single = "┌┐└┘─│",
@@ -65,7 +47,6 @@ local function resolved(group)
   return h or {}
 end
 
--- The prompt's text of a line value: a string, a list of spans, or a function.
 local function line_text(v)
   if type(v) == "function" then
     local ok, r = pcall(v, { width = 80, text = "", lines = { "" }, empty = true, focused = true })
@@ -81,7 +62,6 @@ local function line_text(v)
   return s
 end
 
--- What the prompt looks like: background group, border, padding, prefix.
 local function prompt_style(p)
   p = type(p) == "table" and p or {}
   local s = { bg = p.background, pad_rows = 0, pad_cols = 0 }
@@ -109,30 +89,47 @@ local function prompt_style(p)
   return s
 end
 
--- Text groups with the prompt's background under them, so every cell sits
--- on the same band.
-local GROUPS = { "Normal", "Dim", "Accent", "MdBold", "Placeholder", "UserPrompt" }
+local GROUPS = {
+  "Normal", "Dim", "Accent", "MdBold", "Placeholder", "UserPrompt", "ErrorMsg",
+  "MdCode", "MdCodeBlock", "MdHeading", "MdItalic", "MdLink",
+}
+
+local form_bg
+local adopted = {}
 
 local function setup_groups(bg_group)
   local bg = bg_group and resolved(bg_group).bg
+  form_bg, adopted = bg, {}
   for _, g in ipairs(GROUPS) do
     local spec = copy(resolved(g))
     spec.link = nil
     spec.bg = bg or spec.bg
     spec.default = true
-    bone.hl.set("AskUser" .. g, spec)
+    bone.hl.set("AskForm" .. g, spec)
   end
-  local cursor = copy(resolved("AskUserNormal"))
+  local cursor = copy(resolved("AskFormNormal"))
   cursor.reverse, cursor.default = true, true
-  bone.hl.set("AskUserCursor", cursor)
+  bone.hl.set("AskFormCursor", cursor)
 end
 
 local function hl(g)
-  return "AskUser" .. g
+  return "AskForm" .. g
 end
 
--- A copy of `layout` with the first leaf named `from` (searching splits)
--- replaced by `to`, and the entry it replaced; nil when there is none.
+local function adopt(g)
+  local name = "AskFormCanvas" .. g
+  if not adopted[g] then
+    local spec = copy(resolved(g))
+    spec.link, spec.default = nil, true
+    if spec.bg == nil or spec.bg == resolved("Normal").bg then
+      spec.bg = form_bg or spec.bg
+    end
+    bone.hl.set(name, spec)
+    adopted[g] = true
+  end
+  return name
+end
+
 local function swapped(layout, from, to)
   local taken
   local function swap(list)
@@ -153,40 +150,6 @@ local function swapped(layout, from, to)
   return out, taken
 end
 
--- The layout with the region in the prompt's place, and the prompt's entry.
-local function with_region(layout)
-  return swapped(layout, "prompt", REGION)
-end
-
--- Drawing -----------------------------------------------------------------------
-
-local function placeholder(q, opts)
-  if #opts == 0 then
-    return "Type your answer"
-  end
-  return "or type your own answer"
-end
-
-local function hints(q, opts)
-  if #opts == 0 then
-    return { { "enter", "send" }, { "esc", "cancel" } }
-  end
-  local h = { { "↑↓", "move" } }
-  if q.type == "multi_select" then
-    h[#h + 1] = { "space", "toggle" }
-    h[#h + 1] = { "enter", "confirm" }
-  else
-    h[#h + 1] = { "enter", "choose" }
-  end
-  if #opts > 1 then
-    h[#h + 1] = { "1-" .. math.min(#opts, 9), q.type == "multi_select" and "toggle" or "pick" }
-  end
-  h[#h + 1] = { "esc", "cancel" }
-  return h
-end
-
--- The prompt's text as rows of spans with a drawn cursor, scrolled so the
--- cursor's row and column stay in view.
 local function input_rows(width)
   local info = bone.prompt.info()
   local lines = info.lines or { info.text or "" }
@@ -219,19 +182,90 @@ local function input_rows(width)
   return out
 end
 
+local function span_group(block, sp)
+  if block.kind == "heading" then
+    return "MdHeading"
+  end
+  return sp.code and "MdCode" or sp.bold and "MdBold" or sp.italic and "MdItalic" or sp.link and "MdLink" or "Normal"
+end
+
+local function preview_rows(text, width)
+  local blocks = bone.markdown and bone.markdown.parse(text) or { { kind = "paragraph", spans = { { text = text } } } }
+  local out = {}
+  for _, b in ipairs(blocks) do
+    if b.kind == "code" then
+      for _, line in ipairs(b.lines or {}) do
+        out[#out + 1] = { { bone.text.truncate(tostring(line), width), hl("MdCodeBlock") } }
+      end
+    elseif b.kind == "blank" then
+      out[#out + 1] = {}
+    elseif b.kind == "rule" then
+      out[#out + 1] = { { string.rep("─", width), hl("Dim") } }
+    else
+      local spans = {}
+      if b.kind == "item" then
+        spans[1] = { string.rep(" ", b.indent or 0) .. (b.marker or "-") .. " ", hl("Accent") }
+      elseif b.kind == "quote" then
+        spans[1] = { "▎ ", hl("Dim") }
+      end
+      for _, sp in ipairs(b.spans or {}) do
+        spans[#spans + 1] = { sp.text or "", hl(span_group(b, sp)) }
+      end
+      for _, l in ipairs(bone.text.wrap(spans, width)) do
+        out[#out + 1] = l
+      end
+    end
+  end
+  return out
+end
+
+local function preview_lines(it, width)
+  local view, canvas = form.visual(it), form.canvas()
+  if view and canvas then
+    local ok, lines = pcall(canvas.lines, view, width)
+    if ok and type(lines) == "table" then
+      for _, l in ipairs(lines) do
+        for _, sp in ipairs(l) do
+          sp[2] = adopt(sp[2] or "Normal")
+        end
+      end
+      return lines, MAX_VISUAL
+    end
+  end
+  local text = form.preview(it)
+  return text and preview_rows(text, width) or nil, MAX_PREVIEW
+end
+
 local function render(ctx)
-  local cur = ask.cur
+  local cur = form.cur
   if not cur then
     return nil
   end
-  local s, q, opts = cur.style, cur.q, cur.opts
+  local s = cur.style
   local b = s.border
-  local w = ctx.width
-  local inner = w - (b and b.left and 1 or 0) - (b and b.right and 1 or 0) - 2 * s.pad_cols
+  local inner = ctx.width - (b and b.left and 1 or 0) - (b and b.right and 1 or 0) - 2 * s.pad_cols
   local out = {}
+  local hits = {}
 
-  -- One row of the field: sides, padding, the spans, then the band to the edge.
-  local function row(spans)
+  local function push(l, click)
+    local line, col, spots = {}, 1, {}
+    for _, sp in ipairs(l) do
+      if sp.click then
+        spots[#spots + 1] = { from = col, to = col + bone.text.width(sp[1]) - 1, fn = sp.click }
+        sp = { sp[1], sp[2] }
+      end
+      if sp[1] then
+        col = col + bone.text.width(sp[1])
+      end
+      line[#line + 1] = sp
+    end
+    out[#out + 1] = line
+    if click or #spots > 0 then
+      hits[#out] = { fn = click, spots = spots }
+    end
+  end
+
+  local function row(spans, click)
     local l = {}
     if b and b.left then
       l[#l + 1] = { b.v, b.hl }
@@ -244,7 +278,7 @@ local function render(ctx)
     if b and b.right then
       l[#l + 1] = { b.v, b.hl }
     end
-    out[#out + 1] = l
+    push(l, click)
   end
 
   local function edge(left, right, title)
@@ -254,77 +288,247 @@ local function render(ctx)
     end
     if title then
       l[#l + 1] = { " ? ", hl("Accent") }
-      l[#l + 1] = { title .. " ", b.hl }
+      for _, sp in ipairs(title) do
+        l[#l + 1] = sp
+      end
+      l[#l + 1] = { " ", b.hl }
     end
     l[#l + 1] = { fill = b.h, hl = b.hl }
     if b.right then
       l[#l + 1] = { right, b.hl }
     end
-    out[#out + 1] = l
+    push(l)
   end
 
-  local count = (tonumber(q.total) or 1) > 1 and string.format("Question %d of %d", q.index or 1, q.total) or "Question"
+  local many = #cur.items > 1
+  local reviewing = form.reviewing(cur)
+  local title
+  if not many then
+    title = { { "Question", hl("Dim") } }
+  else
+    title = { { reviewing and "Review your answers" or string.format("Question %d of %d", cur.at, #cur.items), hl("Dim") }, { "  ", hl("Dim") } }
+    for i = 1, #cur.items do
+      if i > 1 then
+        title[#title + 1] = { " ", hl("Dim") }
+      end
+      title[#title + 1] = {
+        i <= cur.at and "●" or "○",
+        i <= cur.at and hl("Accent") or hl("Dim"),
+        click = function()
+          form.focus(i)
+        end,
+      }
+    end
+  end
   if b and b.top then
-    edge(b.tl, b.tr, count)
+    edge(b.tl, b.tr, title)
   end
   for _ = 1, s.pad_rows do
     row()
   end
   if not (b and b.top) then
-    row({ { "? ", hl("Accent") }, { count, hl("Dim") } })
+    table.insert(title, 1, { "? ", hl("Accent") })
+    row(title)
   end
 
-  for _, l in ipairs(bone.text.wrap({ { q.text or "Question", hl("MdBold") } }, math.max(inner, 10))) do
-    row(l)
-  end
-
-  if #opts > 0 then
+  local function review()
+    local width = 0
+    for _, it in ipairs(cur.items) do
+      width = math.max(width, bone.text.width(it.q.text))
+    end
+    width = math.min(width, math.floor(inner * 0.45))
+    for i, it in ipairs(cur.items) do
+      local on = cur.rsel == i
+      local q = bone.text.truncate(it.q.text, width)
+      local said, err = form.summary(it)
+      local rest = math.max(inner - width - 10, 4)
+      row({
+        { on and "› " or "  ", hl("Accent") },
+        said and { "✓ ", hl("Accent") } or { "✗ ", hl("ErrorMsg") },
+        { string.format("%d  ", i), hl("Dim") },
+        { q .. string.rep(" ", width - bone.text.width(q)), on and hl("Normal") or hl("Dim") },
+        { "  ", hl("Normal") },
+        said and { bone.text.truncate(said, rest), hl("MdBold") } or { bone.text.truncate(tostring(err), rest), hl("ErrorMsg") },
+      }, function()
+        form.focus(i)
+      end)
+    end
     row()
-    local multi = q.type == "multi_select"
-    local first = math.max(1, math.min(cur.sel - math.floor(MAX_OPTIONS / 2), #opts - MAX_OPTIONS + 1))
-    local last = math.min(#opts, first + MAX_OPTIONS - 1)
+    local on = cur.rsel == #cur.items + 1
+    row({ { on and "› " or "  ", hl("Accent") }, { "Send answers", on and hl("Accent") or hl("Normal") } }, function()
+      form.submit()
+    end)
+  end
+
+  local function option_lines(it, width)
+    local lines = {}
+    local function add(spans, click)
+      lines[#lines + 1] = { spans = spans, click = click }
+    end
+    local opts, multi, own = it.opts, it.q.type == "multi_select", form.own(it)
+    local n = form.rows(it)
+    local first = math.max(1, math.min(it.sel - math.floor(MAX_OPTIONS / 2), n - MAX_OPTIONS + 1))
+    local last = math.min(n, first + MAX_OPTIONS - 1)
     if first > 1 then
-      row({ { string.format("  ↑ %d more", first - 1), hl("Dim") } })
+      add({ { string.format("  ↑ %d more", first - 1), hl("Dim") } }, function()
+        form.move(first - 1 - it.sel)
+      end)
     end
     for i = first, last do
-      local o, on = opts[i], i == cur.sel
+      local on = i == it.sel
       local spans = {
         { on and "› " or "  ", hl("Accent") },
         { (i <= 9 and tostring(i) or " ") .. ". ", hl("Dim") },
       }
+      local text = i == own and bone.prompt.get() or ""
       if multi then
-        spans[#spans + 1] = { cur.checked[i] and "[x] " or "[ ] ", cur.checked[i] and hl("Accent") or hl("Dim") }
+        local tick = it.checked[i] or (i == own and text ~= "")
+        spans[#spans + 1] = { tick and "[✓] " or "[ ] ", tick and hl("Accent") or hl("Dim") }
       end
       local used = 5 + (multi and 4 or 0)
-      local label = bone.text.truncate(o.label, math.max(inner - used, 4))
-      spans[#spans + 1] = { label, on and hl("MdBold") or hl("Normal") }
-      used = used + bone.text.width(label)
-      if o.desc and o.desc ~= "" and inner - used > 8 then
-        spans[#spans + 1] = { bone.text.truncate("  " .. o.desc, inner - used), hl("Dim") }
+      local function choose()
+        form.choose(i)
+      end
+      if i == own and text == "" then
+        if on then
+          spans[#spans + 1] = { " ", hl("Cursor") }
+        end
+        spans[#spans + 1] = { bone.text.truncate(form.placeholder(it), math.max(width - used - 1, 4)), on and hl("Placeholder") or hl("Dim") }
+        add(spans, choose)
+      elseif i == own and on then
+        for r, l in ipairs(input_rows(math.max(width - used - 1, 4))) do
+          local lead = r == 1 and spans or { { string.rep(" ", used), hl("Normal") } }
+          for _, sp in ipairs(l) do
+            lead[#lead + 1] = sp
+          end
+          add(lead, choose)
+        end
+      elseif i == own then
+        spans[#spans + 1] = { bone.text.truncate((text:gsub("%s+", " ")), math.max(width - used, 4)), hl("Normal") }
+        add(spans, choose)
+      else
+        local o = opts[i]
+        local tag = o.recommended and "  recommended" or ""
+        local label = bone.text.truncate(o.label, math.max(width - used - bone.text.width(tag), 4))
+        spans[#spans + 1] = { label, on and hl("Accent") or hl("Normal") }
+        if tag ~= "" then
+          spans[#spans + 1] = { tag, hl("Dim") }
+        end
+        add(spans, choose)
+        if o.desc then
+          add({ { string.rep(" ", used), hl("Normal") }, { bone.text.truncate(o.desc, math.max(width - used, 4)), hl("Dim") } }, choose)
+        end
+      end
+    end
+    if last < n then
+      add({ { string.format("  ↓ %d more", n - last), hl("Dim") } }, function()
+        form.move(last + 1 - it.sel)
+      end)
+    end
+    return lines
+  end
+
+  local function preview(it)
+    local rows, cap = preview_lines(it, math.max(inner - 4, 10))
+    if not rows then
+      return
+    end
+    row()
+    for i = 1, math.min(#rows, cap) do
+      local spans = { { "  │ ", hl("Dim") } }
+      for _, sp in ipairs(rows[i]) do
+        spans[#spans + 1] = sp
       end
       row(spans)
     end
-    if last < #opts then
-      row({ { string.format("  ↓ %d more", #opts - last), hl("Dim") } })
+    if #rows > cap then
+      row({ { string.format("  │ … %d more lines", #rows - cap), hl("Dim") } })
     end
   end
 
-  -- Your own answer is always an option.
-  row()
-  local prefix = { s.prefix, hl("UserPrompt") }
-  local pw = bone.text.width(s.prefix)
-  if bone.prompt.get() == "" then
-    row({ prefix, { " ", hl("Cursor") }, { placeholder(q, opts), hl("Placeholder") } })
-  else
+  local function input(it)
+    row()
+    local prefix = { s.prefix, hl("UserPrompt") }
+    local pw = bone.text.width(s.prefix)
+    if bone.prompt.get() == "" then
+      row({ prefix, { " ", hl("Cursor") }, { form.placeholder(it), hl("Placeholder") } })
+      return
+    end
     for i, spans in ipairs(input_rows(math.max(inner - pw - 1, 4))) do
       table.insert(spans, 1, i == 1 and prefix or { string.rep(" ", pw), hl("Normal") })
       row(spans)
     end
   end
 
+  local function spans_width(spans)
+    local w = 0
+    for _, sp in ipairs(spans) do
+      if sp[1] then
+        w = w + bone.text.width(sp[1])
+      end
+    end
+    return w
+  end
+
+  local function side_by_side(it)
+    local lw = math.floor(inner * 0.4)
+    local left = option_lines(it, lw)
+    local right, cap = preview_lines(it, inner - lw - 4)
+    right = right or {}
+    for i = 1, math.max(#left, math.min(#right, cap)) do
+      local l = left[i]
+      local spans = {}
+      for _, sp in ipairs(l and l.spans or {}) do
+        spans[#spans + 1] = sp
+      end
+      spans[#spans + 1] = { string.rep(" ", math.max(lw - spans_width(spans), 0)) .. "  ", hl("Normal") }
+      spans[#spans + 1] = { "│ ", hl("Dim") }
+      if i == cap and #right > cap then
+        spans[#spans + 1] = { string.format("… %d more lines", #right - cap + 1), hl("Dim") }
+      else
+        for _, sp in ipairs(right[i] or {}) do
+          spans[#spans + 1] = sp
+        end
+      end
+      row(spans, l and l.click)
+    end
+  end
+
+  local function choices(it)
+    if inner >= SIDE_BY_SIDE and form.has_previews({ items = { it } }) then
+      return side_by_side(it)
+    end
+    for _, l in ipairs(option_lines(it, inner)) do
+      row(l.spans, l.click)
+    end
+    preview(it)
+  end
+
+  local function open(it)
+    for _, l in ipairs(bone.text.wrap({ { it.q.text, hl("MdBold") } }, math.max(inner, 10))) do
+      row(l)
+    end
+    if #it.opts > 0 then
+      row()
+      choices(it)
+    elseif form.takes_text(it) then
+      input(it)
+    end
+    if it.error then
+      row({ { "✗ " .. it.error, hl("ErrorMsg") } })
+    end
+  end
+
+  row()
+  if reviewing then
+    review()
+  else
+    open(cur.items[cur.at])
+  end
+
   row()
   local spans = {}
-  for i, h in ipairs(hints(q, opts)) do
+  for i, h in ipairs(form.hints(cur)) do
     spans[#spans + 1] = { (i > 1 and "   " or "") .. h[1], hl("Accent") }
     spans[#spans + 1] = { " " .. h[2], hl("Dim") }
   end
@@ -335,15 +539,10 @@ local function render(ctx)
   if b and b.bottom then
     edge(b.bl, b.br)
   end
+  cur.hits = hits
   return out
 end
 
--- Opening and closing the field -------------------------------------------------
-
--- Undo what opening changed to the layout. Still ours: the one before it.
--- Rebuilt by someone who kept the region (the windows plugin, when its
--- windows change): the prompt back where the region is now. A config that
--- replaced the layout meanwhile keeps its change.
 local function restore_layout(saved)
   if not saved.our_layout then
     return
@@ -362,15 +561,13 @@ local function show(cur, snap)
   local style = prompt_style(bone.ui.prompt)
   setup_groups(style.bg)
   local saved = { layout = bone.ui.layout, draft = snap and snap.draft or bone.prompt.get() }
-  saved.our_layout, saved.prompt = with_region(bone.ui.layout or DEFAULT_LAYOUT)
+  saved.our_layout, saved.prompt = swapped(bone.ui.layout or DEFAULT_LAYOUT, "prompt", REGION)
   cur.style = style
   cur.saved = saved
   if saved.our_layout then
     bone.ui.layout = saved.our_layout
   end
-  if not snap then
-    bone.prompt.set("")
-  end
+  bone.prompt.set(cur.items[cur.at].text or "")
   bone.keymap.focus(CONTEXT)
 end
 
@@ -382,20 +579,16 @@ local function hide(cur, why)
   if why ~= "park" then
     bone.prompt.set(cur.saved.draft or "")
   end
-  -- Unload removes the maps. While the question is up, leave the context.
   if why ~= "shutdown" then
     bone.keymap.clear()
   end
 end
 
--- Keys: a context over the prompt. Unmapped keys type into the prompt; a
--- callback returning false lets its key through too.
-
 bone.keymap.context(CONTEXT, { fallback = { "main" }, priority = 20 })
 
 local function map(key, fn)
   bone.keymap.set(key, function()
-    if not ask.cur then
+    if not form.cur then
       return false
     end
     return fn()
@@ -403,37 +596,82 @@ local function map(key, fn)
 end
 
 map("up", function()
-  if not ask.move(-1) then
+  if not form.move(-1) then
     return false
   end
 end)
 map("down", function()
-  if not ask.move(1) then
+  if not form.move(1) then
     return false
   end
 end)
+map("tab", function()
+  form.focus(form.cur.at + 1)
+end)
+map("shift+tab", function()
+  form.focus(form.cur.at - 1)
+end)
 map("enter", function()
-  ask.submit_key()
+  form.next_key()
 end)
 map("esc", function()
-  ask.cancel_key()
+  form.cancel_key()
 end)
 map("space", function()
-  if not ask.toggle_space() then
+  if not form.toggle_space() then
+    return false
+  end
+end)
+map("y", function()
+  if not form.confirm_key(true) then
+    return false
+  end
+end)
+map("n", function()
+  if not form.confirm_key(false) then
     return false
   end
 end)
 for n = 1, 9 do
   map(tostring(n), function()
-    if not ask.pick_key(n) then
+    if not form.pick_key(n) then
       return false
     end
   end)
 end
 
+bone.on("prompt/changed", function(ev)
+  local it = form.current()
+  local own = form.own(it)
+  if own and it.sel ~= own and (ev.text or "") ~= "" and ev.text ~= (it.text or "") then
+    it.sel = own
+  end
+end)
+
+bone.on("mouse", function(ev)
+  local cur = form.cur
+  if not cur or ev.region ~= REGION or ev.action ~= "down" or ev.button ~= "left" then
+    return
+  end
+  local h = cur.hits and cur.hits[ev.row]
+  if not h then
+    return
+  end
+  for _, spot in ipairs(h.spots) do
+    if ev.col >= spot.from and ev.col <= spot.to then
+      spot.fn()
+      return true
+    end
+  end
+  if h.fn then
+    h.fn()
+    return true
+  end
+end)
+
 bone.ui.regions[REGION] = { size = "auto", max = 40, render = render }
 
-ask.attach({
+form.attach({
   show = show,
   hide = hide,
   shutdown = function()
@@ -441,6 +679,9 @@ ask.attach({
   end,
   text = function()
     return bone.prompt.get()
+  end,
+  set_text = function(text)
+    bone.prompt.set(text)
   end,
   snapshot = function(cur)
     return { draft = cur.saved and cur.saved.draft }

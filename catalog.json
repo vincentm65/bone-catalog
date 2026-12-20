@@ -3,9 +3,9 @@
     "name": "ask_user",
     "title": "Ask User",
     "kind": "plugin",
-    "version": "1.3.1",
-    "description": "Ask the user questions in the terminal prompt or a desktop window, like the first bone",
-    "min_bone_version": "3.0.4",
+    "version": "2.0.0",
+    "description": "Ask the user several questions, one at a time with a review before sending: confirm, number and date questions, a recommended option and defaults, Markdown or canvas previews of options",
+    "min_bone_version": "3.0.15",
     "capabilities": [
       "tool",
       "ask",
@@ -14,27 +14,27 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "20963aff6ad7aa54f7299e9edf38e1b81b8522ee86aa486fa9f812a2d318e3d2"
+        "sha256": "bdc494d248f593ab11d2a30ce3cb618238726c22282788c25eb60aec986c0ac8"
       },
       {
         "path": "core.lua",
-        "sha256": "0afc9c31e277a5f87bf5ffd2ea9fe8c4584edba81fc0958234c054327c480e1d"
+        "sha256": "21555992abe7ac1dc5b7d4f1c9409e83b8fa5cdfc7030139f1b9c587ec10aa32"
       },
       {
         "path": "gui.lua",
-        "sha256": "6d359105e45ba4ec099a8463181e030a1d7fdf042d38ec622a804308c26440aa"
+        "sha256": "43e7d6a50a463b9a6a6747f6d7aa437adb5a3d4a4295e828ab99ce89e5ccd3a7"
       },
       {
         "path": "manifest.json",
-        "sha256": "fee8c312f2041cb2a6444fed322a00525ee8a532813601a6a0d7a14fd3f1046a"
+        "sha256": "25f9c0f50e0cff7b97676cf0b8db76bb29a765db5f7fbe465b7dba01cd00aabb"
       },
       {
         "path": "tui.lua",
-        "sha256": "2c688c7dfaa20e6246db7a585d87671958d1e3af20b26c75f1dcef02fbcec405"
+        "sha256": "7efbd1c41c1bc323d23632f8f33b2205ebe390e54ac928fbf1844a67dccb3478"
       },
       {
         "path": "ui.lua",
-        "sha256": "a54aa14b2b8cf87758b37e970f8758402af595c4de4342ebb5733fe39ea19c30"
+        "sha256": "1fb8b350c61754b843b7027ae0ee392f828c606209c607247c1fb4f656909f35"
       }
     ]
   },
