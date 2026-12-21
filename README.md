@@ -22,6 +22,10 @@ while using Bone 3's APIs (`bone.tool.register`, `bone.cmd.create`,
 with no core or TUI half is still valid; for example, a colors-only package
 only contributes files under `colors/`.
 
+`recommended.json` lists the plugins Bone's `/setup` checks for a new user; the
+index marks them `"recommended": true`. Changing the list touches no package, so
+nobody is offered an update for it.
+
 A package can declare settings in its `manifest.json` (`"settings": [ { "key", "label", "type", "default", "min", "max", "choices", "desc" } ]`); they get a tab in `/config` and are read with `bone.settings.get("<package>.<key>")`.
 
 ## TUIs

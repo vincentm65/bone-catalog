@@ -36,7 +36,8 @@
         "path": "ui.lua",
         "sha256": "1fb8b350c61754b843b7027ae0ee392f828c606209c607247c1fb4f656909f35"
       }
-    ]
+    ],
+    "recommended": true
   },
   {
     "name": "behavior",
@@ -191,7 +192,8 @@
         "path": "ui.lua",
         "sha256": "c8e0582e161fe79e28ae8a341d48c5a8ffa793559035aa32f7e668775e4b460e"
       }
-    ]
+    ],
+    "recommended": true
   },
   {
     "name": "claude-code",
@@ -699,7 +701,8 @@
         "path": "ui.lua",
         "sha256": "4ef95c8cd622389f27d84b5b2fdd55683b88a2c0d4cad278ef6d3ee62bd821ab"
       }
-    ]
+    ],
+    "recommended": true
   },
   {
     "name": "md",
@@ -973,7 +976,7 @@
     "name": "skill",
     "title": "Skills",
     "kind": "plugin",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "description": "Inject and load skills from configured directories",
     "min_bone_version": "3.0.14",
     "capabilities": [
@@ -992,13 +995,14 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "4a89e7bfbaef28daa8943397313e4beaf845d14e3948654fe437105d27613526"
+        "sha256": "6e5148196065ca8f72bea36cca3398fb5d4341cf49292afd8feb6f3295619967"
       },
       {
         "path": "ui.lua",
-        "sha256": "bfeae0c0c10a389951bd4bee93142344e274431cab9cefb0c94462fa8cc14840"
+        "sha256": "d27393ce63ff85540c792561314c2e9874eb4455f93a8460dd5d701066fb4af7"
       }
-    ]
+    ],
+    "recommended": true
   },
   {
     "name": "ssh",
@@ -1071,7 +1075,8 @@
         "path": "ui.lua",
         "sha256": "27fc8d2eaa42c55a27d58277f1ed7c82b8e461c99946168e6654aeb9c25ab6c4"
       }
-    ]
+    ],
+    "recommended": true
   },
   {
     "name": "term",
@@ -1149,7 +1154,8 @@
         "path": "ui.lua",
         "sha256": "addb2b44d2644ce683d50e23152f9da1a9f19a3900902f5e50be5876c6d877d2"
       }
-    ]
+    ],
+    "recommended": true
   },
   {
     "name": "usage",
@@ -1179,7 +1185,8 @@
         "path": "ui.lua",
         "sha256": "c3a90189912284db259d5fcf5f89bb87f40c6e4cff3f84846de7d696bb8a3fc6"
       }
-    ]
+    ],
+    "recommended": true
   },
   {
     "name": "web_search",
@@ -1206,7 +1213,8 @@
         "path": "manifest.json",
         "sha256": "59cd6fe855700a447e8e71d20bf8f7825c1d2fc69ede50859acaeec84bf8c3a8"
       }
-    ]
+    ],
+    "recommended": true
   },
   {
     "name": "windows",
@@ -1244,7 +1252,8 @@
         "path": "tui.lua",
         "sha256": "38a528e6b02fd616cdf0a4e7d1dcb560589fa4473e520ab0808535903b3bd9fc"
       }
-    ]
+    ],
+    "recommended": true
   },
   {
     "name": "zen",

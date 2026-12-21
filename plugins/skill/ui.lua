@@ -24,7 +24,7 @@ local function fetch(then_)
   fetched = os.time()
   bone.rpc.call("skills.list", {}, function(r, err)
     if err then
-      return bone.notify("skills: " .. tostring(err), "error")
+      return then_ and bone.notify("skills: " .. tostring(err), "error")
     end
     local list = r.skills or {}
     names = {}

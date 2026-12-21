@@ -17,6 +17,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true', help='fail if catalog.json is stale')
     args = parser.parse_args()
+    recommended = set(json.loads((ROOT / "recommended.json").read_text()))
+    missing = recommended - {p.name for p in KINDS["plugin"].iterdir() if p.is_dir()}
+    if missing:
+        raise SystemExit(f'recommended.json names no plugin: {", ".join(sorted(missing))}')
     entries = []
     packages = [(kind, p) for kind, d in KINDS.items() if d.is_dir() for p in d.iterdir() if p.is_dir()]
     for kind, package in sorted(packages, key=lambda kp: kp[1].name):
@@ -38,6 +42,8 @@ def main() -> None:
         # The systems it runs on ("linux", "macos", "windows"); none: all.
         if "os" in manifest:
             entry["os"] = manifest["os"]
+        if kind == "plugin" and package.name in recommended:
+            entry["recommended"] = True
         entries.append(entry)
     output = json.dumps(entries, indent=2) + "\n"
     target = ROOT / "catalog.json"

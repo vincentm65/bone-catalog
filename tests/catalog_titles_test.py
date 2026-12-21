@@ -66,6 +66,7 @@ class CatalogTitlesTest(unittest.TestCase):
                 package = plugins / name
                 package.mkdir(parents=True)
                 (package / "manifest.json").write_text(json.dumps(manifest))
+            (root / "recommended.json").write_text('["internal_id"]')
             with patch.object(generator, "ROOT", root), patch.object(generator, "KINDS", {"plugin": plugins}):
                 with patch("sys.argv", ["gen-index.py"]):
                     generator.main()
@@ -74,6 +75,7 @@ class CatalogTitlesTest(unittest.TestCase):
             entries = json.loads((root / "catalog.json").read_text())
             self.assertEqual([(e["name"], e["title"]) for e in entries],
                              [("internal_id", "Display Title"), ("untitled-id", "untitled-id")])
+            self.assertEqual([e.get("recommended") for e in entries], [True, None])
             for entry in entries:
                 manifest_path = plugins / entry["name"] / "manifest.json"
                 self.assertEqual(entry["files"], [{"path": "manifest.json", "sha256":
