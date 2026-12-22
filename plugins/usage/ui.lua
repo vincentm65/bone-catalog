@@ -1320,7 +1320,7 @@ local function new_chat(ctx)
     return nil
   end
   -- A plain grid, a week a column (2 cells each, no gap after the last).
-  local weeks = math.min(20, math.floor((ctx.width + 1) / 2))
+  local weeks = math.min(20, ctx.width_px and math.floor((ctx.width_px - 72) / 18) or math.floor((ctx.width + 1) / 2))
   if weeks < 8 then
     return nil
   end
@@ -1331,18 +1331,9 @@ local function new_chat(ctx)
     keys[i] = ymd(noon_plus(start, i))
     max = math.max(max, daily[keys[i]] or 0)
   end
-  local out = {}
-  for wd = 0, 6 do
-    local l, add = builder()
-    for wk = 0, weeks - 1 do
-      local k = keys[wk * 7 + wd]
-      local gap = wk < weeks - 1 and " " or ""
-      local v = k <= today and tonumber(daily[k]) or 0
-      local level = (v > 0 and max > 0) and math.max(1, math.min(4, math.ceil(math.sqrt(v / max) * 4))) or 0
-      add(k > today and " " or "■", "UsageGlance" .. level)
-      add(gap, "UsageGlance0")
-    end
-    out[#out + 1] = l
+  local function level(k)
+    local v = k <= today and tonumber(daily[k]) or 0
+    return (v > 0 and max > 0) and math.max(1, math.min(4, math.ceil(math.sqrt(v / max) * 4))) or 0
   end
   -- The last 7 days and the streak, in one quiet line.
   local week, week_requests = 0, 0
@@ -1356,6 +1347,22 @@ local function new_chat(ctx)
   stat(add, "requests", num(week_requests))
   if cur > 0 then
     stat(add, "day streak", tostring(cur))
+  end
+  if ctx.width_px then
+    return require("usage.nodes").glance({
+      weeks = weeks, keys = keys, today = today, level = level, daily = daily, requests = glance.requests,
+      summary = l, weekdays = WEEKDAYS, num = num, parse_date = parse_date,
+    })
+  end
+  local out = {}
+  for wd = 0, 6 do
+    local row, put = builder()
+    for wk = 0, weeks - 1 do
+      local k = keys[wk * 7 + wd]
+      put(k > today and " " or "■", "UsageGlance" .. level(k))
+      put(wk < weeks - 1 and " " or "", "UsageGlance0")
+    end
+    out[#out + 1] = row
   end
   out[#out + 1] = {}
   out[#out + 1] = l

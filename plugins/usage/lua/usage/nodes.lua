@@ -129,6 +129,51 @@ local function chip(label, click)
   return W.press(W.pill(label, { size = S.size.small }), click, "button")
 end
 
+function M.glance(g)
+  local SIZE, GAP, SIDE = 13, 5, 36
+  local pitch = SIZE + GAP
+  local months, from = { direction = "row", padding = { 0, 0, 0, SIDE } }, 0
+  for wk = 1, g.weeks do
+    local last = wk == g.weeks
+    if last or g.keys[wk * 7]:sub(1, 7) ~= g.keys[from * 7]:sub(1, 7) then
+      local n = wk - from
+      months[#months + 1] = small((n > 1 or last) and os.date("%b", g.parse_date(g.keys[from * 7])) or "", nil,
+        { size = S.size.micro, width = n * pitch + (last and SIDE or 0), shrink = 0, wrap = false })
+      from = wk
+    end
+  end
+  local empty = fill("PromptBorder")
+  local grid = { direction = "column", gap = GAP, months }
+  for wd = 0, 6 do
+    local line = { direction = "row", gap = GAP, align = "center", height = SIZE }
+    line[1] = small(wd % 2 == 0 and g.weekdays[wd + 1] or "", nil,
+      { size = S.size.micro, width = SIDE - GAP, shrink = 0, wrap = false })
+    for wk = 0, g.weeks - 1 do
+      local k = g.keys[wk * 7 + wd]
+      local level = g.level(k)
+      local day = cell("UsageGlance" .. level)
+      if day.bg then
+        day.width, day.height, day.radius = SIZE, SIZE, 3
+        if level == 0 then day.bg = empty or day.bg end
+      end
+      if k <= g.today then
+        local t, used = g.parse_date(k), g.daily[k] or 0
+        day.tooltip = os.date("%a, %b ", t) .. tonumber(os.date("%d", t)) .. " · "
+          .. (used > 0 and (g.num(used) .. " tokens · " .. g.num(g.requests[k]) .. " requests") or "no usage")
+        day.hover = { opacity = 0.7 }
+      end
+      line[#line + 1] = day
+    end
+    line[#line + 1] = { width = SIDE, shrink = 0 }
+    grid[#grid + 1] = line
+  end
+  return {
+    height = 180,
+    node = { direction = "column", align = "center", gap = S.space.lg, grid,
+      { spans = g.summary, size = S.size.small, wrap = false } },
+  }
+end
+
 -- The page is as wide as the window lets it be, up to this: past it the
 -- rows are too long to read across.
 M.max_width = 1280

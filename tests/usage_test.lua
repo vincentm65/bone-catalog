@@ -265,4 +265,32 @@ assert(#asked == n, "other keys leave the page where it is")
 bone.has_capability, bone.gui = nil, nil
 popup.on_key("q")
 assert(not next(handlers))
+
+now = 1791374400
+package.path = "plugins/usage/lua/?.lua;" .. package.path
+bone.ui.new_chat, bone.plugin = {}, { on_shutdown = function() end }
+dofile("plugins/usage/ui.lua")
+local new_chat = bone.ui.new_chat.usage
+assert(new_chat({ width = 100 }) == nil)
+requests[#requests].callback({ rows = { { "2026-10-06", 1200, 4 }, { "2026-10-07", 5000, 9 } } })
+local lines = new_chat({ width = 100 })
+local function row_text(l)
+  local out = {}
+  for _, sp in ipairs(l) do out[#out + 1] = sp[1] end
+  return table.concat(out)
+end
+assert(#lines == 9 and row_text(lines[3]) == ("■ "):rep(19) .. "■", row_text(lines[3]))
+assert(row_text(lines[4]) == ("■ "):rep(19) .. " ", row_text(lines[4]))
+local block = new_chat({ width = 100, width_px = 800 })
+local grid = block.node[1]
+assert(#grid == 8 and block.height > 0)
+local months = {}
+for _, m in ipairs(grid[1]) do if m.text ~= "" then months[#months + 1] = m.text end end
+assert(table.concat(months, " ") == "Jun Jul Aug Sep Oct", table.concat(months, " "))
+assert(grid[2][1].text == "Mon" and grid[3][1].text == "" and grid[8][1].text == "Sun")
+assert(grid[2][21].tooltip == "Mon, Oct 5 · no usage")
+assert(grid[3][21].tooltip == "Tue, Oct 6 · 1.2k tokens · 4 requests", grid[3][21].tooltip)
+assert(grid[4][21].tooltip:find("Wed, Oct 7 · ", 1, true))
+for row = 5, 8 do assert(grid[row][21] and not grid[row][21].tooltip) end
+assert(new_chat({ width = 20, width_px = 200 }) == nil)
 print("usage dashboard tests passed")

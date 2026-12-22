@@ -31,8 +31,9 @@ filter chips remove that filter; **Clear all** resets filters and dates.
 
 On an empty chat, libraries with a new-chat screen (the standard one)
 show a small grey grid of daily activity for up to the last 20 weeks,
-with the week's tokens and requests and your current streak. It is
-registered as `bone.ui.new_chat.usage`; set that to `nil` in your config
+with the week's tokens and requests and your current streak. The desktop
+app labels the months and weekdays, and shows a day's tokens and requests
+when you hover it. It is registered as `bone.ui.new_chat.usage`; set that to `nil` in your config
 to hide it.
 
 Current-chat lifetime cards stay unfiltered. All usage sections follow model
