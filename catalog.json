@@ -1082,8 +1082,8 @@
     "name": "term",
     "title": "Terminal",
     "kind": "plugin",
-    "version": "1.5.3",
-    "description": "Terminal tabs and split panes in one panel, in the terminal and the desktop app, with mouse, scrollback and paste",
+    "version": "2.1.0",
+    "description": "Terminals with split panes and a screen written in Lua: text re-wraps when the pane changes size, in the terminal, the desktop app and the phone app",
     "min_bone_version": "3.0.10",
     "capabilities": [
       "command",
@@ -1093,37 +1093,40 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "cfdf67ede3c6709f61a9dee4f1984b586c5d30025418b349cb329a0ae47ba633"
-      },
-      {
-        "path": "gui.lua",
-        "sha256": "a9debcca4c4d83b07b3d2c27c5d70ee9816690a305e572efae9518ba72e61814"
+        "sha256": "51f29cce3c82ada92f288dd685704c4c1060c962a31ea47db497c3884a4b4968"
       },
       {
         "path": "lua/bone/ui/terminal.lua",
-        "sha256": "6e1a6434d5b12d9166b11539b94a081ff21d5d6da5534294aac363730c38dd52"
+        "sha256": "2f7f2567e9949d924faf40d317333ba127bbf225e7cdb1d70b63016981521cda"
+      },
+      {
+        "path": "lua/term/host.lua",
+        "sha256": "f8afeeeafa1e6ac6452fb772052ea6dc5645fe370b8488733004e322cfb921ff"
       },
       {
         "path": "lua/term/mux.lua",
-        "sha256": "a49e78fa04abf331d8fbfd2eb1caa2577fe900b57277dfc2f358ee6a82e48e94"
+        "sha256": "b2beb4b163c6d7482f14602500f12209fe39a2a10eb987d27f5e7a2e47799bdf"
+      },
+      {
+        "path": "lua/term/screen.lua",
+        "sha256": "377f4f9f1c047f96f4824c153fdd82deb8191d2c0b8b304f5c48e9417b008114"
       },
       {
         "path": "lua/term/vt.lua",
-        "sha256": "c4a9297c9d8b80bb72c314a8029099c5983681d5f676719029df68b29c066f6f"
+        "sha256": "21c95e29125175f06a9ff5765fe2ba0f99bba1754c22782c7e0f58c82fc36abe"
       },
       {
         "path": "manifest.json",
-        "sha256": "80f0a6762ce143c3bffaebc8da4ef87a0b93fef098ebe4e6dc36f821c3a783bf"
+        "sha256": "1d0b49f224a92cb61177507fc93ab63cdbd679c918a3181856af592151904437"
       },
       {
         "path": "tui.lua",
-        "sha256": "0c0bd9fed6498d57485943d44d1f1054420281cc9b9999f44a0401c14be24ad3"
+        "sha256": "8940cb2e8536651fd9ef4e49777a15164cd17fea95d775bdf5735e1cfa31c474"
+      },
+      {
+        "path": "ui.lua",
+        "sha256": "f432e6caec46b35ef40633db43ce1cc6ff0de8084ba69513a07346dde122d2be"
       }
-    ],
-    "os": [
-      "linux",
-      "macos",
-      "windows"
     ]
   },
   {
@@ -1220,7 +1223,7 @@
     "name": "windows",
     "title": "Windows",
     "kind": "plugin",
-    "version": "1.10.1",
+    "version": "1.12.0",
     "description": "Tiled chat windows and tabs of layouts, in the terminal and the desktop app: several sessions on screen at once, split, resized, moved and focused with keys or the mouse",
     "min_bone_version": "3.0.3",
     "capabilities": [
@@ -1230,27 +1233,27 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "339c18ba351917524b1749ce428b479825fe4630c163f71fd361c2d4b46f62b7"
+        "sha256": "8ca0bc8ed7dbab79be70f6dc084eea10abeda3881603c63e7ecf7ac69dec5657"
       },
       {
         "path": "gui.lua",
-        "sha256": "75fba60034e84b5c50e5f9f0984cfbd0205a7adb217e9a6c7c55bf9f2d1c156c"
+        "sha256": "d74d32e3d2734e59bfcbd71a10252eb77fa88520e49fa9c149e4f4969f568209"
       },
       {
         "path": "lua/windows/drop.lua",
-        "sha256": "75de4e318b597b2c1628a5c1889c1096f60ca720584fafd452853631c55f8f23"
+        "sha256": "f09fca6f3f7e1cbf9b01feb35f3c6ce8e45483210d1602469ef2a6725b0b17a8"
       },
       {
         "path": "lua/windows/tree.lua",
-        "sha256": "e97fe6be97790b0a1fc949f1cdf4e34ffde437b5fd2f78738cd43533527b0341"
+        "sha256": "5083c92726fa9a5e9ae889cfa9c343c04b7e36de08ae65016212670325867952"
       },
       {
         "path": "manifest.json",
-        "sha256": "1d3ef4fdae469ac199d5379e58e02ca1baf33b01f3272a734a40314f62ce3a02"
+        "sha256": "d830132ce88a3a18146543eb83ec69bf785fe5e05ed4dfbfccd521994fd6b312"
       },
       {
         "path": "tui.lua",
-        "sha256": "38a528e6b02fd616cdf0a4e7d1dcb560589fa4473e520ab0808535903b3bd9fc"
+        "sha256": "ab02072ffd6d29a5a8009fb0cf8bf94e09ccb13dd7a7fff1f6b4bedc873c37bb"
       }
     ],
     "recommended": true

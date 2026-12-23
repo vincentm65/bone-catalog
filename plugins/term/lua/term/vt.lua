@@ -1,46 +1,9 @@
--- What every terminal pane does the same way, whichever module draws it (the
--- multiplexer's panes, bone.ui.terminal's panels): the cursor's cell, a
--- mouse report's bytes, and the keys that scroll back instead of typing.
 local M = {}
 
---- `line` with the cell at `col` drawn as the cursor.
-function M.with_cursor(line, col)
-  local out, x, done = {}, 1, false
-  for _, item in ipairs(line) do
-    local text, hl = item[1], item[2]
-    local w = bone.text.width(text)
-    if not done and col < x + w then
-      local before, cell, after, cx = "", nil, "", x
-      for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-        if cell then after = after .. ch
-        elseif cx + bone.text.width(ch) > col then cell = ch
-        else before = before .. ch end
-        cx = cx + bone.text.width(ch)
-      end
-      if before ~= "" then out[#out + 1] = { before, hl } end
-      out[#out + 1] = { cell or " ", "TermCursor" }
-      if after ~= "" then out[#out + 1] = { after, hl } end
-      done = true
-    else
-      out[#out + 1] = item
-    end
-    x = x + w
-  end
-  if not done then
-    out[#out + 1] = { string.rep(" ", math.max(0, col - x)) }
-    out[#out + 1] = { " ", "TermCursor" }
-  end
-  return out
-end
-
--- A value of xterm's UTF-8 mouse encoding (LuaJIT has no utf8 library).
 local function utf8(n)
   return n < 128 and string.char(n) or string.char(192 + math.floor(n / 64), 128 + n % 64)
 end
 
---- xterm's report of a mouse action ("down", "up", "drag" or "wheel") at
---- `col`, `row` of screen `s` (nil when the program does not ask for the
---- mouse, or for that action).
 function M.mouse(s, action, button, col, row)
   local mode = s and s.mouse
   if mode == nil or mode == "none" then return nil end
@@ -52,10 +15,6 @@ function M.mouse(s, action, button, col, row)
   elseif action == "down" or action == "up" or action == "drag" then
     code = ({ left = 0, middle = 1, right = 2 })[button or "left"]
     if not code then return nil end
-    -- A release names its button in SGR, where the final "m" says it is one
-    -- (tmux picks MouseUp1Pane, MouseDragEnd1Pane, … by that number, and
-    -- passes it on to the program in the pane). The older encodings have
-    -- no such letter: there 3 is the release, of whichever button.
     if action == "up" then code = sgr and code or 3
     elseif action == "drag" then code = code + 32 end
   else
@@ -65,31 +24,32 @@ function M.mouse(s, action, button, col, row)
     return string.format("\27[<%d;%d;%d%s", code, col, row, action == "up" and "m" or "M")
   end
   if s.mouse_encoding == "utf8" then return "\27[M" .. utf8(32 + code) .. utf8(32 + col) .. utf8(32 + row) end
-  -- The legacy encoding stops at its printable range; programs that need
-  -- more ask for SGR.
   return "\27[M" .. string.char(32 + code, 32 + math.min(223, col), 32 + math.min(223, row))
 end
 
---- Scroll terminal `t` ({ screen, scroll }) back or forth when `key` is one
---- that does: the wheel, shift+page keys, ctrl+home/end, and the plain page
---- keys once it is scrolled back. Every other key is the program's. True
---- when it scrolled.
 function M.scroll(t, key)
-  local s = t.screen
+  local s = t.view
   local max, page = s and s.max or 0, math.max(1, (s and #s.lines or 24) - 1)
   local by = key == "wheelup" and 3 or key == "wheeldown" and -3
     or (key == "shift+pageup" or (key == "pageup" and t.scroll > 0)) and page
     or (key == "shift+pagedown" or (key == "pagedown" and t.scroll > 0)) and -page
     or (key == "ctrl+home" and max > 0) and max
-    or key == "ctrl+end" and -max
+    or (key == "ctrl+end" and t.scroll > 0) and -max
   if not by then return false end
   t.scroll = math.max(0, math.min(max, t.scroll + by))
   return true
 end
 
---- Text pasted into a program: line breaks typed as enter, as terminals paste
---- them, and bracketed when it asks, without a bracket of the text's own
---- (which would end the paste early and run the rest).
+function M.scroll_by(t, rows)
+  t.scroll = math.max(0, math.min(t.view and t.view.max or 0, t.scroll + rows))
+end
+
+function M.wheel_keys(s, encode, button, rows)
+  if not (s and s.alt_screen and s.alternate_scroll) then return nil end
+  local bytes = encode(button, s.app_cursor)
+  return bytes and bytes:rep(rows)
+end
+
 function M.paste(s, text)
   text = text:gsub("\r?\n", "\r")
   if s and s.bracketed_paste then
@@ -97,8 +57,6 @@ function M.paste(s, text)
   end
   return text
 end
-
--- ---- the desktop app: a screen on a grid of cells, and selecting in it ----
 
 local CHAR = "[%z\1-\127\194-\244][\128-\191]*"
 
@@ -111,10 +69,6 @@ local function codepoint(ch)
   return (b1 % 0x08) * 0x40000 + (b2 % 0x40) * 0x1000 + (b3 % 0x40) * 0x40 + b4 % 0x40
 end
 
--- Characters a monospace font draws one cell wide: Latin, Greek, Cyrillic,
--- punctuation, box drawing and blocks. Any other one (wide, an icon, an
--- emoji, one from a fallback font) is placed in its cells on its own, so a
--- glyph that is not exactly as wide cannot move the rest of the line.
 local function regular(ch)
   if #ch == 1 then return true end
   local cp = codepoint(ch)
@@ -126,8 +80,6 @@ local function char_width(ch)
   return bone.text.width(ch)
 end
 
---- A line's characters by column: cells[col] is the character there, "" for
---- the second cell of a wide one.
 function M.cells(line)
   local cells = {}
   for _, item in ipairs(line or {}) do
@@ -146,28 +98,27 @@ function M.cells(line)
   return cells
 end
 
--- A selection is t.sel = { a = { line, col }, b = { line, col }, unit = 1 | 2
--- | 3 (characters, words, lines) } on terminal t ({ screen, scroll }). A line
--- is a screen row minus the scroll, so it stays on its text while scrolling.
-local WORD_STOP = "^[%s\"'`()%[%]{}<>|,;]$"
+local WORD_STOP = "^[%s\"'`()%[%]{}<>|,:]$"
+local function word_stop(ch) return ch == "│" or ch:match(WORD_STOP) ~= nil end
+
+local function seen_row(t, line) return t.screen:row(line - (t.screen.pushed - t.pushed)) end
 
 local function word_edge(t, line, col, dir)
-  local cells = M.cells(t.screen and t.screen.lines[line + t.scroll])
+  local cells = M.cells((seen_row(t, line)))
   while col > 1 and cells[col] == "" do col = col - 1 end
   local ch = cells[col]
-  if not ch or ch:match(WORD_STOP) then return col end
+  if not ch or word_stop(ch) then return col end
   while true do
     local n = col + dir
     while cells[n] == "" do n = n + dir end
     local c = cells[n]
-    if not c or c:match(WORD_STOP) then break end
+    if not c or word_stop(c) then break end
     col = n
   end
   if dir > 0 then while cells[col + 1] == "" do col = col + 1 end end
   return col
 end
 
---- The selection's first and last cell, in order: l1, c1, l2, c2.
 function M.sel_range(t)
   local s = t.sel
   if not s then return end
@@ -182,25 +133,21 @@ function M.sel_range(t)
   return l1, c1, l2, c2
 end
 
---- The selected text: each line's cells, trailing blanks dropped (nil when
---- there is none).
 function M.sel_text(t)
   local l1, c1, l2, c2 = M.sel_range(t)
-  if not l1 or not t.screen then return nil end
+  if not l1 then return nil end
   local out = {}
   for line = l1, l2 do
-    local cells = M.cells(t.screen.lines[line + t.scroll])
-    local from, to = line == l1 and c1 or 1, line == l2 and math.min(c2, #cells) or #cells
-    local parts = {}
-    for col = from, to do parts[#parts + 1] = cells[col] end
-    out[#out + 1] = (table.concat(parts):gsub("%s+$", ""))
+    local row, wrapped = seen_row(t, line)
+    local cells = M.cells(row)
+    local part = table.concat(cells, "", line == l1 and c1 or 1, line == l2 and math.min(c2, #cells) or #cells)
+    if line < l2 and wrapped then out[#out + 1] = part
+    else out[#out + 1] = part:gsub("%s+$", "") .. (line < l2 and "\n" or "") end
   end
-  local text = table.concat(out, "\n")
-  return text ~= "" and text or nil
+  local text = table.concat(out)
+  return text:find("%S") and text or nil
 end
 
---- Start a selection at a press (unit from how many presses came quickly at
---- that cell), or end one at the release: copied when it holds text.
 local last_press
 function M.sel_start(t, line, col)
   local now = bone.now and bone.now() or os.time() * 1000
@@ -222,60 +169,128 @@ function M.sel_finish(t)
   end
 end
 
--- A group's background, following links (nil when it has none).
-local function group_bg(name)
-  local g, n = bone.hl.get(name), 0
-  while g and not g.bg and g.link and n < 8 do g, n = bone.hl.get(g.link), n + 1 end
-  return g and g.bg
+local function group(name) return bone.hl.get(name) or {} end
+
+local function term_group(hl)
+  if hl == "Normal" then return "-", "-", "" end
+  return hl:match("^@termtext/([^/]*)/([^/]*)/(%a*)$")
 end
 
--- "@term/<fg>/<bg>/<flags>" (bone's terminal screens) drawn in reverse: a
--- group with the colors swapped, the defaults being Normal's.
-local reversed = {}
-local function reverse_group(fg, bg, flags, normal)
-  local name = "@termrev/" .. fg .. "/" .. bg .. "/" .. flags
-  local key = tostring(normal.fg) .. tostring(normal.bg)
-  if reversed[name] ~= key then
-    local function value(c, default) return c == "-" and default or tonumber(c) or c end
-    bone.hl.set(name, {
-      fg = value(bg, normal.bg or "#000000"), bg = value(fg, normal.fg or "#eeeeee"),
-      bold = flags:find("b") and true or nil, italic = flags:find("i") and true or nil,
-      underline = flags:find("u") and true or nil,
-    })
-    reversed[name] = key
+local STYLES = { b = "bold", d = "dim", i = "italic", u = "underline", s = "strikethrough" }
+local function styled(flags, g)
+  for letter in flags:gmatch("%a") do
+    if STYLES[letter] then g[STYLES[letter]] = true end
+  end
+  return g
+end
+
+local defined = {}
+local function define(row)
+  for _, item in ipairs(row) do
+    local hl = item[2]
+    if hl and not defined[hl] then
+      defined[hl] = true
+      local fg, bg, flags = term_group(hl)
+      if fg and hl ~= "Normal" then
+        local function value(c) return c ~= "-" and (tonumber(c) or c) or nil end
+        bone.hl.set(hl, styled(flags, { fg = value(fg), bg = value(bg), reverse = flags:find("r") and true or nil }))
+      end
+    end
+  end
+end
+
+function M.color(what)
+  local look = M.look({ w = 1, h = 1 })
+  if what == "fg" then return look.normal.fg end
+  if what == "bg" then return look.normal.bg end
+  if what == "cursor" then return look.cursor end
+  return look.palette[tostring(what)]
+end
+
+local cell_groups = {}
+local function cell_group(fg, bg, flags, reverse, look)
+  local function value(c, default) return c == "-" and default or look.palette[c] or tonumber(c) or c end
+  local front, back = value(fg, look.normal.fg or "#eeeeee"), value(bg, look.normal.bg or "#000000")
+  if reverse then front, back = back, front end
+  local filled = reverse or bg ~= "-"
+  local name = "@termcell/" .. fg .. "/" .. bg .. "/" .. flags .. (reverse and "/reverse" or "")
+  local key = tostring(front) .. "/" .. tostring(back)
+  if cell_groups[name] ~= key then
+    bone.hl.set(name, styled(flags, { fg = front, bg = filled and back or nil }))
+    cell_groups[name] = key
+  end
+  return name, filled and name or nil
+end
+
+function M.line_group(hl, look, selected, cursor)
+  if cursor and not look.hollow and look.shape ~= "underline" then return "TermCursor" end
+  local fg, bg, flags = term_group(hl)
+  if not fg or not (selected or cursor or look.custom) then return hl end
+  local function value(c, default)
+    if c == "-" then return default end
+    return look.palette[c] or tonumber(c) or c
+  end
+  local front, back = value(fg, look.normal.fg), value(bg, look.normal.bg)
+  local reverse = flags:find("r") ~= nil
+  if selected and look.selection_reverse then reverse = not reverse
+  elseif selected then front, back, reverse = look.selection_fg or front, look.selection, false end
+  local name = "@termline/" .. fg .. "/" .. bg .. "/" .. flags .. (selected and "/selected" or "") .. (cursor and "/cursor" or "")
+  local key = tostring(front) .. "/" .. tostring(back) .. "/" .. tostring(reverse)
+  if cell_groups[name] ~= key then
+    bone.hl.set(name, styled(flags, { fg = front, bg = back, reverse = reverse or nil, underline = cursor or nil }))
+    cell_groups[name] = key
   end
   return name
 end
 
---- What drawing rows needs: the cell, the font size and the colors.
 function M.look(cell, size, cols)
-  local sel = bone.hl.get("TextSelection")
+  local scheme, normal, sel, cur = group("Normal"), group("TermNormal"), group("TermSelection"), group("TermCursor")
+  local palette = {}
+  for i = 0, 15 do
+    local n, fg = tostring(i), group("TermColor" .. i).fg
+    if fg ~= n then palette[n] = fg end
+  end
+  local block, ink = cur.bg, cur.fg
+  if cur.reverse then block, ink = ink, block end
   return {
     cw = cell.w, ch = cell.h, cols = cols, size = size,
-    normal = bone.hl.get("Normal") or {},
-    selection = sel and sel.bg and "TextSelection" or "#2a3f55",
+    normal = normal, palette = palette,
+    custom = normal.fg ~= scheme.fg or normal.bg ~= scheme.bg or next(palette) ~= nil,
+    selection = sel.bg or "#2a3f55", selection_fg = sel.fg ~= group("TextSelection").fg and sel.fg or nil,
+    selection_reverse = sel.reverse == true,
+    cursor = block or normal.fg or "#eeeeee", cursor_text = ink or normal.bg or "#161616",
   }
 end
 
--- A run of cells with one look, as a box exactly that many cells wide.
-local function segment(seg, look)
+local segment
+function segment(seg, look)
   local width = seg.cols * look.cw
   local text = table.concat(seg.parts)
   local hl, bg = seg.hl ~= "Normal" and seg.hl or nil, nil
-  local fg, b, flags = seg.hl:match("^@term/([^/]*)/([^/]*)/(%a*)$")
-  if fg and flags:find("r") then
-    hl = reverse_group(fg, b, flags, look.normal)
-    bg = hl
+  local fg, b, flags = term_group(seg.hl)
+  local swap = seg.sel and fg and look.selection_reverse or false
+  local reverse = fg and (flags:find("r") ~= nil) ~= swap
+  if fg and (reverse or look.custom) then
+    hl, bg = cell_group(fg, b, flags, reverse, look)
   elseif fg and b ~= "-" then
     bg = seg.hl
-  elseif not fg and hl and group_bg(hl) then
+  elseif not fg and group(hl).bg then
     bg = hl
   end
-  if seg.sel then bg = look.selection end
-  local span = { text = text, hl = hl }
-  if seg.cur then
-    bg, span.color = look.normal.fg or "#eeeeee", look.normal.bg or "#161616"
+  local span = { text = text, hl = hl, strike = fg and flags:find("s") and true or nil }
+  if seg.sel and not swap then bg, span.color = look.selection, look.selection_fg end
+  if seg.cur and (look.hollow or look.shape ~= "block") then
+    local under = {}
+    for k, v in pairs(seg) do under[k] = v end
+    under.cur = nil
+    local mark = { position = "absolute", left = 0, top = 0, width = width, height = look.ch }
+    local thick = math.max(1, math.floor(look.ch / 10 + 0.5))
+    if look.hollow then mark.border, mark.border_color = 1, look.cursor
+    elseif look.shape == "bar" then mark.width, mark.bg = thick, look.cursor
+    else mark.top, mark.height, mark.bg = look.ch - thick, thick, look.cursor end
+    return { width = width, height = look.ch, shrink = 0, direction = "row", segment(under, look), mark }
   end
+  if seg.cur then bg, span.color = look.cursor, look.cursor_text end
   if not bg and not text:find("[^ ]") then
     return { width = width, height = look.ch, shrink = 0 }
   end
@@ -285,21 +300,19 @@ local function segment(seg, look)
   }
 end
 
---- One screen row as a node: runs of cells, each exactly as wide as its
---- cells, with the selection (`sel` = { sel_range() }) and the cursor's column.
-function M.row_node(row, line, sel, cursor, look)
-  local kids, seg, col = { direction = "row", height = look.ch, shrink = 0 }, nil, 1
+local function runs(row, line, sel, cursor, look)
+  local out, seg, col = {}, nil, 1
   local l1, c1, l2, c2 = sel[1], sel[2], sel[3], sel[4]
   local selected = l1 and line >= l1 and line <= l2
   local function in_sel(c)
     return selected and (line > l1 or c >= c1) and (line < l2 or c <= c2)
   end
   local function flush()
-    if seg then kids[#kids + 1] = segment(seg, look) end
+    if seg then out[#out + 1] = seg end
     seg = nil
   end
   local function add(ch, w, hl, lone)
-    local s, cur = in_sel(col), cursor == col
+    local s, cur = in_sel(col), cursor and cursor >= col and cursor < col + w or false
     local key = hl .. (s and "|s" or "")
     if lone or cur or not seg or seg.lone or seg.cur or seg.key ~= key then
       flush()
@@ -321,12 +334,44 @@ function M.row_node(row, line, sel, cursor, look)
       end
     end
   end
-  -- The selection and the cursor reach past the end of the text.
   local to = cursor or 0
   if selected then to = math.max(to, line < l2 and look.cols or math.min(c2, look.cols)) end
   while col <= to do add(" ", 1, "Normal", false) end
   flush()
+  return out
+end
+
+function M.row_node(row, line, sel, cursor, look)
+  define(row)
+  local kids = { direction = "row", height = look.ch, shrink = 0 }
+  local text
+  for _, seg in ipairs(runs(row, line, sel, cursor, look)) do
+    local node = segment(seg, look)
+    local joins = not (seg.lone or seg.cur or node.bg)
+    if joins and text then
+      text.width = text.width + node.width
+      text.spans[#text.spans + 1] = node.spans and node.spans[1] or table.concat(seg.parts)
+    else
+      kids[#kids + 1] = node
+      text = joins and node.spans and node or nil
+    end
+  end
   return kids
+end
+
+function M.row_line(row, line, sel, cursor, look)
+  define(row)
+  local out = {}
+  if cursor or (sel[1] and line >= sel[1] and line <= sel[3]) then
+    for _, seg in ipairs(runs(row, line, sel, cursor, look)) do
+      out[#out + 1] = { table.concat(seg.parts), M.line_group(seg.hl, look, seg.sel, seg.cur) }
+    end
+  elseif look.custom then
+    for _, item in ipairs(row) do out[#out + 1] = { item[1], M.line_group(item[2] or "Normal", look) } end
+  else
+    return row
+  end
+  return out
 end
 
 return M

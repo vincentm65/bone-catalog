@@ -1,54 +1,33 @@
--- A terminal multiplexer in one panel: tabs, each a tree of split panes, each
--- pane a shell (or a command) in a pseudo-terminal. The same model draws as a
--- terminal's lines (render) and as the desktop's nodes (node).
---
--- Keys, while the panel has the keyboard (no prefix):
---   alt+t new tab · alt+1..9 a tab · alt+[ alt+] the tab before, after
---   alt+\ split right · alt+/ split below (alt+- too, in a terminal) · alt+arrows move between panes
---   alt+shift+arrows move the divider · alt+z zoom the pane · alt+x close it (alt+w is the windows plugin's)
--- The terminal module's escape keys (ctrl+]) give the keyboard back to the
--- prompt, and its passthrough keys (a window manager's prefix) go to the
--- keymaps. Every color is a highlight group linked to the scheme's.
-
 local M = {}
+local Screen = require("term.screen")
+local host = require("term.host")
+local input = require("bone.ui.terminal")
 local vt = require("term.vt")
 
-local ID = "terminal"
 local GUI = bone.has_capability and bone.has_capability("gui.window_nodes") or false
-local base -- the frontend's terminal module: encode, escape, passthrough
 
-local tabs = {} -- { name?, root, focus = pane, zoom = pane? }
-local at = 0    -- the tab shown
-local panes = {} -- every pane, by id
+local terms = {}
+local panes = {}
 local next_id = 0
 local active = false
 
--- ---- groups ----------------------------------------------------------------
-
 local function groups()
   local set = bone.hl.set
-  set("TermCursor", { link = "Normal", reverse = true, default = true })
+  set("TermNormal", { link = "Normal", default = true })
+  set("TermCursor", { link = "TermNormal", reverse = true, default = true })
+  for i = 0, 15 do set("TermColor" .. i, { fg = i, default = true }) end
+  set("TermSelection", GUI and { link = "TextSelection", default = true } or { reverse = true, default = true })
   set("TermBorder", { link = "Dim", default = true })
   set("TermBorderActive", { link = "Accent", default = true })
-  set("TermTab", { link = "Dim", default = true })
-  set("TermTabActive", { link = "Selection", default = true })
-  set("TermBar", { link = "Normal", default = true })
 end
 
---- Draw the panel again. In a terminal that is a frame, not bone.ui.refresh:
---- refresh also throws away every drawn chat item, and a key, a click or a
---- wheel notch in a pane changes none of them.
-local function redraw()
-  if GUI then pcall(bone.gui.invalidate, 0)
-  elseif bone.ui.refresh_in then pcall(bone.ui.refresh_in, 0)
-  else pcall(bone.ui.refresh) end
+local function redraw(after)
+  if GUI then pcall(bone.gui.invalidate, after or 0)
+  else pcall(bone.ui.refresh_in, after or 0) end
 end
-
--- ---- the tree --------------------------------------------------------------
 
 local function leaf(p) return { pane = p } end
 
---- The leaves of `node`, in order.
 local function leaves(node, out)
   out = out or {}
   if node.pane then out[#out + 1] = node.pane
@@ -56,7 +35,6 @@ local function leaves(node, out)
   return out
 end
 
---- The node holding pane `p` and its parent (nil at the root).
 local function find(node, p, parent)
   if node.pane == p then return node, parent end
   if node.pane then return nil end
@@ -65,205 +43,172 @@ local function find(node, p, parent)
   return find(node.b, p, node)
 end
 
-local function tab() return tabs[at] end
-
--- ---- panes -----------------------------------------------------------------
-
-local function read(path)
-  local f = io.open(path, "r")
-  if not f then return nil end
-  local s = f:read("*a")
-  f:close()
-  return s
+local function term_at(id)
+  for i, t in ipairs(terms) do if t.id == id then return t, i end end
 end
 
---- What runs in the pane in front: the foreground program (nvim, htop), or
---- the folder's name while it is the shell itself. Read once a second.
+local function visible(t)
+  local panel = bone.ui.panel.get(t.id)
+  return panel ~= nil and not panel:info().hidden
+end
+
 local function pane_name(p)
-  local now = os.time()
-  if p.named_at ~= now then
-    p.named_at = now
-    local ok, st = pcall(p.job.status, p.job)
-    local pid = ok and st and st.pid
-    local stat = pid and read("/proc/" .. pid .. "/stat")
-    -- Field 8 (after the command in parentheses) is the terminal's foreground group.
-    local fg = stat and tonumber(stat:match("%) %S+ %S+ %S+ %S+ %S+ (%S+)"))
-    if fg and fg > 0 and fg ~= pid then
-      local comm = read("/proc/" .. fg .. "/comm")
-      p.fg_name = comm and comm:gsub("%s+$", "") or p.fg_name
-    elseif pid and not p.command then
-      local h = io.popen("readlink /proc/" .. pid .. "/cwd 2>/dev/null")
-      local dir = h and h:read("*l")
-      if h then h:close() end
-      local home = os.getenv("HOME")
-      p.fg_name = (dir and dir == home) and "~" or (dir and dir:match("([^/]+)/*$")) or p.fg_name
-    end
+  local dir = not p.command and p.host.cwd
+  local folder = dir and (dir == os.getenv("HOME") and "~" or dir:match("([^/]+)/*$") or dir)
+  local name = p.host.program or folder or p.label or "shell"
+  if bone.text.width(name) <= 24 then return name end
+  local cut = ""
+  for ch in name:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+    if bone.text.width(cut .. ch) > 23 then break end
+    cut = cut .. ch
   end
-  local name = p.fg_name or p.label or "shell"
-  if bone.text.width(name) > 24 then name = name:sub(1, 23) .. "…" end
-  return name
+  return cut .. "…"
 end
 
---- The folder the pane's shell is in now (a new pane starts there).
-local function pane_cwd(p)
-  local ok, st = pcall(p.job.status, p.job)
-  local pid = ok and st and st.pid
-  if not pid then return p.cwd end
-  local h = io.popen("readlink /proc/" .. pid .. "/cwd 2>/dev/null")
-  local dir = h and h:read("*l")
-  if h then h:close() end
-  return (dir and dir ~= "") and dir or p.cwd
+function M.title(id)
+  local t = term_at(id)
+  return t and pane_name(t.focus) .. (t.zoom and (GUI and " · zoomed" or " ⤢") or "") or nil
 end
 
 local close_pane
 
--- The shell a pane runs: $SHELL, else /bin/sh. On Windows $SHELL counts
--- only when it names a file there (Git Bash sets a Unix one); else
--- PowerShell 7 (pwsh) on the PATH, Windows PowerShell, then %ComSpec%.
-local function default_shell()
-  local function file(path)
-    local f = path and path ~= "" and io.open(path, "rb")
-    if f then f:close() return true end
-    return false
-  end
-  local env = os.getenv("SHELL")
-  if package.config:sub(1, 1) ~= "\\" then return { (env and env ~= "") and env or "/bin/sh" } end
-  if file(env) then return { env } end
-  for dir in (os.getenv("PATH") or ""):gmatch("[^;]+") do
-    if file(dir .. "\\pwsh.exe") then return { dir .. "\\pwsh.exe", "-NoLogo" } end
-  end
-  local ps = (os.getenv("SystemRoot") or "C:\\Windows") .. "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
-  if file(ps) then return { ps, "-NoLogo" } end
-  return { os.getenv("ComSpec") or "cmd.exe" }
-end
-
---- What happens when pane `p`'s program ends.
-local function on_exit_of(p)
-  return function(r)
-    if not active or panes[p.id] ~= p then return end
-    if p.command then
-      -- A command's last screen stays, marked, until the pane is closed.
-      p.exited = r.code or r.signal or 0
-      p.screen = p.job:screen() or p.screen
-      if r.error or (r.code and r.code ~= 0) then
-        bone.notify(r.error or ((r.cmd or "command") .. " exited with " .. tostring(r.code or ("signal " .. tostring(r.signal)))), "error")
-      end
+local function events(p)
+  return {
+    on_place = function() redraw() end,
+    on_output = function(data)
+      if panes[p.id] ~= p then return end
+      p.screen:feed(data)
+      if not visible(p.term) then return end
       redraw()
-    else
-      close_pane(p)
-    end
-  end
+      if p.screen.sync then redraw(1000) end
+    end,
+    on_exit = function(r)
+      if not active or panes[p.id] ~= p then return end
+      if r.error or (p.command and r.code ~= 0) then
+        bone.notify(r.error or ((p.label or "command") .. " exited with " .. tostring(r.code or ("signal " .. tostring(r.signal)))), "error")
+      end
+      if not p.command then return close_pane(p) end
+      p.exited = r.code or r.signal or 0
+      redraw()
+    end,
+  }
 end
 
-local function new_pane(opts)
+local function new_screen(p, rows, cols)
+  p.screen = Screen.new({
+    rows = rows, cols = cols, width = bone.text.width, now = bone.now, color = vt.color,
+    reply = function(bytes, kind) p.host:reply(bytes, kind) end,
+  })
+  p.pushed, p.epoch = p.screen.pushed, p.screen.epoch
+end
+
+local function new_pane(t, opts)
   opts = opts or {}
   next_id = next_id + 1
-  local p = { id = next_id, scroll = 0, cwd = opts.cwd, label = opts.label, command = opts.cmd ~= nil }
+  local p = { id = next_id, term = t, scroll = 0, label = opts.label, command = opts.cmd ~= nil }
   local session = bone.chat.session()
-  p.cwd = p.cwd or (session and session.cwd)
-  p.job = bone.job.start(opts.cmd or default_shell(), {
-    name = "term:" .. p.id,
-    pty = { width = 80, height = 24 },
-    cwd = p.cwd,
-    on_exit = on_exit_of(p),
-  })
+  new_screen(p, 24, 80)
+  local start = events(p)
+  start.name, start.cmd = "term:" .. p.id, opts.cmd
+  start.cwd = opts.cwd or (session and session.cwd)
+  p.host = host.start(start)
   panes[p.id] = p
   return p
 end
 
 local function release(p)
   if panes[p.id] ~= p then return end
-  panes[p.id] = nil -- before cancel, which can call on_exit
-  pcall(p.job.cancel, p.job)
+  panes[p.id] = nil
+  pcall(p.host.cancel, p.host)
 end
-
--- ---- the panel ------------------------------------------------------------
 
 local panel_spec
 
---- Ask the windows plugin to make the panel a window: in the desktop app
---- through the library window's attach_panel, in a terminal through the
---- terminal module's. Without it the panel stays docked.
-local function as_window()
-  if GUI then
-    local ok, win = pcall(require, "bone.nodes.window")
-    if ok and type(win) == "table" and type(win.attach_panel) == "function" then pcall(win.attach_panel, ID) end
-  elseif type(base.attach_panel) == "function" then
-    pcall(base.attach_panel, ID)
-  end
+local phone = false
+
+local function on_phone()
+  if not GUI then return false end
+  local ok, window = pcall(require, "bone.nodes.window")
+  return ok and type(window) == "table" and window.side_by_side ~= nil
 end
 
-local function ensure_panel(focus)
-  local panel = bone.ui.panel.get(ID)
+local function attacher()
+  local ok, owner = true, input
+  if GUI then ok, owner = pcall(require, "bone.nodes.window") end
+  return ok and type(owner) == "table" and owner.attach_panel or nil
+end
+
+local function show(t, focus)
+  local panel = bone.ui.panel.get(t.id)
   if panel then
     pcall(panel.show, panel)
-    if focus then pcall(bone.ui.panel.focus, ID) end
-    return panel
+  else
+    local attach = attacher()
+    phone = on_phone()
+    if t.docked == nil then t.docked = not attach end
+    bone.ui.panel.open(panel_spec(t, focus))
+    if attach then pcall(attach, t.id) end
   end
-  panel = bone.ui.panel.open(panel_spec(focus))
-  as_window()
-  if focus then pcall(bone.ui.panel.focus, ID) end
-  return panel
+  if focus then pcall(bone.ui.panel.focus, t.id) end
 end
 
---- Whether the multiplexer is loaded (other plugins open it then).
 function M.is_active() return active end
 
-local function close_panel()
-  if bone.ui.panel.get(ID) then pcall(bone.ui.panel.close, ID) end
+local function leave(t)
+  if phone and t.docked then bone.ui.panel.close(t.id) else bone.ui.panel.focus(nil) end
 end
 
-function M.new_tab(opts)
-  local p = new_pane(opts)
-  table.insert(tabs, at + 1, { root = leaf(p), focus = p })
-  at = at + 1
-  ensure_panel(true)
-  redraw()
-  return p
+local function drop(t)
+  local _, i = term_at(t.id)
+  if i then table.remove(terms, i) end
+  for _, p in ipairs(leaves(t.root)) do release(p) end
 end
 
-local function split(dir)
-  local t = tab()
-  if not t then return end
+local function close_term(t)
+  drop(t)
+  if bone.ui.panel.get(t.id) then pcall(bone.ui.panel.close, t.id) end
+end
+
+local function split(t, dir, opts)
   local node = find(t.root, t.focus)
   if not node then return end
-  local p = new_pane({ cwd = pane_cwd(t.focus) })
-  -- The leaf becomes a split: the old pane first, the new one beside or below.
+  local p = new_pane(t, opts or { cwd = t.focus.host.cwd })
   node.dir, node.ratio = dir, 0.5
   node.a, node.b, node.pane = leaf(t.focus), leaf(p), nil
   t.focus, t.zoom = p, nil
   redraw()
+  return p
+end
+
+function M.new(opts)
+  local last = terms[#terms]
+  if last and not attacher() then
+    show(last, true)
+    return split(last, phone and "col" or "row", opts)
+  end
+  local t = {}
+  local p = new_pane(t, opts)
+  t.id, t.root, t.focus = "term-" .. p.id, leaf(p), p
+  terms[#terms + 1] = t
+  show(t, true)
+  redraw()
+  return p
 end
 
 close_pane = function(p)
+  local t = p.term
   release(p)
-  for i, t in ipairs(tabs) do
-    local node, parent = find(t.root, p)
-    if node then
-      if not parent then
-        table.remove(tabs, i)
-        if at > #tabs then at = #tabs elseif at > i then at = at - 1 end
-        if #tabs == 0 then
-          at = 0
-          close_panel()
-          return
-        end
-      else
-        local other = parent.a == node and parent.b or parent.a
-        for k in pairs(parent) do parent[k] = nil end
-        for k, v in pairs(other) do parent[k] = v end
-        if t.focus == p then t.focus = leaves(parent)[1] end
-        if t.zoom == p then t.zoom = nil end
-      end
-      break
-    end
-  end
+  local node, parent = find(t.root, p)
+  if not node then return end
+  if not parent then return close_term(t) end
+  local other = parent.a == node and parent.b or parent.a
+  for k in pairs(parent) do parent[k] = nil end
+  for k, v in pairs(other) do parent[k] = v end
+  if t.focus == p then t.focus = leaves(parent)[1] end
+  if t.zoom == p then t.zoom = nil end
   redraw()
 end
 
--- ---- where everything goes -----------------------------------------------
-
---- Each pane's cell rectangle and each divider, for tab `t` in w × h cells.
 local function layout(t, w, h)
   local out = { panes = {}, seps = {} }
   local function place(node, x, y, w_, h_)
@@ -293,10 +238,8 @@ local function layout(t, w, h)
   return out
 end
 
---- The pane next to the focused one in a direction (by the rectangles drawn last).
-local function neighbour(dx, dy)
-  local t = tab()
-  local L = t and t.last_layout
+local function neighbour(t, dx, dy)
+  local L = t.last_layout
   if not L then return nil end
   local cur
   for _, r in ipairs(L.panes) do if r.pane == t.focus then cur = r end end
@@ -319,18 +262,14 @@ local function neighbour(dx, dy)
   return best
 end
 
---- The split holding `target` (nil at the root).
 local function parent_of(root, target, par)
   if root == target then return par end
   if root.pane then return nil end
   return parent_of(root.a, target, root) or parent_of(root.b, target, root)
 end
 
---- Move the nearest divider of that kind around the focused pane: right and
---- down move it right and down.
-local function resize(dir, by)
-  local t = tab()
-  if not t or t.zoom then return end
+local function resize(t, dir, by)
+  if t.zoom then return end
   local parent = parent_of(t.root, (find(t.root, t.focus)))
   while parent do
     if parent.dir == dir then
@@ -341,97 +280,119 @@ local function resize(dir, by)
   end
 end
 
--- ---- keys ----------------------------------------------------------------
-
 local CSI = "\27["
 
-local function write(p, bytes)
+local held_esc
+local write
+
+local function release_esc()
+  local p = held_esc
+  held_esc = nil
+  if p then write(p, "\27") end
+end
+
+write = function(p, bytes)
   if not p or p.exited then return end
+  release_esc()
   p.scroll, p.sel = 0, nil
-  p.job:write(bytes)
+  p.host:write(bytes)
+end
+
+local function go(dx, dy)
+  return function(t)
+    local n = neighbour(t, dx, dy)
+    if n then t.focus, t.zoom = n, nil end
+  end
 end
 
 local ACTIONS = {
-  ["alt+t"] = function() M.new_tab({ cwd = tab() and pane_cwd(tab().focus) }) end,
-  ["alt+\\"] = function() split("row") end,
-  ["alt+|"] = function() split("row") end,
-  ["alt+/"] = function() split("col") end,
-  ["alt+-"] = function() split("col") end, -- the terminal's too (the desktop app keeps alt+- to itself)
-  ["alt+_"] = function() split("col") end,
-  ["alt+z"] = function()
-    local t = tab()
-    if t and #leaves(t.root) > 1 then t.zoom = (not t.zoom) and t.focus or nil end
+  ["alt+\\"] = function(t) split(t, "row") end,
+  ["alt+|"] = function(t) split(t, "row") end,
+  ["alt+/"] = function(t) split(t, "col") end,
+  ["alt+-"] = function(t) split(t, "col") end,
+  ["alt+_"] = function(t) split(t, "col") end,
+  ["alt+z"] = function(t)
+    if #leaves(t.root) > 1 then t.zoom = (not t.zoom) and t.focus or nil end
   end,
-  ["alt+x"] = function() if tab() then close_pane(tab().focus) end end,
-  ["alt+["] = function() if #tabs > 1 then at = (at - 2) % #tabs + 1 end end,
-  ["alt+]"] = function() if #tabs > 1 then at = at % #tabs + 1 end end,
-  ["alt+left"] = function() local n = neighbour(-1, 0) if n then tab().focus, tab().zoom = n, nil end end,
-  ["alt+right"] = function() local n = neighbour(1, 0) if n then tab().focus, tab().zoom = n, nil end end,
-  ["alt+up"] = function() local n = neighbour(0, -1) if n then tab().focus, tab().zoom = n, nil end end,
-  ["alt+down"] = function() local n = neighbour(0, 1) if n then tab().focus, tab().zoom = n, nil end end,
-  ["alt+shift+left"] = function() resize("row", -0.05) end,
-  ["alt+shift+right"] = function() resize("row", 0.05) end,
-  ["alt+shift+up"] = function() resize("col", -0.05) end,
-  ["alt+shift+down"] = function() resize("col", 0.05) end,
+  ["alt+x"] = function(t) close_pane(t.focus) end,
+  ["alt+left"] = go(-1, 0),
+  ["alt+right"] = go(1, 0),
+  ["alt+up"] = go(0, -1),
+  ["alt+down"] = go(0, 1),
+  ["alt+shift+left"] = function(t) resize(t, "row", -0.05) end,
+  ["alt+shift+right"] = function(t) resize(t, "row", 0.05) end,
+  ["alt+shift+up"] = function(t) resize(t, "col", -0.05) end,
+  ["alt+shift+down"] = function(t) resize(t, "col", 0.05) end,
 }
-for n = 1, 9 do
-  ACTIONS["alt+" .. n] = function() if tabs[n] then at = n end end
+
+local function passes(key)
+  if input.passthrough[key] or not GUI then return input.passthrough[key] or false end
+  local ok, shared = pcall(require, "bone.terminal")
+  return ok and type(shared) == "table" and shared.passthrough and shared.passthrough[key] or false
 end
 
-function M.key(key)
+local function on_key(t, key)
   if not active then return false end
-  if base.passthrough and base.passthrough[key] then return false end
-  if base.escape and base.escape[key] then
-    bone.ui.panel.focus(nil)
+  if passes(key) then return false end
+  if input.escape[key] then
+    leave(t)
     return true
   end
   local act = ACTIONS[key]
   if act then
-    act()
+    act(t)
     redraw()
     return true
   end
-  local t = tab()
-  local p = t and t.focus
-  if not p then return true end
+  local p = t.focus
   if key == "ctrl+c" and p.sel then
-    -- With a selection, ctrl+c copies it (and ends it) instead of
-    -- interrupting the program. Key names fold shift into letters, so
-    -- ctrl+shift+c arrives as this too.
     local text = vt.sel_text(p)
     if text and bone.clipboard then bone.clipboard.copy(text) end
     p.sel = nil
-  elseif vt.scroll(p, key) then -- scrolled back
+  elseif vt.scroll(p, key) then
   elseif p.exited and key == "enter" then close_pane(p)
+  elseif key == "esc" and phone and t.docked then
+    release_esc()
+    held_esc = p
+    bone.defer(0, release_esc)
   else
-    local bytes = base.encode(key, p.screen and p.screen.app_cursor)
+    local bytes = input.encode(key, p.view and p.view.app_cursor)
     if bytes then write(p, bytes) end
   end
   redraw()
   return true
 end
 
-function M.paste(text)
-  local t = tab()
-  local p = t and t.focus
-  if not p then return end
-  write(p, vt.paste(p.screen, text))
-  redraw()
+local function screen_of(p, w, h)
+  local screen = p.screen
+  screen:resize(h, w)
+  p.host:resize(screen.rows, screen.cols)
+  if screen.epoch ~= p.epoch then
+    p.sel = nil
+  elseif screen.pushed > p.pushed then
+    local grown = screen.pushed - p.pushed
+    if p.scroll > 0 then p.scroll = p.scroll + grown end
+    if p.sel then p.sel.a[1], p.sel.b[1] = p.sel.a[1] - grown, p.sel.b[1] - grown end
+  end
+  p.epoch, p.pushed = screen.epoch, screen.pushed
+  p.view = screen:view(p.scroll)
+  p.scroll = p.view.scroll
+  return p.view
 end
 
--- ---- drawing: the screens ------------------------------------------------
-
-local function screen_of(p, w, h)
-  if p.exited then return p.screen end
-  local s = p.job:screen({ width = math.max(1, w), height = math.max(1, h), scroll = p.scroll }) or p.screen
-  if s then p.screen, p.scroll = s, s.scroll or p.scroll end
-  return s
+local function tell_focus(t, focused)
+  for _, p in ipairs(leaves(t.root)) do
+    local has = focused and t.focus == p or false
+    if has ~= p.focused then
+      p.focused = has
+      if p.screen.focus_events then p.host:write(has and "\27[I" or "\27[O") end
+    end
+  end
 end
 
 local CHAR = "[%z\1-\127\194-\244][\128-\191]*"
 
---- A line's spans cut or padded to exactly `w` cells.
-local function fit(line, w)
+local function fit(line, w, blank)
   local out, used = {}, 0
   for _, item in ipairs(line or {}) do
     if used >= w then break end
@@ -451,26 +412,73 @@ local function fit(line, w)
       break
     end
   end
-  if used < w then out[#out + 1] = { string.rep(" ", w - used) } end
+  if used < w then out[#out + 1] = { string.rep(" ", w - used), blank } end
   return out
 end
 
---- Pane `r`'s lines at its size, with the cursor when it has the keyboard.
 local function pane_lines(r, focused)
-  local s = screen_of(r.pane, r.w, r.h)
+  local p = r.pane
+  local s = screen_of(p, r.w, r.h)
+  local look = vt.look({ w = 1, h = 1 }, nil, r.w)
+  look.hollow, look.shape = not focused, s.cursor_shape
+  local sel, blank = { vt.sel_range(p) }, vt.line_group("Normal", look)
+  local cursor = not p.exited and s and s.cursor
   local lines = {}
-  for i = 1, r.h do lines[i] = (s and s.lines[i]) or {} end
-  if focused and s and s.cursor and not r.pane.exited then
-    local row, col = s.cursor[1], s.cursor[2]
-    if row >= 1 and row <= r.h then lines[row] = vt.with_cursor(lines[row], col) end
+  for i = 1, r.h do
+    local at_row = cursor and cursor[1] == i and cursor[2] or nil
+    lines[i] = fit(vt.row_line((s and s.lines[i]) or {}, i - p.scroll, sel, at_row, look), r.w, blank)
   end
-  if r.pane.exited then
-    lines[r.h] = { { " exited " .. tostring(r.pane.exited) .. " · enter closes ", "TermTabActive" } }
+  if p.exited then
+    lines[r.h] = fit({ { " exited " .. tostring(p.exited) .. " · enter closes ", "Selection" } }, r.w, blank)
   end
   return lines
 end
 
---- Whether a divider cell touches the focused pane's edge.
+local function clamp(r, c, rw)
+  return math.max(1, math.min(r.w, c)), math.max(1, math.min(r.h, rw))
+end
+
+local function pointer_down(p, button, c, rw)
+  local bytes = vt.mouse(p.view, "down", button, c, rw)
+  p.button, p.reporting = button, bytes ~= nil
+  p.press_at, p.drag_at = { c, rw }, nil
+  if button == "left" then
+    for _, q in pairs(panes) do q.sel = nil end
+  end
+  if bytes then write(p, bytes)
+  elseif button == "left" then vt.sel_start(p, rw - p.scroll, c) end
+end
+
+local function pointer_drag(r, c, rw)
+  local p = r.pane
+  if p.reporting then
+    c, rw = clamp(r, c, rw)
+    if p.drag_at and p.drag_at[1] == c and p.drag_at[2] == rw then return end
+    p.drag_at = { c, rw }
+    local bytes = vt.mouse(p.view, "drag", p.button, c, rw)
+    if bytes then write(p, bytes) end
+  elseif p.sel then
+    local max = p.view and p.view.max or 0
+    if rw < 1 then p.scroll = math.min(max, p.scroll + 1)
+    elseif rw > r.h and p.scroll > 0 then p.scroll = p.scroll - 1 end
+    c, rw = clamp(r, c, rw)
+    p.sel.b = { rw - p.scroll, c }
+    redraw()
+  end
+end
+
+local function pointer_up(p, c, rw)
+  if p.reporting then
+    local last = p.drag_at or (c and { c, rw }) or p.press_at
+    local bytes = vt.mouse(p.view, "up", p.button, last[1], last[2])
+    if bytes then write(p, bytes) end
+  else
+    vt.sel_finish(p)
+  end
+  p.reporting, p.drag_at = false, nil
+  redraw()
+end
+
 local function lit(sep, i, f)
   if not f then return false end
   if sep.dir == "row" then
@@ -481,59 +489,24 @@ local function lit(sep, i, f)
   return x >= f.x and x < f.x + f.w and (sep.y == f.y - 1 or sep.y == f.y + f.h)
 end
 
-local function tab_title(i, t)
-  local name = t.name or pane_name(t.focus)
-  local n = #leaves(t.root)
-  return tostring(i) .. " " .. name .. (n > 1 and (" ·" .. n) or "") .. (t.zoom and (GUI and " · zoomed" or " ⤢") or "")
-end
-
--- ---- the terminal's drawing ----------------------------------------------
-
-local tui_map -- what the last frame drew where: tabs and panes
-
-function M.render(ctx)
+local function render(t, ctx)
   if not active then return {} end
-  local W, H = math.max(1, ctx.width or 80), math.max(2, ctx.height or 24)
+  local W, H = math.max(1, ctx.width or 80), math.max(1, ctx.height or 24)
+  tell_focus(t, ctx.focused)
   local lines = {}
-  -- The tab bar: the tabs, a +, and the keys at the right when there is room.
-  local bar, x = {}, 0
-  tui_map = { tabs = {}, panes = {}, seps = {}, plus = nil }
-  for i, t in ipairs(tabs) do
-    local label = " " .. tab_title(i, t) .. " "
-    local w = bone.text.width(label)
-    bar[#bar + 1] = { label, i == at and "TermTabActive" or "TermTab" }
-    tui_map.tabs[#tui_map.tabs + 1] = { from = x, to = x + w - 1, tab = i }
-    x = x + w
-    bar[#bar + 1] = { " " }
-    x = x + 1
-  end
-  bar[#bar + 1] = { " + ", "TermTab" }
-  tui_map.plus = { from = x, to = x + 2 }
-  x = x + 3
-  local hint = "alt+t tab · alt+\\ alt+/ split · alt+arrows move · alt+z zoom · alt+x close · ctrl+] prompt "
-  if W - x > bone.text.width(hint) + 2 then
-    bar[#bar + 1] = { string.rep(" ", W - x - bone.text.width(hint)) }
-    bar[#bar + 1] = { hint, "TermBorder" }
-  end
-  lines[1] = fit(bar, W)
-  local t = tab()
-  if not t then return lines end
-  local L = layout(t, W, H - 1)
+  local L = layout(t, W, H)
   t.last_layout = L
   local focus_rect
   for _, r in ipairs(L.panes) do if r.pane == t.focus then focus_rect = r end end
-  -- Each row is made of the segments that cross it, left to right.
   local rows = {}
-  for y = 1, H - 1 do rows[y] = {} end
+  for y = 1, H do rows[y] = {} end
   local function put(y, x0, items) local row = rows[y + 1] if row then row[#row + 1] = { x0, items } end end
   for _, r in ipairs(L.panes) do
     local pl = pane_lines(r, ctx.focused and r.pane == t.focus)
-    for i = 1, r.h do put(r.y + i - 1, r.x, fit(pl[i], r.w)) end
-    tui_map.panes[#tui_map.panes + 1] = r
+    for i = 1, r.h do put(r.y + i - 1, r.x, pl[i]) end
   end
   local many = #L.panes > 1
   for _, sep in ipairs(L.seps) do
-    tui_map.seps[#tui_map.seps + 1] = sep
     if sep.dir == "row" then
       for i = 0, sep.len - 1 do
         put(sep.y + i, sep.x, { { "│", (many and lit(sep, i, focus_rect)) and "TermBorderActive" or "TermBorder" } })
@@ -552,7 +525,7 @@ function M.render(ctx)
       put(sep.y, sep.x, items)
     end
   end
-  for y = 1, H - 1 do
+  for y = 1, H do
     table.sort(rows[y], function(a, b) return a[1] < b[1] end)
     local line, col = {}, 0
     for _, seg in ipairs(rows[y]) do
@@ -562,65 +535,71 @@ function M.render(ctx)
       for _, item in ipairs(seg[2]) do w = w + bone.text.width(item[1] or "") end
       col = math.max(col, seg[1] + w)
     end
-    lines[y + 1] = line
+    lines[y] = line
   end
-  -- Programs keep writing: draw again soon while any pane is shown.
-  bone.ui.refresh_in(50)
   return lines
 end
 
-local drag_sep -- the divider a press took hold of
+local function focus_pane(p)
+  p.term.focus = p
+  pcall(bone.ui.panel.focus, p.term.id)
+end
 
---- A mouse event over the panel, in the terminal. True when it was the panel's.
+local drag_sep
+local held
+
 function M.mouse(ev)
-  if not active or ev.panel ~= ID or not tui_map then return false end
-  local info = bone.ui.panel.get(ID) and bone.ui.panel.get(ID):info() or {}
+  if not active then return false end
+  local dragging = drag_sep
+  if ev.action == "up" then drag_sep = nil end
+  if held and ev.button == held.button and (ev.action == "drag" or ev.action == "up") then
+    local r, c, rw = held.r, ev.x - held.x, ev.y - held.y
+    if ev.action == "drag" then pointer_drag(r, c, rw)
+    else
+      held = nil
+      pointer_up(r.pane, clamp(r, c, rw))
+    end
+    return true
+  end
+  local t = term_at(ev.panel)
+  if not t or not t.last_layout then return false end
+  local info = bone.ui.panel.get(t.id) and bone.ui.panel.get(t.id):info() or {}
   local line = ev.panel_line
   local col = ev.panel_col or ((ev.x and info.col) and (ev.x - info.col + 1)) or ev.col
   if not line or not col or line < 1 then return false end
-  local cx, cy = col - 1, line - 2 -- cells from the panes' top left
-  if ev.action == "up" then drag_sep = nil end
+  local cx, cy = col - 1, line - 1
   if drag_sep and ev.action == "drag" then
-    local s = drag_sep
+    if drag_sep.term ~= t then return true end
+    local s = drag_sep.sep
     local pos = s.dir == "row" and cx or cy
     s.node.ratio = math.max(0.1, math.min(0.9, (pos - s.from) / math.max(1, s.span - 1)))
     redraw()
     return true
   end
-  if line == 1 then
-    if ev.action ~= "down" then return true end
-    for _, r in ipairs(tui_map.tabs) do
-      if cx >= r.from and cx <= r.to then
-        if ev.button == "middle" then close_pane(tabs[r.tab].focus) else at = r.tab end
-        bone.ui.panel.focus(ID)
-        redraw()
-        return true
-      end
-    end
-    if tui_map.plus and cx >= tui_map.plus.from and cx <= tui_map.plus.to then M.new_tab() end
-    return true
-  end
-  local t = tab()
-  if not t then return false end
+  if ev.action ~= "down" and ev.action ~= "wheel" then return dragging ~= nil end
   if ev.action == "down" then
-    for _, s in ipairs(tui_map.seps) do
+    for _, s in ipairs(t.last_layout.seps) do
       local on = (s.dir == "row" and cx == s.x and cy >= s.y and cy < s.y + s.len)
         or (s.dir == "col" and cy == s.y and cx >= s.x and cx < s.x + s.len)
-      if on then drag_sep = s return true end
+      if on then drag_sep = { term = t, sep = s } return true end
     end
   end
-  for _, r in ipairs(tui_map.panes) do
+  for _, r in ipairs(t.last_layout.panes) do
     if cx >= r.x and cx < r.x + r.w and cy >= r.y and cy < r.y + r.h then
       local p = r.pane
-      if ev.action == "down" and t.focus ~= p then t.focus = p end
-      local bytes = vt.mouse(p.screen, ev.action, ev.button, cx - r.x + 1, cy - r.y + 1)
-      if bytes then
-        bone.ui.panel.focus(ID)
-        write(p, bytes)
-      elseif ev.action == "wheel" then
-        vt.scroll(p, "wheel" .. ev.button)
-      elseif ev.action == "down" then
-        bone.ui.panel.focus(ID)
+      local c, rw = cx - r.x + 1, cy - r.y + 1
+      if ev.action == "down" then
+        focus_pane(p)
+        pointer_down(p, ev.button, c, rw)
+        held = (p.reporting or ev.button == "left") and { r = r, button = ev.button, x = ev.x - c, y = ev.y - rw } or nil
+      else
+        local bytes = vt.mouse(p.view, "wheel", ev.button, c, rw) or vt.wheel_keys(p.view, input.encode, ev.button, 3)
+        if bytes then
+          bone.ui.panel.focus(t.id)
+          write(p, bytes)
+        else
+          vt.scroll(p, "wheel" .. ev.button)
+        end
       end
       redraw()
       return true
@@ -629,8 +608,6 @@ function M.mouse(ev)
   return false
 end
 
--- ---- the desktop's drawing -----------------------------------------------
-
 local function color(group, key)
   local g = bone.hl.get(group) or {}
   return g[key or "fg"]
@@ -638,38 +615,26 @@ end
 
 local BAR_H = 30
 
-local gui_drag -- { sep, x0, y0, ratio0, px } while a divider is dragged
-local gui_cell -- the cell size the panes were last drawn with
-local gui_wheel -- { px, py }: the pointer at this frame's wheel (its mouse event comes before on_scroll)
-local gui_held -- { pane, button, c, rw }: a right or middle press the program took, until its release
+local gui_drag
+local gui_cell
+local gui_wheel
+local gui_held
 
--- The wheel's travel comes in points, a frame's worth at a time. A step (one
--- report to the program, or three rows of scrollback) is 50 of them, as
--- bone's own wheelup and wheeldown keys are: a notch counted in lines is 50
--- a line, and a trackpad's travel adds up. What is short of a step waits
--- for the next frame.
 local WHEEL_STEP, WHEEL_MAX = 50, 10
 
---- The pane drawn under window pixel `px`, `py`: its rectangle in the
---- layout, and the column and row of the cell there.
 local function gui_hit(px, py)
-  local t = tab()
-  local L = t and t.last_layout
-  if not (L and gui_cell and px and py) then return nil end
-  for _, r in ipairs(L.panes) do
-    local rect = bone.gui.rect("term:pane:" .. r.pane.id)
-    if rect and px >= rect.x and px < rect.x + rect.w and py >= rect.y and py < rect.y + rect.h then
-      return r, math.max(1, math.min(r.w, math.floor((px - rect.x) / gui_cell.w) + 1)),
-        math.max(1, math.min(r.h, math.floor((py - rect.y) / gui_cell.h) + 1))
+  if not (gui_cell and px and py) then return nil end
+  for _, t in ipairs(terms) do
+    for _, r in ipairs(t.last_layout and visible(t) and t.last_layout.panes or {}) do
+      local rect = bone.gui.rect("term:pane:" .. r.pane.id)
+      if rect and px >= rect.x and px < rect.x + rect.w and py >= rect.y and py < rect.y + rect.h then
+        return r, math.max(1, math.min(r.w, math.floor((px - rect.x) / gui_cell.w) + 1)),
+          math.max(1, math.min(r.h, math.floor((py - rect.y) / gui_cell.h) + 1))
+      end
     end
   end
 end
 
---- A mouse event in the desktop app. The nodes hear the left button (a
---- pane's on_press, on_drag and on_release) and the wheel's travel
---- (on_scroll); this is the rest: where the pointer is at a wheel, and the
---- right and middle buttons of a program that takes the mouse (tmux's
---- menus, a middle-click paste). True when it was the program's.
 function M.gui_mouse(ev)
   if not active or type(ev) ~= "table" then return false end
   if ev.action == "wheel" then
@@ -680,9 +645,9 @@ function M.gui_mouse(ev)
   if h and ev.button == h.button and (ev.action == "drag" or ev.action == "up") then
     local p = h.pane
     local r, c, rw = gui_hit(ev.px, ev.py)
-    if r and r.pane == p then h.c, h.rw = c, rw end -- outside it: where it last was
+    if r and r.pane == p then h.c, h.rw = c, rw end
     if panes[p.id] == p and not p.exited then
-      local bytes = vt.mouse(p.screen, ev.action, h.button, h.c, h.rw)
+      local bytes = vt.mouse(p.view, ev.action, h.button, h.c, h.rw)
       if bytes then write(p, bytes) end
     end
     if ev.action == "up" then gui_held = nil end
@@ -694,115 +659,88 @@ function M.gui_mouse(ev)
   local r, c, rw = gui_hit(ev.px, ev.py)
   if not r or r.pane.exited then return false end
   local p = r.pane
-  local bytes = vt.mouse(p.screen, "down", ev.button, c, rw)
-  if not bytes then return false end -- not the program's: bone's own click
-  local t = tab()
-  if t then t.focus = p end
-  pcall(bone.ui.panel.focus, ID)
+  local bytes = vt.mouse(p.view, "down", ev.button, c, rw)
+  if not bytes then return false end
+  focus_pane(p)
   gui_held = { pane = p, button = ev.button, c = c, rw = rw }
   write(p, bytes)
   redraw()
   return true
 end
 
--- A pane on a grid of character cells: every run of text exactly as wide as
--- its cells, so a wide or fallback glyph cannot shift what follows, and
--- backgrounds fill their cells. Where the program does not take the mouse, a
--- drag selects (a double click a word, a triple click a line) and the release
--- copies it.
 local function gui_pane(r, cell, focused, size)
   local p = r.pane
   local s = screen_of(p, r.w, r.h)
   local box = { id = "term:pane:" .. p.id, position = "absolute", left = r.x * cell.w, top = r.y * cell.h,
     width = r.w * cell.w, height = r.h * cell.h, direction = "column", overflow = "hidden" }
   local look = vt.look(cell, size, r.w)
+  look.hollow, look.shape = not focused, s.cursor_shape
   local sel = { vt.sel_range(p) }
-  local cursor = focused and not p.exited and s and s.cursor
+  local cursor = not p.exited and s and s.cursor
   for i = 1, r.h do
     local row = (s and s.lines[i]) or {}
     if p.exited and i == r.h then
-      row = { { " exited " .. tostring(p.exited) .. " · enter closes ", "TermTabActive" } }
+      row = { { " exited " .. tostring(p.exited) .. " · enter closes ", "Selection" } }
     end
     box[#box + 1] = vt.row_node(row, i - p.scroll, sel, cursor and cursor[1] == i and cursor[2] or nil, look)
   end
-  local function clamp(c, rw)
-    return math.max(1, math.min(r.w, c)), math.max(1, math.min(r.h, rw))
-  end
   local function at_cell(pt)
-    return clamp(math.floor((pt and pt.x or 0) / cell.w) + 1, math.floor((pt and pt.y or 0) / cell.h) + 1)
+    return clamp(r, math.floor(pt.x / cell.w) + 1, math.floor(pt.y / cell.h) + 1)
   end
-  box.on_press = function(pt)
-    local t = tab()
-    if t then t.focus = p end
-    pcall(bone.ui.panel.focus, ID)
-    local c, rw = at_cell(pt)
-    p.press_at, p.drag_at = { c, rw }, nil
-    for _, q in pairs(panes) do q.sel = nil end
-    local bytes = vt.mouse(p.screen, "down", "left", c, rw)
-    p.reporting = bytes ~= nil
-    if bytes then write(p, bytes) else vt.sel_start(p, rw - p.scroll, c) end
+  local function press(pt)
+    focus_pane(p)
+    pointer_down(p, "left", at_cell(pt or { x = 0, y = 0 }))
     redraw()
   end
-  -- The pointer in the window while the button is held.
-  box.on_drag = function(pt)
+  local function release_at(pt)
+    if pt then pointer_up(p, at_cell(pt)) else pointer_up(p) end
+  end
+  local function drag(pt)
     local rect = pt and bone.gui.rect(box.id)
     if not rect then return end
-    local c = math.floor((pt.x - rect.x) / cell.w) + 1
-    local rw = math.floor((pt.y - rect.y) / cell.h) + 1
-    if p.reporting then
-      c, rw = clamp(c, rw)
-      if p.drag_at and p.drag_at[1] == c and p.drag_at[2] == rw then return end
-      p.drag_at = { c, rw }
-      local bytes = vt.mouse(p.screen, "drag", "left", c, rw)
-      if bytes then write(p, bytes) end
-    elseif p.sel then
-      -- Past the top scrolls back, past the bottom forward again.
-      local max = p.screen and p.screen.max or 0
-      if rw < 1 then p.scroll = math.min(max, p.scroll + 1)
-      elseif rw > r.h and p.scroll > 0 then p.scroll = p.scroll - 1 end
-      c, rw = clamp(c, rw)
-      p.sel.b = { rw - p.scroll, c }
-      redraw()
+    p.dragged = true
+    pointer_drag(r, math.floor((pt.x - rect.x) / cell.w) + 1, math.floor((pt.y - rect.y) / cell.h) + 1)
+  end
+  if not phone then
+    box.on_press, box.on_drag, box.on_release = press, drag, release_at
+  elseif p.sel then
+    box.on_press = function() p.dragged = false end
+    box.on_drag = drag
+    box.on_release = function()
+      if not p.dragged then p.sel = nil end
+      pointer_up(p)
+    end
+  else
+    box.on_click = function(pt) press(pt) release_at(pt) end
+    box.on_secondary = function(pt)
+      press(pt)
+      press(pt)
+      release_at(pt)
     end
   end
-  box.on_release = function(pt)
-    if p.reporting then
-      local c, rw = at_cell(pt)
-      if p.drag_at then c, rw = p.drag_at[1], p.drag_at[2]
-      elseif not pt and p.press_at then c, rw = p.press_at[1], p.press_at[2] end
-      local bytes = vt.mouse(p.screen, "up", "left", c, rw)
-      if bytes then write(p, bytes) end
-    else
-      vt.sel_finish(p)
-    end
-    p.reporting, p.drag_at = false, nil
-    redraw()
-  end
-  -- The frame's wheel travel, as steps: each a report at the cell under the
-  -- pointer when the program takes the mouse, else rows of scrollback.
   box.on_scroll = function(dy)
-    dy = tonumber(dy) or 0
+    dy = (tonumber(dy) or 0) / (tonumber(bone.o.wheel_speed) or 1)
     local rest = p.wheel_rest or 0
-    if rest * dy < 0 then rest = 0 end -- turned around: what was left counts no more
+    if rest * dy < 0 then rest = 0 end
     rest = rest + dy
-    local steps = math.floor(math.abs(rest) / WHEEL_STEP)
+    local step = phone and cell.h or WHEEL_STEP
+    local steps = math.floor(math.abs(rest) / step + 0.001)
     if steps > WHEEL_MAX then steps, rest = WHEEL_MAX, 0
-    else rest = rest - (rest < 0 and -steps or steps) * WHEEL_STEP end
+    else rest = rest - (rest < 0 and -steps or steps) * step end
     p.wheel_rest = rest
     if steps == 0 then return true end
     local up = dy > 0
     local c, rw = math.max(1, math.floor(r.w / 2)), math.max(1, math.floor(r.h / 2))
     local at, rect = gui_wheel, gui_wheel and bone.gui.rect(box.id)
-    gui_wheel = nil -- this frame's only
+    gui_wheel = nil
     if rect then
-      c, rw = clamp(math.floor((at[1] - rect.x) / cell.w) + 1, math.floor((at[2] - rect.y) / cell.h) + 1)
+      c, rw = clamp(r, math.floor((at[1] - rect.x) / cell.w) + 1, math.floor((at[2] - rect.y) / cell.h) + 1)
     end
-    local bytes = vt.mouse(p.screen, "wheel", up and "up" or "down", c, rw)
-    if bytes then
-      write(p, bytes:rep(steps))
-    else
-      for _ = 1, steps do vt.scroll(p, up and "wheelup" or "wheeldown") end
-    end
+    local bytes = vt.mouse(p.view, "wheel", up and "up" or "down", c, rw)
+    local keys = not bytes and vt.wheel_keys(p.view, input.encode, up and "up" or "down", steps)
+    if bytes then write(p, bytes:rep(steps))
+    elseif keys then write(p, keys)
+    else vt.scroll_by(p, up and steps or -steps) end
     redraw()
     return true
   end
@@ -835,54 +773,32 @@ local function gui_sep(sep, cell, on)
   return node
 end
 
-local function gui_tab(i, t, on)
-  local close = { width = 16, height = 16, radius = 4, direction = "row", align = "center", justify = "center",
-    opacity = on and 0.8 or 0, hover = { opacity = 1, bg = color("Dim") and (color("Dim") .. "22") or nil },
-    { text = "×", size = 13, color = color("Dim") } }
-  close.on_click = function()
-    local tt = tabs[i]
-    if tt then for _, p in ipairs(leaves(tt.root)) do close_pane(p) end end
-  end
-  local node = { direction = "row", align = "center", gap = 6, height = 24, padding = { 0, 6, 0, 10 }, radius = 6,
-    bg = on and color("Visual", "bg") or nil, shrink = 0, cursor = "pointer",
-    hover = { bg = on and color("Visual", "bg") or ((color("Dim") or "#888888") .. "18") },
-    { text = tab_title(i, t), size = 12, hl = on and "Normal" or nil, color = (not on) and color("Dim") or nil,
-      bold = on, wrap = false },
-    close }
-  node.on_click = function() at = i pcall(bone.ui.panel.focus, ID) redraw() end
-  node.on_middle = function() close.on_click() end
-  return node
-end
-
-function M.node(ctx)
+local function gui_node(t, ctx)
   if not active then return { grow = 1 } end
   groups()
+  tell_focus(t, ctx.focused)
   local cell = ctx.cell or (bone.gui.window_info() or {}).cell or { w = 8, h = 18 }
   gui_cell = cell
   local size = bone.o.font_size or 14
   local W, H = tonumber(ctx.width) or 800, tonumber(ctx.height) or 400
-  local root = { direction = "column", grow = 1 }
-  local bar = { direction = "row", align = "center", gap = 2, height = BAR_H, padding = { 0, 6 }, shrink = 0 }
-  for i, t in ipairs(tabs) do bar[#bar + 1] = gui_tab(i, t, i == at) end
-  local plus = { width = 24, height = 24, radius = 6, direction = "row", align = "center", justify = "center",
-    cursor = "pointer", tooltip = "New tab (alt+t)", hover = { bg = (color("Dim") or "#888888") .. "18" },
-    { text = "+", size = 15, color = color("Dim") } }
-  plus.on_click = function() M.new_tab() end
-  bar[#bar + 1] = plus
-  bar[#bar + 1] = { grow = 1 }
-  bar[#bar + 1] = { text = "alt+\\ alt+/ split · alt+arrows move · alt+z zoom · alt+x close", size = 11,
-    color = color("Dim"), opacity = 0.7, wrap = false, shrink = 1, text_overflow = "ellipsis" }
-  root[#root + 1] = bar
-  root[#root + 1] = { height = 1, bg = color("Dim") or "#444444", opacity = 0.25, shrink = 0 }
-  local t = tab()
-  if not t then return root end
+  local back = color("TermNormal", "bg")
+  local root = { direction = "column", grow = 1, bg = back ~= color("Normal", "bg") and back or nil }
+  local top = 0
+  if phone and t.docked then
+    top = BAR_H + 1
+    root[1] = { direction = "row", align = "center", gap = 2, height = BAR_H, padding = { 0, 6 }, shrink = 0,
+      { width = 32, height = BAR_H, direction = "row", align = "center", justify = "center", shrink = 0,
+        cursor = "pointer", on_click = function() leave(t) end, { text = "‹", size = 20, color = color("Dim") } },
+      { text = M.title(t.id), size = 12, wrap = false } }
+    root[2] = { height = 1, bg = color("Dim") or "#444444", opacity = 0.25, shrink = 0 }
+  end
   local cols = math.max(1, math.floor((W - 8) / cell.w))
-  local rows = math.max(1, math.floor((H - BAR_H - 1 - 4) / cell.h))
+  local rows = math.max(1, math.floor((H - top - 4) / cell.h))
   local L = layout(t, cols, rows)
   t.last_layout = L
   local focus_rect
   for _, r in ipairs(L.panes) do if r.pane == t.focus then focus_rect = r end end
-  local area = { width = cols * cell.w, height = rows * cell.h, margin = { 2, 4, 2, 4 } }
+  local area = { id = t == terms[#terms] and not t.focus.sel and "term2:screen" or nil, width = cols * cell.w, height = rows * cell.h, margin = { 2, 4, 2, 4 } }
   for _, r in ipairs(L.panes) do area[#area + 1] = gui_pane(r, cell, ctx.focused and r.pane == t.focus, size) end
   local many = #L.panes > 1
   for _, sep in ipairs(L.seps) do
@@ -894,87 +810,75 @@ function M.node(ctx)
   return root
 end
 
--- ---- the panel spec, and the life of it ----------------------------------
-
-panel_spec = function(focus)
+panel_spec = function(t, focus)
   local p = {}
-  for k, v in pairs(base.defaults or { dock = "bottom", size = 0.4 }) do p[k] = v end
-  p.id = ID
-  p.title = false
+  for k, v in pairs(input.defaults) do p[k] = v end
+  if phone and t.docked then p.dock, p.size = "right", 999 end
+  p.id = t.id
+  p.title = t.docked and not phone and "terminal"
   p.focusable = true
-  -- Every key goes to the program (F6 and f1 too); ctrl+] is the way out.
   p.global_keys = false
   p.focus = focus ~= false
-  p.render = M.render
-  if GUI then p.node = M.node end
-  p.on_key = M.key
+  p.render = function(ctx) return render(t, ctx) end
+  if GUI then p.node = function(ctx) return gui_node(t, ctx) end end
+  p.on_key = function(key) return on_key(t, key) end
   p.on_close = function()
-    -- Closing the panel stops every program in it.
-    for _, pane in pairs(panes) do release(pane) end
-    tabs, at = {}, 0
+    if phone and t.docked then return tell_focus(t, false) end
+    drop(t)
   end
   return p
 end
 
---- Show the terminal panel with the keyboard (a first tab when there is none),
---- or give the keyboard back to the prompt when it already has it.
 function M.toggle()
   if not active then return end
-  if #tabs == 0 then return M.new_tab() end
-  if bone.ui.panel.focused() == ID then
-    bone.ui.panel.focus(nil)
-    return
-  end
-  ensure_panel(true)
+  local here = term_at(bone.ui.panel.focused())
+  if here then return leave(here) end
+  if #terms == 0 then return M.new() end
+  show(terms[#terms], true)
   redraw()
 end
 
---- A new tab running `cmd` (a shell when nil).
 function M.open(cmd)
   if not active then return end
-  return M.new_tab({ cmd = cmd, label = cmd and (cmd:match("^%s*(%S+)") or cmd) or nil })
+  local last, here = terms[#terms], term_at(bone.ui.panel.focused())
+  if not cmd and last and not bone.ui.panel.get(last.id) then return M.toggle() end
+  return M.new({ cmd = cmd, label = cmd and (cmd:match("^%s*(%S+)") or cmd) or nil, cwd = here and here.focus.host.cwd })
 end
 
 function M.close_all()
-  for _, p in pairs(panes) do release(p) end
-  tabs, at = {}, 0
-  close_panel()
+  while #terms > 0 do close_term(terms[#terms]) end
 end
 
--- ---- across a Lua reload --------------------------------------------------
-
---- Tabs, splits and each pane's program, for the next configuration
---- (bone.plugin.carry): kept in memory, never on disk. A command that ended
---- is not handed over.
 function M.snapshot()
-  if not active or #tabs == 0 then return nil end
+  if not active or #terms == 0 then return nil end
   local list = {}
   for _, p in pairs(panes) do
-    if p.job and not p.exited then
-      list[#list + 1] = { id = p.id, job = p.job.id, cwd = p.cwd, label = p.label, command = p.command or nil }
+    if not p.exited and p.host.job then
+      list[#list + 1] = { id = p.id, label = p.label, command = p.command or nil, host = p.host:save(),
+        rows = p.screen.rows, cols = p.screen.cols, screen = p.screen:dump() }
     end
   end
   local function enc(node)
     if node.pane then return { pane = node.pane.id } end
     return { dir = node.dir, ratio = node.ratio, a = enc(node.a), b = enc(node.b) }
   end
-  local out = { at = at, next_id = next_id, panes = list, tabs = {},
-    open = bone.ui.panel.get(ID) ~= nil, focused = bone.ui.panel.focused() == ID }
-  for _, t in ipairs(tabs) do
-    out.tabs[#out.tabs + 1] = { name = t.name, root = enc(t.root),
-      focus = t.focus and t.focus.id, zoom = t.zoom and t.zoom.id }
+  local out = { next_id = next_id, panes = list, terms = {}, focused = bone.ui.panel.focused() }
+  for _, t in ipairs(terms) do
+    out.terms[#out.terms + 1] = { id = t.id, docked = t.docked, open = bone.ui.panel.get(t.id) ~= nil,
+      root = enc(t.root), focus = t.focus.id, zoom = t.zoom and t.zoom.id }
   end
   return out
 end
 
---- Take the programs the configuration before a reload handed over, and
---- show them as they were. A pane whose program is gone leaves its split.
 local function restore(c)
   local by_id = {}
   for _, s in ipairs(type(c.panes) == "table" and c.panes or {}) do
-    local p = { id = s.id, scroll = 0, cwd = s.cwd, label = s.label, command = s.command == true }
-    p.job = bone.job.adopt(s.job, { on_exit = on_exit_of(p) })
-    if p.job then
+    local p = { id = s.id, scroll = 0, label = s.label, command = s.command == true }
+    new_screen(p, s.rows, s.cols)
+    p.screen:feed(s.screen)
+    p.pushed, p.epoch = p.screen.pushed, p.screen.epoch
+    p.host = host.adopt(s.host, events(p))
+    if p.host then
       panes[p.id] = p
       by_id[p.id] = p
     end
@@ -986,47 +890,56 @@ local function restore(c)
     if a and b then return { dir = n.dir, ratio = tonumber(n.ratio) or 0.5, a = a, b = b } end
     return a or b
   end
-  for _, s in ipairs(type(c.tabs) == "table" and c.tabs or {}) do
-    local root = dec(s.root)
-    if root then
-      local inside = {}
-      for _, p in ipairs(leaves(root)) do inside[p] = true end
-      local focus = by_id[s.focus]
-      local zoom = by_id[s.zoom]
-      tabs[#tabs + 1] = { name = s.name, root = root,
-        focus = inside[focus] and focus or leaves(root)[1], zoom = inside[zoom] and zoom or nil }
-    end
-  end
   next_id = math.max(next_id, tonumber(c.next_id) or 0)
   for id in pairs(panes) do next_id = math.max(next_id, id) end
-  if #tabs == 0 then return end
-  at = math.max(1, math.min(#tabs, tonumber(c.at) or 1))
-  if c.open then ensure_panel(c.focused == true) end
+  for _, s in ipairs(type(c.terms) == "table" and c.terms or {}) do
+    local root = dec(s.root)
+    if root then
+      local t = { id = s.id, docked = s.docked, root = root }
+      for _, p in ipairs(leaves(root)) do p.term = t end
+      local focus, zoom = by_id[s.focus], by_id[s.zoom]
+      t.focus = focus and focus.term == t and focus or leaves(root)[1]
+      t.zoom = zoom and zoom.term == t and zoom or nil
+      terms[#terms + 1] = t
+      if s.open then show(t, c.focused == t.id) end
+    end
+  end
 end
 
 local handlers = {}
-local generation -- the token of the load that set it up
+local generation
 
---- Set it up over `terminal_module`. Returns a token: shutdown(token) from an
---- older load (a late callback after a reload) then leaves this one alone.
-function M.setup(terminal_module)
+function M.setup()
   if active then return generation end
-  base = terminal_module
   active = true
   generation = {}
   groups()
   handlers[#handlers + 1] = bone.on("paste", function(ev)
-    if active and ev.context == "panel" and bone.ui.panel.focused() == ID and type(ev.text) == "string" then
-      M.paste(ev.text)
-      return true
+    local t = ev.context == "panel" and term_at(bone.ui.panel.focused())
+    if not t or type(ev.text) ~= "string" then return end
+    write(t.focus, vt.paste(t.focus.view, ev.text))
+    redraw()
+    return true
+  end)
+  handlers[#handlers + 1] = bone.on("focus/changed", function(ev)
+    for _, t in ipairs(terms) do
+      if t.id ~= ev.panel then tell_focus(t, false) end
     end
+    local t, i = term_at(ev.panel)
+    if t then table.insert(terms, table.remove(terms, i)) end
   end)
   handlers[#handlers + 1] = bone.on("mouse", function(ev)
     if GUI then return M.gui_mouse(ev) end
     return M.mouse(ev)
   end)
-  -- A Lua reload keeps the terminals: their programs go on, with their
-  -- screens and scrollback, unless this plugin's own files changed.
+  if GUI then
+    handlers[#handlers + 1] = bone.on("phone/back", function()
+      if not held_esc then return end
+      local t = held_esc.term
+      held_esc = nil
+      leave(t)
+    end)
+  end
   if bone.plugin.carry and bone.job.adopt then
     bone.plugin.carry(M.snapshot)
     local carried = bone.plugin.carried()

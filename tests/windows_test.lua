@@ -11,10 +11,12 @@ local function total()
   for _ in pairs(buffers) do n = n + 1 end
   return n
 end
-local function load(saved, reloading, frontend, with_terminal)
+local function load(saved, reloading, frontend, with_terminal, phone)
   local vm = { state = copy(saved or {}), events = {}, timers = {}, commands = {}, shutdowns = {}, rects = {}, keys = {}, panels = {} }
-  local window = { embedded = {}, area = function() return { plain = true } end, column = function(_, opts) return { chat = opts.chat } end,
-    panel = function(id, ctx) return { panel = id, width = ctx.width, height = ctx.height } end }
+  local window = { embedded = {}, side_by_side = phone, area = function() return { plain = true } end, column = function(ctx, opts) return { chat = opts.chat, width = ctx.width, height = ctx.height } end,
+    panel = function(id, ctx)
+      if vm.panels[id] and not vm.panels[id].hidden then return { panel = id, width = ctx.width, height = ctx.height } end
+    end }
   function window.embed(id)
     local owner = {}
     window.embedded[id] = owner
@@ -34,16 +36,31 @@ local function load(saved, reloading, frontend, with_terminal)
     end,
     defer = function(_, fn) vm.timers[#vm.timers + 1] = fn end,
     keymap = { set = function(key, fn, opts) vm.keys[(opts and opts.context or "main") .. ":" .. key] = fn end,
-      context = function() end, focus = function() end, clear = function() end },
+      context = function() end, focus = function(name) vm.keymap_focus = name end,
+      clear = function() vm.cleared = (vm.cleared or 0) + 1 end, raw = function(fn) vm.raw = fn end },
     cmd = { create = function(name, fn) vm.commands[name] = fn end },
     ui = { layout = { "chat", "input_gap", "prompt", "statusline" }, regions = {}, panel = {
       focused = function() end, close = function() end,
     } },
     chat = {}, api = {},
+    notify = function(text) vm.notice = text end,
+    request = function(method, _, fn) if method == "session/list" then fn(vm.sessions or {}) end end,
+    text = { width = function(s) return select(2, s:gsub("[^\128-\191]", "")) end, truncate = function(s) return s end },
     now = function() return 0 end,
     gui = { invalidate = function() end, rect = function(id) return vm.rects[id] end,
+      window_info = function() return { columns = vm.columns } end,
+      slots = { add = function(_, slot) vm.overlay = slot.node end, remove = function() vm.overlay = nil end },
       panel_node = function(id) return vm.panels[id] ~= nil end },
   }
+  function bone.ui.select(items, opts)
+    vm.picker = { items = items, opts = opts, set_items = function(self, all) self.items = all end }
+    return vm.picker
+  end
+  function bone.ui.box(lines) return lines end
+  function bone.ui.geometry() return vm.geometry or { leaves = {}, seps = {} } end
+  function bone.ui.popup(spec) vm.popup = spec return "menu" end
+  function bone.ui.update(_, spec) vm.popup.lines = spec.lines end
+  function bone.ui.close() vm.popup = nil end
   local focused
   function bone.ui.panel.focused() return focused end
   function bone.ui.panel.focus(id)
@@ -171,11 +188,11 @@ buffers[current].draft = "draft two"
 command(vm, "next")
 assert(current == 0 and total() == 3)
 command(vm, "zoom")
-assert(bars(vm.bone.ui.layout) == 0, "zoom hides the split tree")
+assert(bars(vm.bone.ui.layout) == 1, "zoom keeps the window's own line and hides the others")
 local before = opens
 for _ = 1, 3 do
   vm = reload(vm)
-  assert(bars(vm.bone.ui.layout) == 0, "Lua reload must preserve zoom instead of reopening side windows")
+  assert(bars(vm.bone.ui.layout) == 1, "Lua reload must preserve zoom instead of reopening side windows")
   assert(total() == 3 and opens == before, "reload must reuse blank chat buffers, not allocate replacements")
   assert(current == 0 and buffers[0].draft == "draft zero" and buffers[1].draft == "draft one" and buffers[2].draft == "draft two")
 end
@@ -246,7 +263,7 @@ local function gui_pair()
   g.rects["wm:area"] = { x = 100, y = 40, w = 1000, h = 700 }
   g.rects[a] = { x = 100, y = 40, w = 496, h = 700 }
   g.rects[b] = { x = 603, y = 40, w = 497, h = 700 }
-  g.rects[a:gsub("wm:", "wm:bar:")] = { x = 100, y = 40, w = 496, h = 28 }
+  g.rects[a:gsub("wm:", "wm:bar:")] = { x = 100, y = 40, w = 496, h = 22 }
   local title_id = a:gsub("wm:", "wm:bar:")
   local function title() return assert(node_with(g.view(), title_id)) end
   return g, title
@@ -290,7 +307,7 @@ for _, case in ipairs({
   title().on_drag({ x = case[2], y = case[3] })
   preview = assert(node_with(g.view(), "wm:drop"))
   assert((case[4] == "cols" and preview.width == 245) or
-    (case[4] == "rows" and preview.height == 346), case[1] .. " half preview excludes the separator")
+    (case[4] == "rows" and preview.height == 350), case[1] .. " preview is half, less the handle between columns")
   title().on_release({ x = case[2] - 100, y = case[3] - 40 })
   assert(g.state.tree.dir == case[4] and leaves(g.state.tree)[1] == case[5], case[1] .. " edge moves into a split")
   assert(not node_with(g.view(), "wm:drop") and current == 0)
@@ -357,11 +374,11 @@ assert(g.panels.term1 and g.bone.ui.panel.focused() == "term1" and g.window.embe
   "prefix then t opens and focuses an embedded terminal")
 assert(total() == 1 and current == 0, "terminal panes do not allocate or switch chat buffers")
 local term_view = g.view()[1][3]
-assert(term_view[3].panel == "term1" and term_view[3].height == 655,
-  "terminal content fills its pane below the title")
+assert(term_view[2].panel == "term1" and term_view[2].height == 678,
+  "terminal content fills its pane below the line")
 assert(g.terminal.passthrough["alt+w"], "window prefix is available inside the terminal")
 command(g, "zoom")
-assert(g.view()[1][3].panel == "term1", "zoomed terminal renders instead of the chat")
+assert(g.view()[1][2].panel == "term1", "zoomed terminal renders instead of the chat")
 g.bone.ui.panel.focus(nil)
 assert(g.view()[1][3], "terminal escape returns to a visible chat even from terminal zoom")
 command(g, "zoom")
@@ -380,7 +397,7 @@ assert(g.panels.term2, "prefix then t works from inside another terminal")
 command(g, "only")
 assert(g.panels.term2 and not g.panels.term1 and g.window.embedded.term2,
   "only keeps the active terminal, not the last chat")
-assert(g.view()[1][3].panel == "term2", "a terminal can be the sole pane")
+assert(g.view()[1][2].panel == "term2", "a terminal can be the sole pane")
 g.bone.ui.panel.focus(nil)
 assert(g.view()[1][3] and current == 0 and total() == 1,
   "escaping a sole terminal restores the existing chat without allocating a buffer")
@@ -397,6 +414,35 @@ assert(not g.terminal.passthrough["alt+w"] and not g.window.embedded.term1, "shu
 assert(g.window.embedded.foreign, "cleanup leaves other plugins' embedded panels alone")
 print("windows GUI: terminal key/command parity, embedded rendering, zoom/refocus, close and shutdown")
 
+reset()
+g = load(nil, false, "gui", true)
+settle(g)
+g.keys["main:alt+w t"]()
+g.panels.term1.hidden = true
+assert(g.view()[1][1][2].chat == 0 and g.view()[1][3][2] == nil, "a window whose panel is hidden never draws a chat instead")
+print("windows GUI: a hidden panel's window stays its own")
+
+reset()
+local desk = load(nil, false, "gui")
+settle(desk)
+command(desk, "vsplit")
+assert(desk.view()[1][1][2].height == 678, "a chat window's column is its window's height less the line")
+reset()
+local phone_gui = load(nil, false, "gui", false, true)
+settle(phone_gui)
+command(phone_gui, "vsplit")
+assert(phone_gui.view()[1][1][2].height == 664, "a phone's line is 36 tall")
+command(phone_gui, "menu")
+assert(phone_gui.overlay({ width = 400, height = 800 }), "the menu opens on a phone")
+assert(phone_gui.raw("esc") and not phone_gui.overlay({ width = 400, height = 800 }), "back presses esc, which closes the menu")
+assert(not phone_gui.raw("esc"), "with no menu open the key goes on")
+reset()
+local mid, mid_title = gui_pair()
+local closed = mid_title().id
+mid_title().on_middle()
+assert(node_with(mid.view(), closed) == nil, "a middle click on a title closes its window")
+print("windows GUI: desktop line 22px, phone 36px, chat column gets its window's height, middle click closes")
+
 -- Flattening preserves a subtree's share even when child weights are unequal.
 reset()
 local nested = load({ tree = { dir = "cols", w = 1, kids = {
@@ -408,7 +454,7 @@ local nested = load({ tree = { dir = "cols", w = 1, kids = {
 } } }, false, "gui")
 settle(nested)
 local title = node_with(nested.view(), "wm:bar:4")
-title[#title][1].on_click()
+title[#title][2].on_click()
 local kids = nested.state.tree.kids
 assert(kids[1].w == 2 and kids[2].w == 4.5 and kids[3].w == 1.5, "collapse preserves normalized shares")
 
@@ -438,14 +484,14 @@ settle(generic)
 local panel = generic.bone.ui.panel.open({ id = "browser", title = "Browser fixture" })
 generic.window.attach_panel(panel.id)
 assert(total() == 1 and generic.bone.ui.panel.focused() == panel.id and generic.window.embedded.browser)
-assert(generic.view()[1][3][3].panel == panel.id, "generic panel uses the tiled frame")
+assert(generic.view()[1][3][2].panel == panel.id, "generic panel uses the tiled frame")
 generic.bone.ui.panel.focus(nil)
 command(generic, "zoom")
 assert(panel.hidden)
 command(generic, "next")
 assert(not panel.hidden and generic.bone.ui.panel.focused() == panel.id, "keyboard reveals a zoomed-away panel before focusing")
 command(generic, "only")
-assert(generic.view()[1][3].panel == panel.id and generic.state.tree == nil, "only keeps the active generic content")
+assert(generic.view()[1][2].panel == panel.id and generic.state.tree == nil, "only keeps the active generic content")
 generic.bone.ui.panel.close(panel.id)
 assert(not generic.window.embedded.browser and generic.view().plain and total() == 1,
   "external sole-panel close returns to the existing chat")
@@ -555,7 +601,7 @@ fire(rw, "plugin/loaded", { name = "term" })
 fire(rw, "plugin/loaded", { name = "term" })
 local marks = 0
 for _ in pairs(fresh.passthrough) do marks = marks + 1 end
-assert(marks == 1 and fresh.open ~= fresh_open and type(fresh.attach_panel) == "function", "the new table is wrapped once")
+assert(marks == 5 and fresh.open ~= fresh_open and type(fresh.attach_panel) == "function", "the new table is wrapped once")
 fresh.open(nil, { cmd = "x" })
 assert(bars(rw.bone.ui.layout) == 2 and rw.panels.term1, "a terminal from the new table opens in a window")
 for _, fn in ipairs(rw.shutdowns) do fn() end
@@ -571,3 +617,344 @@ late.modules["bone.ui.terminal"] = t2
 fire(late, "plugin/loaded", { name = "term" })
 assert(t2.open ~= t2_open and type(t2.attach_panel) == "function", "a terminal that loads after windows is wrapped")
 print("windows: a terminal that loads after windows is wrapped")
+
+local function order(node) return table.concat(leaves(node), " ") end
+
+do
+  reset()
+  local vm = load(nil, false, "tui", false)
+  settle(vm)
+  local keys = { passthrough = { ["ctrl+q"] = true }, open = function() end }
+  vm.modules["bone.ui.terminal"] = keys
+  fire(vm, "plugin/loaded", { name = "term" })
+  assert(keys.passthrough["alt+w"] and keys.passthrough["ctrl+alt+left"], "window keys pass through the terminal")
+  vm.bone.ui.panel.open({ id = "pane" })
+  assert(keys.attach_panel("pane") == true and bars(vm.bone.ui.layout) == 2 and vm.bone.ui.panel.focused() == "pane",
+    "the terminal's panel becomes a window")
+  fire(vm, "plugin/unloaded", { name = "files" })
+  assert(keys.attach_panel, "another plugin unloading changes nothing")
+  fire(vm, "plugin/unloaded", { name = "term" })
+  assert(keys.attach_panel == nil and not keys.passthrough["alt+w"] and keys.passthrough["ctrl+q"],
+    "unloading it takes back only what windows added")
+  print("windows: the terminal's own panel joins the windows, and unloading undoes it")
+end
+
+do
+  reset()
+  local vm = load()
+  settle(vm)
+  command(vm, "vsplit")
+  command(vm, "split")
+  command(vm, "next")
+  command(vm, "next")
+  assert(current == 1 and order(vm.state.tree) == "0 1 2")
+  local opened = opens
+  command(vm, "close")
+  assert(order(vm.state.tree) == "0 2")
+  command(vm, "undo")
+  assert(order(vm.state.tree) == "0 1 2" and vm.state.tree.kids[2].dir == "rows" and current == 1 and opens == opened,
+    "undo puts the same chat back in its old place and focuses it")
+  command(vm, "only")
+  assert(vm.state.tree == nil)
+  command(vm, "undo")
+  assert(order(vm.state.tree) == "0 1 2" and vm.state.tree.kids[2].dir == "rows", "undo brings back every window only closed")
+  assert(current == 0)
+  command(vm, "close")
+  command(vm, "rotate")
+  command(vm, "undo")
+  assert(order(vm.state.tree) == "2 1 0" and current == 0, "after the layout changed, the chat opens beside the focused window")
+  buffers[0].session_id = "gone"
+  command(vm, "close")
+  fire(vm, "session/deleted", { session_id = "gone" })
+  vm.notice = nil
+  command(vm, "undo")
+  assert(vm.notice and order(vm.state.tree) == "2 1", "a deleted chat is not brought back")
+  command(vm, "tab")
+  local tab_chat = current
+  command(vm, "tabclose")
+  assert(vm.state.tabs == nil)
+  command(vm, "undo")
+  assert(#vm.state.tabs == 2 and vm.state.tab == 2 and current == tab_chat, "undo brings back a closed tab")
+  print("windows: undo restores closed windows, only and tabs")
+end
+
+do
+  reset()
+  local vm = load()
+  settle(vm)
+  command(vm, "grid")
+  local t = vm.state.tree
+  assert(t.dir == "cols" and #t.kids == 2 and t.kids[1].dir == "rows" and t.kids[2].dir == "rows" and #leaves(t) == 4,
+    "a grid from one window is two by two")
+  command(vm, "stack")
+  assert(vm.state.tree.dir == "rows" and #vm.state.tree.kids == 4)
+  command(vm, "side")
+  assert(vm.state.tree.dir == "cols" and #vm.state.tree.kids == 4)
+  command(vm, "next")
+  command(vm, "main")
+  t = vm.state.tree
+  assert(t.kids[1].chat == current and t.kids[1].w == 1.5 and t.kids[2].dir == "rows" and #t.kids[2].kids == 3 and total() == 4,
+    "main makes the focused window the big one and opens no more")
+  print("windows: ready-made layouts")
+end
+
+do
+  reset()
+  local vm = load()
+  settle(vm)
+  command(vm, "vsplit")
+  command(vm, "totab")
+  assert(#vm.state.tabs == 2 and vm.state.tab == 2 and vm.state.tabs[1].chat == 0 and vm.state.tabs[2].chat == 1 and current == 1,
+    "the focused window moves to a tab of its own")
+
+  local g, title = gui_pair()
+  command(g, "tab")
+  command(g, "tabprev")
+  g.rects["wm:tab:2"] = { x = 300, y = 10, w = 100, h = 26 }
+  title().on_press()
+  title().on_drag({ x = 320, y = 20 })
+  assert(node_with(g.view(), "wm:tab:2").bg, "the tab under the pointer lights up")
+  title().on_release({ x = 220, y = -20 })
+  assert(g.state.tab == 2 and g.state.tabs[1].chat == 1 and order(g.state.tabs[2]) == "2 0" and current == 0,
+    "dropping a name on a tab moves the window there and shows it")
+  print("windows: a window moves to another tab")
+end
+
+do
+  reset()
+  local g = load(nil, false, "gui")
+  settle(g)
+  command(g, "split")
+  g.rects["wm:1"], g.rects["wm:2"] = { x = 0, y = 0, w = 1000, h = 350 }, { x = 0, y = 350, w = 1000, h = 350 }
+  g.rects["wm:bar:2"], g.rects["wm:name:2"] = { x = 0, y = 350, w = 1000, h = 22 }, { x = 12, y = 350, w = 100, h = 22 }
+  local function line() return node_with(g.view(), "wm:bar:2") end
+  line().on_press({ x = 500, y = 10 })
+  line().on_drag({ x = 500, y = 460 })
+  line().on_release({ x = 500, y = 110 })
+  assert(math.abs(g.state.tree.kids[1].w - 2 * 450 / 700) < 1e-9 and order(g.state.tree) == "0 1",
+    "dragging the line past the name resizes the windows it divides")
+  print("windows GUI: the dividing line resizes")
+end
+
+do
+  local g = gui_pair()
+  assert(current == 1)
+  g.keys["main:ctrl+alt+left"]()
+  assert(current == 0)
+  g.keys["panel:ctrl+alt+right"]()
+  assert(current == 1, "ctrl+alt+arrows move between windows, inside a panel too")
+end
+
+do
+  reset()
+  local g = load(nil, false, "gui", true)
+  settle(g)
+  local function menu()
+    local shade = g.overlay({ width = 1000, height = 700 })
+    return shade and shade[1]
+  end
+  local function items()
+    local out = {}
+    for _, node in ipairs(menu()) do if node.role == "menuitem" then out[node.label] = node end end
+    return out
+  end
+  local function prefix(context) fire(g, "key", { key = "alt+w", context = context }) end
+
+  prefix("main")
+  assert(not menu(), "the menu waits for a second key")
+  settle(g)
+  assert(menu() and g.cleared == 1, "the prefix alone opens the menu and ends the pending shortcut")
+  local seen = items()
+  assert(seen["New window on the right"] and seen["New terminal"], "the menu offers new windows")
+  assert(not seen["Close this window"] and not seen["Fill the screen"] and not seen["Bring back the closed chat"],
+    "the menu leaves out what one window cannot do")
+  menu().on_key("esc")
+  assert(not menu() and total() == 1)
+
+  prefix("main")
+  fire(g, "key", { key = "z", context = "main" })
+  settle(g)
+  assert(not menu(), "a full shortcut does not open the menu")
+  prefix("popup")
+  settle(g)
+  assert(not menu(), "a popup keeps its keys")
+
+  prefix("wm_resize")
+  settle(g)
+  assert(g.keymap_focus == "wm_resize" and g.cleared == 1, "another key mode stays active under the menu")
+  menu().on_key("enter")
+  assert(not menu() and g.picker.opts.prompt == "New window on the right" and total() == 1, "enter picks the marked row")
+  command(g, "menu")
+  items()["New window below"].on_click()
+  assert(not menu() and g.picker.opts.prompt == "New window below", "a click picks a row")
+
+  g.sessions = { { session_id = "s-9", title = "Nine" }, { session_id = "s-10", title = "Helper", owner = {} } }
+  g.keys["main:alt+w v"]()
+  local picker = g.picker
+  assert(#picker.items == 3 and picker.items[3].title == "Nine", "new chat, terminal, then your chats without sub-agents")
+  picker.opts.on_choice(nil)
+  assert(total() == 1 and g.state.tree == nil, "backing out opens nothing")
+  picker.opts.on_choice(picker.items[3])
+  assert(g.state.tree.dir == "cols" and buffers[current].session_id == "s-9", "a picked chat opens on the right")
+  local nine = current
+  command(g, "next")
+  assert(current == 0)
+  g.keys["main:alt+w s"]()
+  assert(g.picker.opts.format(g.picker.items[3]) == "Nine  · open")
+  g.picker.opts.on_choice(g.picker.items[3])
+  assert(current == nine and #leaves(g.state.tree) == 2, "a chat that is already open is focused, not opened twice")
+  g.keys["main:alt+w s"]()
+  g.picker.opts.on_choice(g.picker.items[2])
+  local right = g.view()[1][3]
+  assert(right.direction == "column" and right[2][2].panel == "term1", "a picked terminal opens below")
+
+  command(g, "menu")
+  seen = items()
+  assert(seen["Fill the screen"] and seen["Close this window"] and seen["Move to a new tab"] and not seen["Show another chat here"])
+  menu().on_key("a")
+  assert(items()["Grid"], "arrange opens its own menu")
+  menu().on_key("2")
+  assert(not menu() and g.state.tree.dir == "rows", "a layout is one key away")
+  print("windows: the menu and the new-window chooser")
+end
+
+do
+  reset()
+  local vm = load()
+  settle(vm)
+  command(vm, "vsplit")
+  vm.geometry = { seps = {}, leaves = {
+    { name = "wm_bar:1", x = 0, y = 0, width = 50, height = 1 }, { name = "chat:0", x = 0, y = 1, width = 50, height = 20 },
+    { name = "wm_bar:2", x = 51, y = 0, width = 49, height = 1 }, { name = "chat", x = 51, y = 1, width = 49, height = 20 },
+  } }
+  local line = vm.bone.ui.regions["wm_bar:2"].render({ width = 49, spinner = "*" })[1]
+  assert(line[2][2] == "WinBarActive" and line[#line][1] == " ⋯ ✕ ", "the focused window's name is in the accent, with its buttons")
+  local mouse = vm.events.mouse[1]
+  mouse({ region = "wm_bar:1", action = "down", button = "left", x = 46, y = 0, col = 47 })
+  assert(vm.popup and current == 0, "⋯ focuses its window and opens the menu")
+  mouse({ popup = "menu", popup_row = 3, action = "move" })
+  assert(vm.popup.lines[2][1][2] == "Selection", "the row under the pointer is marked")
+  mouse({ region = "chat", action = "down", button = "left", x = 60, y = 5 })
+  assert(not vm.popup and current == 0, "a click outside only closes the menu")
+  mouse({ region = "wm_bar:1", action = "down", button = "left", x = 48, y = 0, col = 49 })
+  assert(bars(vm.bone.ui.layout) == 0 and current == 1, "✕ closes its window")
+  print("windows TUI: ⋯ and ✕ on the line")
+end
+
+for _, case in ipairs({ { "tui" }, { "gui" }, { "gui", 560 } }) do
+  reset()
+  local front, phone = case[1], case[2]
+  local vm = load(nil, false, front, true, phone)
+  settle(vm)
+  vm.modules["term.mux"] = { is_active = function() return true end, title = function() return "vim" end,
+    open = function(...) return vm.terminal.open(...) end }
+  local panel = vm.bone.ui.panel
+  local function names()
+    local out = {}
+    if front == "tui" then
+      for _, item in ipairs(vm.bone.ui.regions.wm_tabs.render({})[1]) do out[#out + 1] = item[1] end
+    else
+      for _, tab in ipairs(vm.view()[1][1]) do
+        for _, item in pairs(tab[1] or {}) do if type(item) == "table" then out[#out + 1] = item.text end end
+      end
+    end
+    return table.concat(out, "|")
+  end
+  local function one_chat()
+    return total() == 1 and current == 0 and (front == "tui" and bars(vm.bone.ui.layout) == 0 or front == "gui" and vm.view().plain)
+  end
+
+  vm.keys["main:alt+w c"]()
+  assert(vm.picker.opts.prompt == "New tab")
+  vm.picker.opts.on_choice(nil)
+  assert(one_chat(), "backing out opens no tab")
+  vm.picker.opts.on_choice(vm.picker.items[2])
+  assert(panel.focused() == "term1" and total() == 1, "a tab can hold only a terminal")
+  assert(names():find("1%s+new chat") and names():find("2%s+vim"), "the terminal names its tab")
+  panel.focus(nil)
+  assert(vm.panels.term1.hidden and current == 0 and not names():find("·"), "leaving it goes to the chat's own tab")
+  vm.terminal.toggle()
+  assert(panel.focused() == "term1" and not vm.panels.term1.hidden, "and the key comes back to it")
+  panel.close("term1")
+  assert(one_chat(), "its tab ends with it")
+
+  vm.columns = 60
+  vm.geometry = { seps = {}, leaves = { { name = "chat", x = 0, y = 0, width = 60, height = 20 } } }
+  vm.keys["main:alt+w t"]()
+  assert(names():find("2%s+vim"), "too narrow for two side by side: a tab")
+  panel.close("term1")
+  command(vm, "tab")
+  assert(total() == 2 and names():find("2%s+new chat"), "/win tab does not ask")
+end
+print("windows: terminals in tabs")
+
+do
+  reset()
+  local vm = load(nil, false, "gui", true)
+  settle(vm)
+  local to
+  vm.bone.gui.scroll_info = function() return { offset = 40, max = 100, viewport = 200 } end
+  vm.bone.gui.scroll = function(id, at) to = id == "wm:tabs" and at end
+  vm.rects["wm:tabs"] = { x = 10, y = 0, w = 200, h = 26 }
+  vm.rects["wm:tab:1"] = { x = -20, y = 0, w = 90, h = 26 }
+  vm.rects["wm:tab:2"] = { x = 180, y = 0, w = 90, h = 26 }
+  command(vm, "tab")
+  vm.view()
+  settle(vm)
+  assert(to == 100, "a tab past the right edge comes into view")
+  to = nil
+  vm.view()
+  settle(vm)
+  assert(to == nil, "a row scrolled by hand stays where it is")
+  vm.keys["main:alt+w 1"]()
+  vm.view()
+  settle(vm)
+  assert(to == 10, "and one past the left edge")
+end
+
+do
+  reset()
+  local vm = load(nil, false, "tui", true)
+  settle(vm)
+  for _ = 1, 4 do command(vm, "tab") end
+  local function row()
+    local out = {}
+    for _, item in ipairs(vm.bone.ui.regions.wm_tabs.render({ width = 40 })[1]) do out[#out + 1] = item[1] end
+    return table.concat(out)
+  end
+  assert(row() == " 4 new chat   5 new chat   + ", "a row too long starts later")
+  vm.keys["main:alt+w 1"]()
+  assert(row():find("^ 1 new chat "), "and goes back")
+end
+print("windows: the active tab stays in view")
+
+for _, front in ipairs({ "tui", "gui" }) do
+  reset()
+  local vm = load(nil, false, front, true)
+  settle(vm)
+  vm.bone.api.open_session("one")
+  command(vm, "tab")
+  vm.bone.api.open_session("two")
+  local function kept()
+    for _, s in pairs(buffers) do s.title = s.session_id end
+    local out = {}
+    if front == "tui" then
+      for _, item in ipairs(vm.bone.ui.regions.wm_tabs.render({})[1]) do out[#out + 1] = item[1] end
+    else
+      for _, tab in ipairs(vm.view()[1][1]) do
+        for _, item in pairs(tab[1] or {}) do if type(item) == "table" then out[#out + 1] = item.text end end
+      end
+    end
+    return table.concat(out, "|"):find("1%s+one.*2%s+two")
+  end
+  assert(kept())
+  vm.bone.api.open_session("one")
+  assert(kept(), "the tab left behind keeps its chat")
+  vm.bone.api.open_session("two")
+  assert(kept())
+  if front == "gui" then
+    command(vm, "menu")
+    assert(vm.overlay({ width = 274, height = 600 })[1].width == 258, "the menu fits a narrow phone")
+  end
+end
+print("windows: picking a chat open in another tab")

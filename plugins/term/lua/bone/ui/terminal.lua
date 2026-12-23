@@ -19,12 +19,12 @@ M.defaults = { dock = "bottom", size = 0.4 }
 --- Keys that leave a terminal for the prompt; from the prompt, ctrl+] calls
 --- M.toggle. Terminals without the kitty keyboard protocol send ctrl+] as
 --- the byte crossterm reads as ctrl+5.
-M.escape = { ["ctrl+]"] = true, ["ctrl+5"] = true }
+M.escape = { ["ctrl+]"] = true, ["ctrl+5"] = true, ["alt+`"] = true }
 --- Keys a terminal leaves to the keymaps (the "panel" context), such as a
 --- window manager's prefix: M.passthrough["alt+w"] = true.
 M.passthrough = {}
 
--- id -> { job, screen, scroll }
+-- id -> { job, view, scroll }
 local terms = {}
 -- The terminal last opened or typed into.
 local last
@@ -81,14 +81,14 @@ M.encode = encode
 
 local function render(id, t, ctx)
   if not active or terms[id] ~= t then return {} end
-  local s = t.job:screen({ width = ctx.width, height = ctx.height, scroll = t.scroll }) or t.screen
+  local s = t.job:screen({ width = ctx.width, height = ctx.height, scroll = t.scroll }) or t.view
   if not s then return {} end
-  t.screen, t.scroll = s, s.scroll
+  t.view, t.scroll = s, s.scroll
   local lines = {}
   for i, line in ipairs(s.lines) do lines[i] = line end
   if s.cursor and ctx.focused then
     local row, col = s.cursor[1], s.cursor[2]
-    lines[row] = vt.with_cursor(lines[row] or {}, col)
+    lines[row] = vt.row_line(lines[row] or {}, 0, {}, col, { cols = ctx.width })
   end
   return lines
 end
@@ -103,7 +103,7 @@ local function on_key(id, t, key)
   elseif M.escape[key] then
     bone.ui.panel.focus(nil)
   elseif not vt.scroll(t, key) then
-    local bytes = encode(key, t.screen and t.screen.app_cursor)
+    local bytes = encode(key, t.view and t.view.app_cursor)
     if bytes then
       t.scroll = 0
       t.job:write(bytes)
@@ -122,7 +122,7 @@ local function mouse_position(ev)
   end
   if not id then return end
   local t = terms[id]
-  if not t or not t.screen then return end
+  if not t or not t.view then return end
   local row = ev.panel_row or ev.row
   local col = ev.panel_col or ev.col
   if not (row and col and row > 0 and col > 0) then return end
@@ -142,12 +142,12 @@ function M.setup()
       return
     end
     t.scroll = 0
-    t.job:write(vt.paste(t.screen, ev.text))
+    t.job:write(vt.paste(t.view, ev.text))
   end)
   mouse_events = bone.on("mouse", function(ev)
     local id, t, row, col = mouse_position(ev)
     if not id then return end
-    local bytes = vt.mouse(t.screen, ev.action, ev.button, col, row)
+    local bytes = vt.mouse(t.view, ev.action, ev.button, col, row)
     if not bytes then
       -- A terminal without mouse reporting still gets conventional wheel
       -- scrolling while it has the pointer over it.
@@ -207,7 +207,7 @@ function M._open(spec, opts)
       if not opts.cmd then
         bone.ui.panel.close(id)
       else
-        t.screen = t.job:screen() or t.screen -- Keep a final screen after job-cache expiry.
+        t.view = t.job:screen() or t.view -- Keep a final screen after job-cache expiry.
       end
     end,
   })

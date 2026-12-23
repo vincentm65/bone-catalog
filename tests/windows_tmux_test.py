@@ -7,6 +7,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -57,8 +58,10 @@ def probe(predicate=lambda r: True):
 
 
 def preserved(before, after):
-    for key in ("state", "chats", "layout", "current", "prompt", "drafts"):
+    for key in ("state", "chats", "current", "prompt", "drafts"):
         assert before[key] == after[key], (key, before[key], after[key])
+    was, now = (re.sub(r"wm_bar:\d+", "wm_bar", json.dumps(r["layout"])) for r in (before, after))
+    assert was == now, (was, now)
 
 
 def leaves(node):
@@ -149,7 +152,7 @@ end)
             assert len(before["chats"]) == 4 and before["current"] == 3, before
             assert [w["chat"] for w in windows if w.get("zoom")] == [3], windows
             assert [w["chat"] for w in windows if w.get("focus")] == [3], windows
-            assert "wm_bar:" not in json.dumps(before["layout"]), "not zoomed"
+            assert json.dumps(before["layout"]).count("wm_bar:") == 1, "not zoomed"
             assert before["drafts"] == {str(i): f"unsent draft {i}\nprivate buffer {i}" for i in range(4)}
 
             reload("zoom-reload")

@@ -1,8 +1,7 @@
 {
   "title": "Terminal",
-  "version": "1.5.3",
-  "description": "Terminal tabs and split panes in one panel, in the terminal and the desktop app, with mouse, scrollback and paste",
+  "version": "2.1.0",
+  "description": "Terminals with split panes and a screen written in Lua: text re-wraps when the pane changes size, in the terminal, the desktop app and the phone app",
   "min_bone_version": "3.0.10",
-  "capabilities": ["command", "ui", "system"],
-  "os": ["linux", "macos", "windows"]
+  "capabilities": ["command", "ui", "system"]
 }

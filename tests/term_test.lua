@@ -69,7 +69,9 @@ function panel.close(id)
 end
 local function load()
   owner = "term"
-  dofile("plugins/term/tui.lua") -- the desktop app loads gui.lua, which adds nothing
+  package.loaded["term.mux"] = nil
+  dofile("plugins/term/ui.lua")
+  dofile("plugins/term/tui.lua")
   return require("bone.ui.terminal")
 end
 local function paste(text, context)
@@ -82,7 +84,7 @@ local function mouse(ev)
 end
 -- A dependency may require the module before term loads. It must stay inert,
 -- then activate when term's own tui.lua runs (and register paste as term).
--- tui.lua also sets up the multiplexer (term.mux): /term and ctrl+] are its,
+-- ui.lua sets up the multiplexer (term.mux): /term and ctrl+] are its,
 -- with a paste and a mouse handler of its own; the module API is the same.
 owner = "windows"
 local preloaded = require("bone.ui.terminal")
@@ -95,10 +97,10 @@ assert(commands.term.opts.desc ~= "")
 for _, key in ipairs({ "ctrl+]", "ctrl+5" }) do
   assert(keys[key].owner == "term" and keys[key].opts.desc ~= "")
 end
-assert(next_event == 4 and events[1].owner == "term" and events[2].owner == "term"
-  and events[3].owner == "term" and events[4].owner == "term")
-term.setup(); assert(next_event == 4)
-local old_paste = events[1].fn
+assert(next_event == 5)
+for i = 1, 5 do assert(events[i].owner == "term") end
+term.setup(); assert(next_event == 5)
+local old_paste = events[4].fn
 assert(term.close() == false, "no terminal is open")
 local encode = term.encode
 assert(encode("ctrl+c") == "\3" and encode("ctrl+@") == "\0")
@@ -190,7 +192,7 @@ assert(jobs[4].cancelled == 1 and term.job("term2") == nil)
 -- Unloading a dependency that first required term can evict its cache entry.
 package.loaded["bone.ui.terminal"] = nil
 assert(require("bone.ui.terminal") == term and term.setup == old_setup)
-assert(term.job(p2.id) == j2 and next_event == 4)
+assert(term.job(p2.id) == j2 and next_event == 5)
 -- A windows-like wrapper keeps the same table/open trampoline across reload.
 local original_open, wrapper_calls = term.open, 0
 term.open = function(spec, opts) wrapper_calls = wrapper_calls + 1; return original_open(spec, opts) end
@@ -198,8 +200,8 @@ owner = "windows"
 local foreign = term.open({ id = "foreign", on_close = function() error("user close error") end })
 local foreign_job = jobs[5]
 assert(foreign.owner == "windows" and foreign_job.owner == "windows")
-assert(next_event == 4) -- handlers were not lazily registered as windows.
-local old_shutdown = shutdowns[1]
+assert(next_event == 5) -- handlers were not lazily registered as windows.
+local function old_shutdown() shutdowns[1]() shutdowns[2]() end
 old_shutdown()
 assert(next(panels) == nil and next(events) == nil and term.job(foreign.id) == nil)
 assert(j2.cancelled == 1 and foreign_job.cancelled == 1)
@@ -218,12 +220,12 @@ local rewrapped, rewraps = term.open, 0
 term.open = function(spec, opts) rewraps = rewraps + 1; return rewrapped(spec, opts) end
 local fresh = term.open({ id = "foreign" })
 assert(rewraps == 1 and panels.foreign == fresh)
-assert(next_event == 8 and events[5].owner == "term" and events[8].owner == "term")
+assert(next_event == 10 and events[6].owner == "term" and events[10].owner == "term")
 -- Old-generation callbacks and shutdown cannot cancel a new same-id terminal.
 old_shutdown(); old_setup(); old_paste({ text = "late" }); foreign.spec.on_close(foreign)
 assert(panels.foreign == fresh and jobs[#jobs].cancelled == 0)
 fail_close = true
-shutdowns[2]()
+shutdowns[3]() shutdowns[4]()
 fail_close = false
 assert(next(events) == nil and next(panels) == nil and jobs[#jobs].cancelled == 1)
 -- close_all is also usable without unloading; it must keep paste active and
@@ -234,7 +236,7 @@ local ja = term.job(a.id)
 local b = term.open({ id = "b", on_close = function() error("bad close") end })
 local jb = term.job(b.id)
 term.close_all()
-assert(next(panels) == nil and ja.cancelled == 1 and jb.cancelled == 1 and events[9])
+assert(next(panels) == nil and ja.cancelled == 1 and jb.cancelled == 1 and events[11])
 assert(term.toggle().id == "term1")
 -- Keep the final visible screen when Bone evicts a finished job. Cursor
 -- decoration must not mutate the retained screen or leak into blurred renders.
@@ -258,6 +260,9 @@ assert(blurred[1][1][1] == "line5" and blurred[2][1][1] == "line6")
 assert(blurred[1][1][2] == "Normal", "cached screen must not retain cursor decoration")
 local resized = retained.spec.render({ width = 30, height = 6 })
 assert(resized[1][1][1] == "line5" and resized[2][1][1] == "line6")
-shutdowns[3]()
+term.defaults = { dock = "right", size = 0.5 }
+commands.term.fn({ args = "" })
+assert(panels[focused].spec.dock == "right" and focused:find("^term%-%d"), "/term opens where the module says")
+shutdowns[5]() shutdowns[6]()
 assert(next(panels) == nil and next(events) == nil)
 print("term tests passed: registration/keys/encoding/cursor/scroll/paste/errors/close/unload/reload/fresh generation/stale callbacks")
