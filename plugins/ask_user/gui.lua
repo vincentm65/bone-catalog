@@ -8,6 +8,7 @@ end
 
 local W = require("bone.nodes.widgets")
 local S = require("bone.nodes.style")
+local window = require("bone.nodes.window")
 
 local ROOT = "ask_user:dialog"
 local INPUT = "ask_user:input"
@@ -415,7 +416,8 @@ end
 local function hide_panels()
   local panels = bone.ui.panel
   for _, info in ipairs(panels and panels.list and panels.list() or {}) do
-    local p = info.dock == "bottom" and not info.hidden and panels.get(info.id)
+    local docked_below = info.dock == "bottom" and not info.hidden and not window.embedded[info.id]
+    local p = docked_below and panels.get(info.id)
     if p then
       p:hide()
       hidden_panels[#hidden_panels + 1] = info.id

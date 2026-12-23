@@ -3,7 +3,7 @@
     "name": "ask_user",
     "title": "Ask User",
     "kind": "plugin",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "description": "Ask the user several questions, one at a time with a review before sending: confirm, number and date questions, a recommended option and defaults, Markdown or canvas previews of options",
     "min_bone_version": "3.0.15",
     "capabilities": [
@@ -14,7 +14,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "bdc494d248f593ab11d2a30ce3cb618238726c22282788c25eb60aec986c0ac8"
+        "sha256": "a2499335ded8f393dfad9385c0c8972e9a14247bde2671dee9b646dbcb5a479e"
       },
       {
         "path": "core.lua",
@@ -22,11 +22,11 @@
       },
       {
         "path": "gui.lua",
-        "sha256": "43e7d6a50a463b9a6a6747f6d7aa437adb5a3d4a4295e828ab99ce89e5ccd3a7"
+        "sha256": "ab037d22ab51937df9e70a34a20e6d16cc3b6c114d5040ff499d3d3e2f538850"
       },
       {
         "path": "manifest.json",
-        "sha256": "25f9c0f50e0cff7b97676cf0b8db76bb29a765db5f7fbe465b7dba01cd00aabb"
+        "sha256": "29dc181cc6d6a2b46b5c070674ba0939d100403517558f4afe4232d3e743c8aa"
       },
       {
         "path": "tui.lua",

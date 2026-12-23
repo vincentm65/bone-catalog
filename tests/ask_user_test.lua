@@ -486,9 +486,14 @@ local todo_panel = { hidden = false }
 function todo_panel:hide() self.hidden = true end
 function todo_panel:show() self.hidden = false end
 function todo_panel:is_open() return true end
+local pane = setmetatable({ hidden = false }, { __index = todo_panel })
+package.loaded["bone.nodes.window"] = { embedded = { pane = {} } }
 bone.ui.panel = {
-  list = function() return { { id = "todo", dock = "bottom", hidden = todo_panel.hidden }, { id = "files", dock = "right" } } end,
-  get = function(id) return id == "todo" and todo_panel or nil end,
+  list = function()
+    return { { id = "todo", dock = "bottom", hidden = todo_panel.hidden }, { id = "files", dock = "right" },
+      { id = "pane", dock = "bottom", hidden = pane.hidden } }
+  end,
+  get = function(id) return ({ todo = todo_panel, pane = pane })[id] end,
 }
 prompt = "draft"
 session = { session_id = "s" }
@@ -511,6 +516,7 @@ end
 id = ask(sample())
 assert(popup().open and prompt == "draft", "the desktop form leaves the composer alone")
 assert(todo_panel.hidden, "bottom panels step aside while the form is open")
+assert(not pane.hidden, "a panel placed in a window of its own stays")
 local card = tree()
 local root = card[1]
 assert(root.id == "ask_user:dialog" and root.max_width == nil and root.max_height == 540, "the form is a card over the composer, at its width")

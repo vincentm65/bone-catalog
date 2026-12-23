@@ -34,7 +34,7 @@ show beside the options when the terminal is at least 100 columns wide, and
 under them otherwise. In the desktop app the form takes the place of the
 input field, inside the input bar, and scrolls when it is taller than most of the
 window; panels docked at the bottom, such as the todo list, step aside until
-it closes. Where the input bar has no room inside (a phone, or a bone before
+it closes, and a terminal in a window of its own stays. Where the input bar has no room inside (a phone, or a bone before
 3.0.16) the form is a card just above it, as wide as it. Previews show beside
 the options, or under them when the form is narrow. Click an option to choose it, a step to jump to that question,
 or a row of the review to change that answer; Back, Cancel and Next (Review,
