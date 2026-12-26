@@ -1,6 +1,6 @@
 {
   "title": "Files",
-  "version": "3.9.2",
+  "version": "3.11.0",
   "description": "A file manager, a file viewer, a text editor and a CSV table in one docked sidebar, in the terminal and the desktop app: a folder tree kept up to date as files change, copy, move, Trash and undo for several files at once, Git's own markers and what the agent changed, search through the folder, and an editor that will not write over a file someone else changed",
   "capabilities": [
     "command",
@@ -82,7 +82,7 @@
       "label": "Show Git's markers",
       "type": "boolean",
       "default": true,
-      "desc": "Mark the tree with what git status thinks of each file (M, ?, A, …). The patch itself stays /diff's job"
+      "desc": "Mark the tree with what git status thinks of each file (M, ?, A, …)"
     },
     {
       "key": "autorefresh",
@@ -99,11 +99,18 @@
       "desc": "Open each file the agent writes as it writes it (F in the tree, or the Follow button, switches it for now)"
     },
     {
+      "key": "preview_on_move",
+      "label": "Preview files as you move",
+      "type": "boolean",
+      "default": true,
+      "desc": "With room beside the tree, show the file under the cursor in one preview tab as you move (V in the tree switches it for now)"
+    },
+    {
       "key": "link_files",
       "label": "Open files named in the chat",
       "type": "boolean",
       "default": false,
-      "desc": "Under each reply in the desktop app, the files it names as chips that open them in the panel; and a line asking the agent to write paths as path:line"
+      "desc": "The files a reply names open in the panel: chips under it in the desktop app, links in a terminal; and a line asking the agent to write paths as path:line"
     },
     {
       "key": "tui_look",

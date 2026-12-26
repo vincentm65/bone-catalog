@@ -41,6 +41,27 @@ function M.join(lines, trailing)
   return text
 end
 
+function M.count_rows(w, lines, count)
+  local before, kept, m, n = w.before, w.lines, #w.lines, #lines
+  local head, tail = 0, 0
+  while head < n and head < m and lines[head + 1] == kept[head + 1] do head = head + 1 end
+  while tail < n - head and tail < m - head and lines[n - tail] == kept[m - tail] do tail = tail + 1 end
+  local rows, changed = before[head + 1] or w.rows, {}
+  for i = head + 1, n - tail do
+    changed[i - head] = rows
+    rows = rows + count(lines[i])
+  end
+  local by, to = rows - (before[m - tail + 1] or w.rows), n - m
+  if by ~= 0 or to ~= 0 then
+    local a, b, step = m - tail + 1, m, 1
+    if to > 0 then a, b, step = b, a, -1 end
+    for i = a, b, step do before[i + to], kept[i + to] = before[i] + by, kept[i] end
+  end
+  for i = head + 1, n - tail do before[i], kept[i] = changed[i - head], lines[i] end
+  for i = m, n + 1, -1 do before[i], kept[i] = nil, nil end
+  w.rows = w.rows + by
+end
+
 --- Where the character before the cursor at `col` begins (a byte offset).
 function M.prev_offset(line, col)
   if col <= 0 then return 0 end
@@ -99,6 +120,34 @@ function M.after(line, count)
     at = next
   end
   return at
+end
+
+function M.pieces(snippet, term)
+  local out = {}
+  local function add(a, b, hit) if b >= a then out[#out + 1] = { text = snippet:sub(a, b), hit = hit } end end
+  local at = 1
+  if snippet:find("\1", 1, true) then
+    while at <= #snippet do
+      local a = snippet:find("\1", at, true)
+      if not a then break end
+      local b = snippet:find("\2", a, true) or #snippet + 1
+      add(at, a - 1)
+      add(a + 1, b - 1, true)
+      at = b + 1
+    end
+  elseif term ~= "" then
+    local exact = term:match("%u")
+    local hay, needle = exact and snippet or snippet:lower(), exact and term or term:lower()
+    while true do
+      local a, b = hay:find(needle, at, true)
+      if not a then break end
+      add(at, a - 1)
+      add(a, b, true)
+      at = b + 1
+    end
+  end
+  add(at, #snippet)
+  return out
 end
 
 return M

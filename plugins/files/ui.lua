@@ -6,6 +6,7 @@
 
 local text = require("files.text")
 local kinds = require("files.kinds")
+local keylist = require("files.keys")
 local html = require("files.html")
 local linediff = require("files.diff")
 local image = require("files.image")
@@ -13,6 +14,7 @@ local buffer = require("files.buffer")
 local clip = require("files.clip")
 local quick = require("files.quick")
 local gutter = require("files.gutter")
+local review = require("files.review")
 local fileops = require("files.fileops")
 local ops = require("files.ops")
 local sheet = require("files.sheet")
@@ -51,24 +53,6 @@ local FILES, SEARCH, CHANGED, PREVIEW, EDIT = "files", "search", "changed", "pre
 local TAB_NAMES = { "Files", "Search", "Changed" }
 local TAB_AT = { [FILES] = 1, [SEARCH] = 2, [CHANGED] = 3 }
 
-local HINTS = {
-  [FILES] = "↑↓ move · enter open · p find a file · f filter · s search · c changed"
-    .. " · a new file · A new folder · R rename · D duplicate · delete to the Trash"
-    .. " · y copy path · ctrl+k add to chat · F follow the agent · e edit · o open outside"
-    .. " · r reload · ctrl+h hidden · left up a folder · q close",
-  [SEARCH] = "type to search · lowercase matches any case, a capital exactly"
-    .. " · enter open the hit · up down through the hits"
-    .. " · backspace delete a letter · left back to the folder · right the changed files"
-    .. " · esc back · q close",
-  [CHANGED] = "↑↓ move · enter go to that file · r reload · esc back · q close",
-  [PREVIEW] = "o open outside · e edit · ctrl+k add to chat · v read it again · ctrl+tab next file"
-    .. " · ctrl+w close · esc back to the folder",
-  [EDIT] = "type to edit · shift+arrows select · ctrl+c ctrl+x ctrl+v · ctrl+a all · ctrl+f find"
-    .. " · ctrl+l go to line · ctrl+k add to chat · ctrl+s save · ctrl+z undo · ctrl+y redo"
-    .. " · ctrl+g changes · alt+m Markdown · ctrl+tab next file · ctrl+w close · ctrl+p find a file"
-    .. " · esc back to the folder",
-}
-
 --- What /config can change for this plugin; manifest.json declares the page.
 local function setting(key, default)
   local ok, value = pcall(bone.settings.get, "files." .. key)
@@ -83,6 +67,7 @@ local SETTINGS = {
   show_git = setting("show_git", true) and true or false,
   autorefresh = setting("autorefresh", true) and true or false,
   follow = setting("follow_agent", false) and true or false,
+  preview_on_move = setting("preview_on_move", true) and true or false,
   link_files = setting("link_files", false) and true or false,
   tui_look = tostring(setting("tui_look", "drawn")),
   -- With a file open beside it, the tree's side: left (as editors have it) or right.
@@ -284,10 +269,12 @@ local search_note, search_error
 -- or { kind = "preview", path, name }. `editor` is the shown tab's editor.
 local docs, doc_at = {}, 0
 local DOC_LIMIT = 20
+local PEEK_MS, PEEK_BYTES = 120, 1024 * 1024
+local WHOLE_BYTES = 50 * 1024 * 1024
 -- What the panel shows over everything else, one at a time: quick open
 -- (quick_on), a name being asked for (ask), a menu (menu). The new functions
 -- live in `act`, so the chunk keeps room for its locals.
-local act = { following = SETTINGS.follow }
+local act = { following = SETTINGS.follow, previewing = SETTINGS.preview_on_move }
 local SESSION = "files-session" -- what the panel holds, kept for a reload (bone.state)
 local quick_on, quick_q, quick_sel = false, "", 1
 local ask, menu = nil, nil
@@ -314,6 +301,8 @@ local note, enter_search, reveal_cursor, open_file, close_doc, chrome
 redraw = function()
   shown = nil
   act.gen = (act.gen or 0) + 1
+  local t = docs[doc_at]
+  if t and t.peek and t.kind == "edit" and t.ed.dirty then t.peek = nil end
   if act.save_soon then act.save_soon() end
   -- The desktop builds its view again on a key or a click by itself; what
   -- lands later (a search, git status, a read) has to say so.
@@ -711,6 +700,7 @@ move = function(by)
   listing.selected = math.max(1, math.min(count, listing.selected + by))
   local row = listing.rows[listing.selected]
   listing.selected_key = row and row.path or nil
+  act.peek_soon()
 end
 
 --- Close the deepest open folder, so the tree goes back the way it came.
@@ -766,7 +756,8 @@ fetch_marks = function()
     for _, entry in ipairs(result.paths) do
       if entry.path then marks[entry.path] = entry end
     end
-    listing.marks = marks
+    listing.touched, listing.shell_runs = marks, result.shell or {}
+    act.credit()
     act.follow(result.paths)
     redraw()
   end)
@@ -791,7 +782,8 @@ fetch_git = function()
         if token ~= git_generation or not panel or not panel:is_open() then return end
         git_job = nil
         local status, known = {}, result and result.code == 0
-        local ignored = {}
+        local ignored, staged = {}, {}
+        listing.git_root = nil
         if known then
           -- The root on a line of its own, then Git's entries, each ended by
           -- a NUL (-z): a name with a space or an accent comes as it is, not
@@ -799,6 +791,7 @@ fetch_git = function()
           local out = result.stdout or ""
           local first, rest = out:match("^([^\n]*)\n(.*)$")
           local root = platform.norm(((first or out):gsub("\r$", "")))
+          listing.git_root = root
           local skip = false
           for entry in (rest or ""):gmatch("[^%z]+") do
             if skip then
@@ -812,15 +805,64 @@ fetch_git = function()
               if path ~= "" then
                 status[(root == "" and path or root .. "/" .. path)] =
                   (code:match("^#") and "?") or code:match("%S")
+                if code:match("^[^ ?U]") then
+                  staged[root .. "/" .. path] = code:sub(2, 2) == " " and "all" or "some"
+                end
               end
             end
           end
         end
         listing.git, listing.git_state = status, known and "done" or "none"
-        listing.ignored = ignored
+        listing.ignored, listing.staged = ignored, staged
+        act.credit()
+        if side == CHANGED then act.fetch_counts() end
         build_rows()
         redraw()
       end })
+end
+
+function act.credit()
+  local marks = {}
+  for path, mark in pairs(listing.touched or {}) do marks[path] = mark end
+  local runs = listing.shell_runs or {}
+  if #runs > 0 then
+    local read, dirs = {}, 0
+    for path, sign in pairs(listing.git) do
+      local dir = parent(path)
+      if not marks[path] and sign ~= "D" and (read[dir] or dirs < CHANGED_LIMIT) then
+        if not read[dir] then
+          read[dir], dirs = {}, dirs + 1
+          for _, entry in ipairs(bone.fs.list(dir) or {}) do read[dir][entry.name] = tonumber(entry.modified) end
+        end
+        local at = read[dir][name_of(path)]
+        for _, run in ipairs(at and runs or {}) do
+          if math.floor(at) >= run[1] and math.floor(at) <= run[2] then
+            marks[path] = { path = path, tool = "shell", at = at, writes = 1 }
+          end
+        end
+      end
+    end
+  end
+  listing.marks = marks
+end
+
+function act.fetch_counts()
+  local root = listing.git_root
+  if act.counts_job then act.counts_job:cancel() end
+  act.counts_job = nil
+  if not root or next(listing.git) == nil then listing.counts = {} return end
+  local job
+  job = bone.job.start('base=HEAD; git rev-parse -q --verify HEAD >/dev/null || base=$(git hash-object -t tree /dev/null)\n'
+    .. 'git --no-pager diff --no-ext-diff --numstat -z --no-renames "$base"\n'
+    .. 'echo\n'
+    .. 'git ls-files --others --exclude-standard -z | xargs -0 grep -IHc "" -- /dev/null',
+    { name = "files: git counts", cwd = root, timeout = 8000, buffer = true, on_exit = function(r)
+      if act.counts_job ~= job then return end
+      act.counts_job = nil
+      listing.counts = review.counts(r and r.stdout or "", root)
+      redraw()
+    end })
+  act.counts_job = job
 end
 
 -- ---- searching the folder --------------------------------------------------
@@ -842,12 +884,15 @@ run_search = function(term)
   -- a capital in it is matched exactly. grep has no such thing, so it gets -i
   -- only for an all-lowercase term.
   local exact = term:match("%u") ~= nil
+  local regex = listing.regex
   search_job = bone.job.start(
     "if command -v rg >/dev/null 2>&1; then "
-      .. "rg --line-number --no-heading --color=never --smart-case "
+      .. "rg --line-number --no-heading --smart-case "
+      .. (regex and "--color=always --colors path:none --colors line:none --colors match:none --colors match:style:bold "
+        or "--color=never --fixed-strings ")
       .. (peeking and "--hidden " or "") .. "--glob '!.git' "
       .. "--max-columns 240 --max-columns-preview -- " .. quoted(term) .. "; "
-      .. "else grep -rn -I" .. (exact and "" or " -i") .. " --exclude-dir=.git "
+      .. "else grep -rn -I" .. (regex and " -E" or " -F") .. (exact and "" or " -i") .. " --exclude-dir=.git "
       .. (peeking and "" or "--exclude='.*' --exclude-dir='.*' ")
       .. "-- " .. quoted(term) .. "; fi",
     { name = "files: search", cwd = listing.root, timeout = 15000, buffer = true,
@@ -856,10 +901,14 @@ run_search = function(term)
         search_job = nil
         local rows = {}
         for line in (result and result.stdout or ""):gmatch("[^\n]+") do
+          if regex then
+            line = line:gsub("\27%[0m\27%[1m([^\27]*)\27%[0m", "\1%1\2"):gsub("\27%[0m", "")
+          end
           local path, num, rest = line:match("^([^:\n]+):(%d+):(.*)$")
           if path then
+            local shown = brief(rest, 160)
             rows[#rows + 1] = { name = path, path = join(listing.root, path),
-              line = tonumber(num), text = brief(rest, 160) }
+              line = tonumber(num), text = (shown:gsub("[\1\2]", "")), marked = regex and shown or nil }
             if #rows >= HIT_LIMIT then break end
           end
         end
@@ -868,7 +917,9 @@ run_search = function(term)
         if not result then
           search_error = "the search did not run"
         elseif (result.code or 1) > 1 then
-          search_error = brief(result.stderr or "the search failed")
+          local why = result.stderr or "the search failed"
+          search_error = why:find("regex parse error", 1, true)
+            and "That is not a complete regular expression · alt+r searches for it as plain text" or brief(why)
         elseif #rows == 0 then
           search_note = "Nothing here matches “" .. term .. "”."
         elseif #rows >= HIT_LIMIT or result.truncated then
@@ -918,7 +969,7 @@ end
 
 --- Move the sidebar to one of the changed files, even when it is not in the
 --- folder being shown: what pressing a name in Changed does.
-reveal = function(path)
+reveal = function(path, how)
   stop_job("search")
   listing.query, listing.search_state, hit_rows = "", "off", {}
   search_note, search_error = nil, nil
@@ -939,7 +990,7 @@ reveal = function(path)
   build_rows()
   side = FILES
   if panel and panel:is_open() then panel:update(chrome()) end
-  open_file(path)
+  open_file(path, nil, how)
 end
 
 -- ---- the file itself -------------------------------------------------------
@@ -1014,7 +1065,7 @@ end
 --- file again costs nothing until the file itself changes.
 load_preview = function(row)
   local path, kind = row.path, kinds.of(row.name)
-  preview = { path = path, name = row.name, kind = kind, loading = false }
+  preview = { path = path, name = row.name, kind = kind, loading = false, line = row.line }
   if kind == "gif" or kind == "video" or kind == "model" then
     media.load(preview, redraw)
     return
@@ -1043,15 +1094,16 @@ load_preview = function(row)
       preview.kind, preview.hash, preview.body = "pdf", held.hash, held.body
       return
     end
-    preview.loading = true
+    local asked = preview
+    asked.loading = true
     bone.rpc.call("files.pdftext", { path = path }, function(result, err)
-      preview.loading = false
+      asked.loading = false
       if result and result.text then
-        preview.kind, preview.body = "pdf", result.text
-        preview.hash = hash_of(result.text)
-        preview_cache[path] = { kind = "pdf", hash = preview.hash, body = preview.body }
+        asked.kind, asked.body = "pdf", result.text
+        asked.hash = hash_of(result.text)
+        preview_cache[path] = { kind = "pdf", hash = asked.hash, body = asked.body }
       else
-        preview.error = (result and result.error)
+        asked.error = (result and result.error)
           or (err and (type(err) == "table" and err.message or tostring(err)))
           or "The PDF could not be read."
       end
@@ -1062,8 +1114,10 @@ load_preview = function(row)
   local held = preview_cache[path]
   if held and held.kind == kind and held.hash then
     preview.kind, preview.hash, preview.body, preview.note, preview.raw = held.kind, held.hash, held.body, held.note, held.raw
+    preview.part = held.part
     return
   end
+  if row.how == "move" or act.bytes(path) > WHOLE_BYTES then return act.load_start(row) end
   local content, err = text.read(path)
   if not content then
     preview.error = brief(err)
@@ -1078,6 +1132,7 @@ load_preview = function(row)
   if #body > SETTINGS.preview_limit * 1024 then
     body = body:sub(1, SETTINGS.preview_limit * 1024)
     preview.note = "The file is large: only its first part is shown."
+    preview.part = true
   end
   if kind == "html" then
     preview.raw = body
@@ -1087,7 +1142,7 @@ load_preview = function(row)
   end
   preview.body = body
   preview_cache[path] = { kind = preview.kind or kind, hash = preview.hash,
-    body = body, note = preview.note, raw = preview.raw }
+    body = body, note = preview.note, raw = preview.raw, part = preview.part }
 end
 
 -- ---- another editor ----------------------------------------------------------
@@ -1125,6 +1180,7 @@ function act.external_open(path, line)
       .. " · using the built-in editor")
     return false
   end
+  act.drop_peek()
   act.ext_on = true
   quick.opened(path)
   for n, row in ipairs(listing.rows) do
@@ -1186,6 +1242,129 @@ function act.push_tab(entry)
   if at < 1 then at = 1 end
   table.insert(docs, at, entry)
   return at
+end
+
+--- `entry` in its tab: the one the file has (`at`), the preview tab when
+--- `how` says it is only looked at, or a new one.
+function act.place_tab(entry, at, how)
+  entry.home = act.home_at
+  if at then
+    entry.peek = how and docs[at].peek or nil
+  elseif how then
+    entry.peek = true
+    for i, t in ipairs(docs) do
+      if t.peek and not (t.kind == "edit" and t.ed.dirty) then at = i end
+    end
+  end
+  if not at then return act.push_tab(entry) end
+  docs[at] = entry
+  return at
+end
+
+function act.drop_peek()
+  local key = listing.selected_key
+  for i, t in ipairs(docs) do
+    if t.peek then act.close_tab(i, true) break end
+  end
+  listing.selected_key = key
+  for i, row in ipairs(listing.rows) do
+    if row.path == key then listing.selected = i break end
+  end
+end
+
+function act.keep_tab()
+  local t = docs[doc_at]
+  if not t then return note("No file is open here") end
+  local name = name_of(t.kind == "edit" and t.ed.path or t.path)
+  note(t.peek and name .. " stays open" or name .. " is already kept open")
+  t.peek = nil
+end
+
+function act.peek_room()
+  if GUI then return true end
+  if not tlook or not tlook.cells then return false end
+  if doc then return tlook.cells >= 90 end
+  local share = size_for()
+  return tlook.cells / share * math.min(0.85, share + 0.1) >= 92
+end
+
+function act.can_peek()
+  return act.previewing and not act.peek_paused and not act.ext_on and act.peek_room()
+end
+
+function act.peek_soon()
+  act.peek_gen = (act.peek_gen or 0) + 1
+  local gen = act.peek_gen
+  if not act.can_peek() then return end
+  bone.defer(PEEK_MS, function()
+    if gen ~= act.peek_gen or pane ~= FILES or menu or ask or quick_on then return end
+    if not (panel and panel:is_open()) or not act.can_peek() then return end
+    local row = listing.rows[listing.selected]
+    if row and row.type == "file" then open_file(row.path, nil, "move") end
+  end)
+end
+
+function act.toggle_peek()
+  if act.previewing and not act.peek_paused then
+    act.previewing = false
+    act.drop_peek()
+    note("Files are not previewed as you move · V turns it on")
+  else
+    act.previewing, act.peek_paused = true, false
+    if act.ext_on then note("Files are previewed as you move, once the other editor closes")
+    elseif not act.peek_room() then note("A wider panel is needed to preview files as you move")
+    else note("Files are previewed as you move") end
+    act.peek_soon()
+  end
+  redraw()
+end
+
+function act.close_shown()
+  local t = docs[doc_at]
+  if not (t and t.peek) then return close_doc() end
+  act.drop_peek()
+  if act.can_peek() then
+    act.peek_paused = true
+    note("Previews are paused · V brings them back")
+  end
+  redraw()
+  return true
+end
+
+function act.bytes(path)
+  local file = io.open(path, "rb")
+  local size = file and file:seek("end") or 0
+  if file then file:close() end
+  return size
+end
+
+function act.held(path)
+  local at = act.tab_of(path)
+  return at and docs[at].kind == "edit" and docs[at].ed or nil
+end
+
+function act.edit_preview()
+  local p = preview
+  if not act.comparable(p.path) then
+    bone.notify("There is no text there to edit.", "info")
+    return
+  end
+  if act.external_open(p.path, p.line) then return end
+  p.opening = true
+  redraw()
+  bone.defer(30, function()
+    p.opening = nil
+    if preview == p and doc == "preview" then open_editor(p.path, p.line) end
+  end)
+end
+
+function act.size_on_disk(path)
+  local row = listing.rows[listing.selected]
+  if row and row.path == path and row.size then return row.size end
+  for _, e in ipairs(bone.fs.list(parent(path)) or {}) do
+    if e.name == name_of(path) then return e.size or 0 end
+  end
+  return 0
 end
 
 --- Close tab `i` (the shown one by default). A tab with unsaved work asks
@@ -1254,38 +1433,55 @@ end
 --- Open a file in the preview pane.
 open_preview = function(row)
   local at = act.tab_of(row.path)
+  local held = act.held(row.path)
+  if held and held.dirty then
+    act.show_tab(at)
+    note(row.name .. " has unsaved changes")
+    if row.how ~= "move" then set_pane(EDIT) end
+    redraw()
+    return
+  end
   if at and docs[at].kind == "preview" then
+    if not row.how then docs[at].peek = nil end
     act.show_tab(at)
     if row.fresh then load_preview(row) end
+    preview.line = row.line
   else
     load_preview(row)
-    local entry = { kind = "preview", path = row.path, name = row.name }
-    if at then docs[at] = entry else at = act.push_tab(entry) end
-    act.show_tab(at)
+    act.show_tab(act.place_tab({ kind = "preview", path = row.path, name = row.name }, at, row.how))
   end
-  quick.opened(row.path)
-  set_pane(PREVIEW)
+  if row.how ~= "move" then
+    quick.opened(row.path)
+    set_pane(PREVIEW)
+  end
   redraw()
 end
 
 --- Open a file: its text straight in the editor; a picture, a PDF or a file
 --- with no text in it in the preview. `line` is where the caret starts.
-open_file = function(path, line)
+--- `how`: nil opens it in a tab of its own; "peek" in the preview tab, which
+--- the next such file takes over; "move" the same, the keys staying in the tree.
+open_file = function(path, line, how)
   local name = name_of(path)
   local kind = kinds.of(name)
-  if kind ~= "image" and kind ~= "pdf" and kind ~= "gif" and kind ~= "video" and kind ~= "model" then
+  local size = how == "move" and act.size_on_disk(path) or nil
+  local held = act.held(path)
+  local whole = held or not size or (size > 0 and size <= PEEK_BYTES)
+  if whole and kind ~= "image" and kind ~= "pdf" and kind ~= "gif" and kind ~= "video" and kind ~= "model" then
     -- The head of the file says whether it is text: a large binary is not
     -- read whole to find out.
     local file = io.open(path, "rb")
     local head = file and file:read(8192) or ""
     if file then file:close() end
     if file and not text.is_binary(head) then
-      if act.external_open(path, line) then return end
-      open_editor(path, line)
-      return
+      if how ~= "move" and act.external_open(path, line) then return end
+      if held or act.bytes(path) <= WHOLE_BYTES then
+        open_editor(path, line, how)
+        return
+      end
     end
   end
-  open_preview({ path = path, name = name })
+  open_preview({ path = path, name = name, how = how, size = size, line = line })
 end
 
 --- Close the open file (its tab), the second time of asking when it has
@@ -1341,11 +1537,11 @@ end
 --- A search hit is the file itself, opened at the line that matched.
 open_hit = function(hit)
   if not hit then return end
-  open_file(hit.path, hit.line)
+  open_file(hit.path, hit.line, "peek")
 end
 
 --- Open what is selected: a folder to expand or close, a file to read.
-activate = function(index)
+activate = function(index, how)
   local row = listing.rows[index]
   if not row then return end
   listing.selected = index
@@ -1361,7 +1557,8 @@ activate = function(index)
     if listing.open[row.path] then listing.open[row.path] = nil else listing.open[row.path] = true end
     build_rows()
   else
-    open_file(row.path)
+    act.peek_paused = false
+    open_file(row.path, nil, how)
   end
   redraw()
 end
@@ -1482,8 +1679,10 @@ local function save_editor(force)
       editor.dirty = false
       editor.conflict = false
       editor.error = nil
-      editor_note("Saved")
+      editor_note(editor.save_note or "Saved")
+      editor.save_note = nil
       editor.diff_key = nil
+      if editor.shown == "changes" then act.fetch_stage(editor) end
       preview_cache[editor.path] = nil
       fetch_git()
     else
@@ -1524,11 +1723,15 @@ end
 --- Open a file in the editor pane. `line` (from a search hit) is where the
 --- cursor starts; the file's hash is kept so a write cannot land on a file
 --- someone else has changed since.
-open_editor = function(path, line)
+open_editor = function(path, line, how)
   local at = act.tab_of(path)
+  local page = kinds.of(name_of(path)) == "html"
   -- The file already open keeps its buffer, unsaved work and all.
   if at and docs[at].kind == "edit" then
     act.show_tab(at)
+    if how == "move" then return redraw() end
+    if docs[at].peek and page and editor.shown == "html" then editor.shown = act.html_mode() end
+    if not how then docs[at].peek = nil end
     if tonumber(line) then
       buffer.place(editor, tonumber(line), #(text.leading(editor.lines[tonumber(line)] or "")))
     end
@@ -1557,14 +1760,13 @@ open_editor = function(path, line)
   }
   if tonumber(line) then ed.col = #(text.leading(lines[ed.line] or "")) end
   -- A page opens as it reads (Preview); the Edit beside it is the text.
-  if kinds.of(name_of(path)) == "html" and not tonumber(line) then ed.shown = act.html_mode() end
+  if page and not tonumber(line) then ed.shown = how == "move" and "html" or act.html_mode() end
   -- A CSV file opens as a table; Edit beside it is its text.
   if sheet.is(name_of(path)) and not tonumber(line) and (GUI or tlook) then ed.shown = "table" end
-  local entry = { kind = "edit", ed = ed }
-  if at then docs[at] = entry else at = act.push_tab(entry) end
-  act.show_tab(at)
-  quick.opened(path)
+  act.show_tab(act.place_tab({ kind = "edit", ed = ed }, at, how))
   gutter.fetch(ed, redraw)
+  if how == "move" then return redraw() end
+  quick.opened(path)
   set_pane(EDIT)
   listing.note = nil
   if panel and panel:is_open() then panel:update(chrome()) end
@@ -1634,34 +1836,69 @@ local function editor_changes()
   return editor.diff_rows, editor.diff_summary, base
 end
 
+function act.hunks()
+  local e = editor
+  local rows, _, base = editor_changes()
+  if e.hunks_of ~= rows then e.hunks_of, e.hunk_list = rows, review.changes(rows) end
+  local list = e.hunk_list
+  if #list == 0 then return list, 0, base end
+  if e.hunk_line and base ~= "pending" then
+    local line, found = e.hunk_line, nil
+    e.hunk_line = nil
+    for i, c in ipairs(list) do
+      if line >= c.new - 3 and line <= c.new + #c.came + 3 then found = i break end
+    end
+    e.hunk = found or 1
+    if not found then
+      bone.defer(0, function()
+        e.shown = "buffer"
+        buffer.place(e, line, 0)
+        redraw()
+      end)
+    end
+  end
+  if e.hunk == "last" and base ~= "pending" then e.hunk = #list end
+  return list, math.max(1, math.min(tonumber(e.hunk) or 1, #list)), base
+end
+
 --- A changed file, opened on what changed in it: what enter (or a press) on
---- a row of Changed does in a terminal, where esc then comes back to the
---- list. The desktop goes to the file in the tree, the file beside it. A
---- binary file or a folder has no lines to compare: the tree goes there.
+--- a row of Changed does, where esc then comes back to the list. A binary
+--- file or a folder has no lines to compare: the tree goes there.
 function act.open_change(item)
   if not item then return end
-  if GUI then return reveal(item.path) end
-  if not act.show_changes(item.path) then reveal(item.path) end
+  if not act.show_changes(item.path) then reveal(item.path, "peek") end
 end
 
 --- `path` in the panel's own editor, on what changed in it since the last
 --- commit (`d` in the tree; whatever the `editor` setting says, the changes
 --- are read here). False when there are no lines to compare: a folder, a
 --- binary file. A file that is gone says so.
-function act.show_changes(path)
+function act.comparable(path)
   if bone.fs.list(path) ~= nil then return false end
   local f = io.open(path, "rb")
-  if not f then
-    note(relative(path) .. " is no longer on disk")
+  if not f then return nil end
+  local head = f:read(8192) or ""
+  f:close()
+  return not text.is_binary(head)
+end
+
+function act.show_changes(path, hunk, line)
+  local lines = act.comparable(path)
+  if lines == nil then
+    note(name_of(path) .. (listing.git[path] == "D" and " is deleted · x brings it back" or " is no longer on disk"))
     redraw()
     return true
   end
-  local head = f:read(8192) or ""
-  f:close()
-  if text.is_binary(head) then return false end
-  open_editor(path)
+  if not lines then return false end
+  if not act.held(path) and act.bytes(path) > WHOLE_BYTES then
+    open_file(path, line, "peek")
+    return true
+  end
+  open_editor(path, nil, "peek")
   if doc == "edit" and editor.path == path then
     editor.shown, editor.dtop, editor.diff_base = "changes", 1, nil
+    editor.hunk, editor.hunk_line, editor.dfollow = hunk or 1, line, true
+    act.fetch_stage(editor)
   end
   redraw()
   return true
@@ -1879,12 +2116,230 @@ local function changed_items()
   changed_lists()
   local out = {}
   for i, item in ipairs(changed_rows) do
+    local mine = listing.marks[item.path] ~= nil
     out[i] = { path = item.path, rel = relative(item.path), detail = item.detail,
-      written = listing.marks[item.path] ~= nil, sign = listing.git[item.path] }
+      written = mine, sign = listing.git[item.path], group = mine and "This session" or "Other changes",
+      count = (listing.counts or {})[item.path], staged = (listing.staged or {})[item.path] }
   end
   out.empty = listing.git_state == "none" and "Nothing has changed, and this is not a Git folder."
     or "Nothing has changed here."
   return out
+end
+
+function act.step_file(by)
+  changed_lists()
+  local at = by > 0 and 0 or #changed_rows + 1
+  for i, item in ipairs(changed_rows) do if item.path == editor.path then at = i break end end
+  local i = at + by
+  while changed_rows[i] do
+    local path = changed_rows[i].path
+    if act.comparable(path) and (listing.git[path] or listing.git_state ~= "done") then
+      listing.changed_selected = i
+      act.show_changes(path, by > 0 and 1 or "last")
+      return
+    end
+    i = i + by
+  end
+  editor_note(by > 0 and "That was the last change" or "That was the first change")
+end
+
+function act.step_hunk(by)
+  local list, at = act.hunks()
+  if #list == 0 or not list[at + by] then return act.step_file(by) end
+  editor.hunk, editor.dfollow = at + by, true
+end
+
+function act.show_mode(m)
+  editor.shown = m
+  if m == "changes" then
+    editor.dfollow = true
+    act.fetch_stage(editor)
+  end
+end
+
+function act.redraw() redraw() end
+
+function act.pick_hunk(i)
+  editor.hunk = i
+  set_pane(EDIT)
+  redraw()
+end
+
+function act.git_diff(cached, name)
+  return "git --no-pager --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ -U0 "
+    .. (cached and "--cached " or "") .. "-- " .. quoted(name)
+end
+
+function act.fetch_stage(e, done)
+  local name = name_of(e.path)
+  bone.job.start(act.git_diff(false, name) .. "; printf '\\0'; " .. act.git_diff(true, name),
+    { name = "files: git diff", cwd = parent(e.path), timeout = 6000, buffer = true, on_exit = function(r)
+      local loose, held = (r and r.stdout or ""):match("^(.-)%z(.*)$")
+      e.unstaged, e.staged = review.parse(loose), review.parse(held)
+      if done then done() end
+      redraw()
+    end })
+end
+
+function act.hunk_staged(c)
+  local e = editor
+  if not e.unstaged or e.dirty then return false end
+  return #review.touching(e.unstaged, "new", c.new, #c.came) == 0 and #review.touching(e.staged, "old", c.old, #c.gone) > 0
+end
+
+function act.apply_index(e, patch, done)
+  bone.job.start('cd "$(git rev-parse --show-toplevel)" && git apply --cached --unidiff-zero --whitespace=nowarn -',
+    { name = "files: git apply", cwd = parent(e.path), timeout = 6000, buffer = true, stdin = patch, on_exit = function(r)
+      local ok = r and r.code == 0
+      if not ok then bone.notify("Git did not take it: " .. brief(r and r.stderr or "it did not run"), "error") end
+      if done then done(ok) end
+      act.fetch_stage(e)
+      fetch_git()
+    end })
+end
+
+function act.stage_hunk()
+  local list, at, base = act.hunks()
+  local c, e = list[at], editor
+  if not c then return editor_note("No change here to stage") end
+  if base ~= "head" then return editor_note("b compares with the last commit first") end
+  if e.dirty then return editor_note("Not saved yet · ctrl+s saves it") end
+  if #e.head == 0 then return act.stage_file(e.path) end
+  act.fetch_stage(e, function()
+    local from, back = e.unstaged, false
+    local picked = review.touching(from, "new", c.new, #c.came)
+    if #picked == 0 then
+      from, back = e.staged, true
+      picked = review.touching(from, "old", c.old, #c.gone)
+    end
+    if #picked == 0 then return editor_note("Git sees no change there") end
+    act.apply_index(e, review.patch(from, picked, back), function(ok)
+      e.status = not ok and "Not staged" or back and "Unstaged this change" or "Staged this change"
+    end)
+  end)
+end
+
+function act.revert_hunk()
+  local list, at, base = act.hunks()
+  local c, e = list[at], editor
+  if not c then return editor_note("No change here to revert") end
+  if base == "head" and #e.head == 0 then return editor_note("All of it is new · x in Changed") end
+  local clean, lines = not e.dirty, {}
+  if clean and base == "head" then
+    act.fetch_stage(e, function()
+      local held = review.touching(e.staged, "old", c.old, #c.gone)
+      if #held > 0 then act.apply_index(e, review.patch(e.staged, held, true)) end
+    end)
+  end
+  remember("revert" .. tostring(e.version or 0), c.new)
+  for i = 1, c.new - 1 do lines[#lines + 1] = e.lines[i] end
+  for _, line in ipairs(c.gone) do lines[#lines + 1] = line end
+  for i = c.new + #c.came, #e.lines do lines[#lines + 1] = e.lines[i] end
+  if #lines == 0 then lines[1] = "" end
+  e.lines, e.line, e.col, e.anchor = lines, math.max(1, math.min(c.new, #lines)), 0, nil
+  e.version, e.diff_key, e.dfollow = (e.version or 0) + 1, nil, true
+  e.reverts = (e.reverts or 0) + 1
+  changed()
+  if clean then
+    e.save_note = "Reverted · ctrl+z undoes it"
+    save_editor(false)
+  else
+    editor_note("Reverted · ctrl+s saves it")
+  end
+end
+
+function act.unrevert_hunk()
+  local e = editor
+  if (e.reverts or 0) == 0 then return editor_note("Nothing reverted here") end
+  local clean = not e.dirty
+  e.reverts, e.dfollow = e.reverts - 1, true
+  undo_edit()
+  e.diff_key = nil
+  if clean and e.dirty then
+    e.save_note = "Took the change back"
+    save_editor(false)
+  end
+end
+
+function act.comment(path, from, to, before)
+  local where = name_of(path) .. (from and (":" .. from .. (to > from and ("-" .. to) or "")) or "")
+  act.ask("Comment on " .. where, "", function(words)
+    act.to_chat(path, from, to, ((before or "") .. words):match("^%s*(.-)%s*$"))
+  end, false, "adds it to your message")
+end
+
+function act.comment_hunk()
+  local list, at = act.hunks()
+  local c = list[at]
+  if not c then return act.comment(editor.path) end
+  if #c.came > 0 then return act.comment(editor.path, c.new, c.new + #c.came - 1) end
+  local line = math.max(1, c.new - 1)
+  act.comment(editor.path, line, line, "(" .. #c.gone .. (#c.gone == 1 and " line" or " lines") .. " removed here) ")
+end
+
+function act.git(args, done)
+  bone.job.start("git --literal-pathspecs " .. args,
+    { name = "files: git", cwd = listing.git_root, timeout = 8000, buffer = true, on_exit = function(r)
+      if not (r and r.code == 0) then bone.notify("Git: " .. brief(r and r.stderr or "it did not run"), "error") end
+      if done then done(r and r.code == 0) end
+    end })
+end
+
+function act.stage_file(path)
+  if not path then return end
+  if not listing.git_root or not listing.git[path] then
+    note(name_of(path) .. " has nothing to stage")
+    return redraw()
+  end
+  local back = (listing.staged or {})[path] == "all"
+  act.git((back and "reset -q -- " or "add -A -- ") .. quoted(path), function(ok)
+    if ok then note((back and "Unstaged " or "Staged ") .. name_of(path)) end
+    if doc == "edit" and editor.path == path then act.fetch_stage(editor) end
+    fetch_git()
+  end)
+end
+
+function act.revert_file(path)
+  if not path then return end
+  local root, sign, name = listing.git_root, listing.git[path], name_of(path)
+  local why = (not root or not sign) and "has not changed since the last commit"
+    or act.unsaved_under(path) and "has unsaved changes · save or close it first"
+    or sign:match("[RCU]") and "was renamed or is in conflict · that is Git's to take back"
+  if why then
+    note(name .. " " .. why)
+    return redraw()
+  end
+  local row = { path = path, name = name, type = "file" }
+  if sign == "?" then return act.trash(row) end
+  local rel, was = path:sub(#root + 2), (listing.staged or {})[path]
+  bone.job.start("git cat-file -e " .. quoted("HEAD:" .. rel) .. " 2>/dev/null || exit 9\n"
+    .. "f=" .. quoted(path) .. "; if [ -e \"$f\" ]; then k=$(mktemp) && cp -p \"$f\" \"$k\" || exit 1; printf %s \"$k\"; fi\n"
+    .. "git --literal-pathspecs checkout -q HEAD -- " .. quoted(rel),
+    { name = "files: git revert", cwd = root, timeout = 8000, buffer = true, on_exit = function(r)
+      if r and r.code == 9 then
+        return act.git("reset -q -- " .. quoted(path), function(ok) if ok then act.trash(row) end end)
+      end
+      if not r or r.code ~= 0 then
+        bone.notify("Could not revert " .. name .. ": " .. brief(r and r.stderr or "it did not run"), "error")
+        return
+      end
+      local kept = r.stdout or ""
+      ops.remember("Reverted " .. name, function(after)
+        if act.unsaved_under(path) then
+          return after({ keep = true, made = {}, failed = { { path = path, why = name .. " has unsaved changes" } } })
+        end
+        local back = kept == "" and ("rm -- " .. quoted(path)) or ("cp -p " .. quoted(kept) .. " " .. quoted(path) .. " && rm -f " .. quoted(kept))
+        if was == "all" then back = back .. " && git --literal-pathspecs add -A -- " .. quoted(rel) end
+        bone.job.start(back, { name = "files: undo revert", cwd = root, timeout = 8000, buffer = true, on_exit = function(u)
+          if u and u.code == 0 then after({ made = { { to = path } }, failed = {} })
+          else after({ keep = true, made = {}, failed = { { path = path, why = brief(u and u.stderr or "it did not run") } } }) end
+          act.check_editor()
+        end })
+      end)
+      note("Reverted " .. name .. " · ctrl+z takes it back")
+      act.check_editor()
+      fetch_git()
+    end })
 end
 
 local function changed_pane()
@@ -2213,7 +2668,7 @@ local function build(columns)
   else
     out[#out + 1] = tree_pane(columns)
   end
-  out[#out + 1] = { kind = "hints", text = HINTS[pane] }
+  out[#out + 1] = { kind = "hints", text = keylist.line(act.keys_pane(), act.keys_has()) }
   return out
 end
 
@@ -2291,7 +2746,7 @@ end
 
 --- The file (and the selected lines) named in the message being written, for
 --- the agent to read: "path", or "path:12-40".
-function act.to_chat(path, from, to)
+function act.to_chat(path, from, to, words)
   if not path or path == "" then return end
   local where = home()
   local prefix = where:gsub("/$", "") .. "/"
@@ -2299,8 +2754,11 @@ function act.to_chat(path, from, to)
   if named:find("%s") then named = '"' .. named .. '"' end
   if from then named = named .. ":" .. from .. ((to and to ~= from) and ("-" .. to) or "") end
   local draft = bone.prompt.get() or ""
-  local sep = (draft == "" or draft:match("%s$")) and "" or " "
-  bone.prompt.set(draft .. sep .. named .. " ")
+  if words and words ~= "" then
+    bone.prompt.set(draft .. ((draft == "" or draft:match("\n$")) and "" or "\n") .. named .. ": " .. words .. "\n")
+  else
+    bone.prompt.set(draft .. ((draft == "" or draft:match("%s$")) and "" or " ") .. named .. " ")
+  end
   note("Added " .. named .. " to the message")
   redraw()
 end
@@ -2359,6 +2817,25 @@ function act.cancel_ask()
   redraw()
 end
 
+function act.load_start(row)
+  if row.size == 0 then
+    preview.error = "Empty · enter opens it"
+    return
+  end
+  local file, err = io.open(row.path, "rb")
+  local body = file and file:read(SETTINGS.preview_limit * 1024) or ""
+  if file then file:close() end
+  if not file then
+    preview.error = brief(err)
+  elseif text.is_binary(body) then
+    preview.error = "This is a binary file: there is nothing to show."
+  else
+    preview.kind, preview.body = "code", body
+    preview.note = "The file is large: only its first part is shown."
+    preview.part = true
+  end
+end
+
 -- ---- what the tree does to files ------------------------------------------------
 
 --- The folder a new file goes into: the selected folder, or the one the
@@ -2389,11 +2866,23 @@ local function refreshed(path)
   fetch_git()
 end
 
+function act.remember_new(path)
+  ops.remember("Made " .. name_of(path), function(after)
+    local unsaved = act.unsaved_under(path)
+    if unsaved then
+      return after({ keep = true, made = {},
+        failed = { { path = path, why = name_of(unsaved) .. " has unsaved changes" } } })
+    end
+    ops.unmake(path, after)
+  end)
+end
+
 function act.new_file()
   local dir = target_dir()
   act.ask("New file in " .. (relative(dir) == dir and name_of(dir) or relative(dir)), "", function(name)
     local path, why = fileops.new_file(dir, name)
     if not path then return why end
+    act.remember_new(path)
     refreshed(path)
     open_editor(path)
   end)
@@ -2404,6 +2893,7 @@ function act.new_folder()
   act.ask("New folder in " .. (relative(dir) == dir and name_of(dir) or relative(dir)), "", function(name)
     local path, why = fileops.new_folder(dir, name)
     if not path then return why end
+    act.remember_new(path)
     listing.open[path] = true
     refreshed(path)
   end)
@@ -2423,6 +2913,28 @@ local function moved(from, to)
   if to then quick.opened(to) end
 end
 
+function act.under(path, dir)
+  return path == dir or path:sub(1, #dir + 1) == dir .. "/"
+end
+
+function act.unsaved_under(dir)
+  for _, t in ipairs(docs) do
+    if t.kind == "edit" and t.ed.dirty and act.under(t.ed.path, dir) then return t.ed.path end
+  end
+  return nil
+end
+
+function act.forget_files(paths)
+  for _, path in ipairs(paths) do
+    for i = #docs, 1, -1 do
+      local t = docs[i]
+      if act.under(t.kind == "edit" and t.ed.path or t.path, path) then act.close_tab(i, true) end
+    end
+    moved(path, nil)
+    listing.open[path] = nil
+  end
+end
+
 function act.rename(row)
   row = row or listing.rows[listing.selected]
   if not row then return end
@@ -2432,8 +2944,17 @@ function act.rename(row)
     listing.open[path] = listing.open[row.path]
     listing.open[row.path] = nil
     moved(row.path, path)
+    if path ~= row.path then
+      local was = row.name
+      ops.remember("Renamed " .. was .. " to " .. name_of(path), function(after)
+        local back, why_not = fileops.rename(path, was)
+        if not back then return after({ made = {}, failed = { { path = path, why = why_not } } }) end
+        listing.open[back], listing.open[path] = listing.open[path], nil
+        after({ made = { { from = path, to = back } }, failed = {} })
+      end)
+    end
     refreshed(path)
-    note("Renamed to " .. name_of(path))
+    note("Renamed to " .. name_of(path) .. " · ctrl+z takes it back")
   end, row.type == "file", "renames it")
 end
 
@@ -2651,9 +3172,15 @@ function act.undo_files()
       return
     end
     for _, m in ipairs(result.made or {}) do
-      if m.from and m.to then moved(m.from, m.to) end
+      if m.from and m.to then moved(m.from, m.to)
+      elseif m.from and not act.unsaved_under(m.from) then act.forget_files({ m.from }) end
     end
     local failed = result.failed or {}
+    if #(result.made or {}) == 0 and #failed > 0 then
+      note("Could not take back: " .. label .. " · " .. brief(failed[1].why or "", 60))
+      redraw()
+      return
+    end
     note("Took back: " .. label .. (#failed > 0 and (" · " .. ops.count(#failed, "item") .. " could not: " .. brief(failed[1].why or "", 50)) or ""))
     local first = result.made and result.made[1]
     act.reread(first and first.to or nil)
@@ -2685,28 +3212,16 @@ end
 function act.trash(row)
   local rows = row and { row } or act.targets()
   if #rows == 0 then return end
-  local function under(p, dir) return p == dir or p:sub(1, #dir + 1) == dir .. "/" end
   -- An open tab with unsaved work in it is not thrown away with its file.
   for _, r in ipairs(rows) do
-    for _, t in ipairs(docs) do
-      if t.kind == "edit" and t.ed.dirty and under(t.ed.path, r.path) then
-        note(name_of(t.ed.path) .. " has unsaved changes · save or close it first")
-        redraw()
-        return
-      end
+    local unsaved = act.unsaved_under(r.path)
+    if unsaved then
+      note(name_of(unsaved) .. " has unsaved changes · save or close it first")
+      redraw()
+      return
     end
   end
-  local function gone(paths)
-    for _, path in ipairs(paths) do
-      for i = #docs, 1, -1 do
-        local t = docs[i]
-        local p = t.kind == "edit" and t.ed.path or t.path
-        if under(p, path) then act.close_tab(i, true) end
-      end
-      moved(path, nil)
-      listing.open[path] = nil
-    end
-  end
+  local gone = act.forget_files
   local what = #rows == 1 and rows[1].name or ops.count(#rows, "item")
   ops.trash(paths_of(rows), function(result)
     local went = {}
@@ -3191,7 +3706,10 @@ local function tui_mouse(ev)
     if not keys_here then panel:focus() end
     if ev.button == "right" then
       local i = tlook.tree_at(line, col)
-      if i then act.tree_menu(i, line + 1, col) return true end
+      if i then
+        if side == CHANGED then act.changed_menu(i, line + 1, col) else act.tree_menu(i, line + 1, col) end
+        return true
+      end
       if doc == "edit" and tlook.editor_at(line, col, editor) then act.editor_menu(line + 1, col) return true end
       return true
     end
@@ -3525,7 +4043,10 @@ local function edit_key(k)
   if act.tab_key(k) then return true end
   if lower == "ctrl+w" then act.close_tab() return true end
   if lower == "ctrl+p" then act.quick_open() return true end
-  if lower == "ctrl+k" then act.editor_to_chat() return true end
+  if lower == "ctrl+k" then
+    if editor.shown == "changes" then act.comment_hunk() else act.editor_to_chat() end
+    return true
+  end
   if lower == "alt+z" and GUI then act.toggle_wrap() return true end
   if lower == "alt+t" and sheet.is(name_of(editor.path)) and (GUI or tlook) then
     editor.shown = editor.shown == "table" and "buffer" or "table"
@@ -3537,13 +4058,21 @@ local function edit_key(k)
     if sheet.key(editor, k, act.sheet_env()) then redraw() return true end
     if k == "ctrl+s" then save_editor(false) redraw() return true end
     if k == "ctrl+o" then save_editor(true) redraw() return true end
-    if k == "ctrl+g" then editor.shown = "changes" redraw() return true end
+    if k == "ctrl+g" then act.show_mode("changes") redraw() return true end
     if k == "e" then editor.shown = "buffer" redraw() return true end
     if k == "esc" or k == "q" then leave_editor() return true end
     return false
   end
   if editor.shown ~= "buffer" and editor.shown ~= "split" then
-    if tlook and READ_KEYS[k] then act.scroll_reading(READ_KEYS[k]) return true end
+    if READ_KEYS[k] and (tlook or editor.shown == "changes") then act.scroll_reading(READ_KEYS[k]) return true end
+    if editor.shown == "changes" then
+      local go = ({ n = act.step_hunk, N = act.step_hunk, s = act.stage_hunk, x = act.revert_hunk, ["ctrl+z"] = act.unrevert_hunk })[k]
+      if go then
+        go(k == "N" and -1 or 1)
+        redraw()
+        return true
+      end
+    end
     -- Reading rather than typing: only the ways back, and saving.
     if k == "ctrl+g" then
       editor.shown = "buffer"
@@ -3553,6 +4082,11 @@ local function edit_key(k)
       editor.shown = "buffer"
     elseif k == "e" or k == "enter" then
       -- From reading to writing.
+      if editor.shown == "changes" then
+        local list, at = act.hunks()
+        local line = list[at] and math.min(list[at].new, #editor.lines)
+        if line then buffer.place(editor, line, #(text.leading(editor.lines[line] or ""))) end
+      end
       editor.shown = "buffer"
     elseif k == "ctrl+s" then
       save_editor(false)
@@ -3603,7 +4137,7 @@ local function edit_key(k)
   elseif k == "ctrl+y" or lower == "ctrl+shift+z" then
     redo_edit()
   elseif k == "ctrl+g" then
-    editor.shown = editor.shown == "changes" and "buffer" or "changes"
+    act.show_mode("changes")
   elseif lower == "ctrl+shift+v" or k == "alt+m" then
     local kind = kinds.of(name_of(editor.path))
     if kind == "html" or kind == "markdown" then
@@ -3665,16 +4199,18 @@ local function edit_key(k)
   return true
 end
 
+function act.toggle_regex()
+  listing.regex = not listing.regex
+  if listing.query ~= "" then run_search(listing.query) end
+  redraw()
+end
+
 local function search_key(k)
   if k == "esc" then
     exit_search()
     return true
   end
-  if k == "q" then
-    exit_search()
-    close_panel()
-    return true
-  end
+  if k == "alt+r" then act.toggle_regex() return true end
   if k == "enter" then
     open_hit(hit_rows[listing.hit_selected])
     return true
@@ -3723,6 +4259,9 @@ end
 function act.scroll_reading(by)
   if pane == PREVIEW then
     preview.ttop = math.max(1, (preview.ttop or 1) + by)
+  elseif GUI and doc == "edit" and editor.shown == "changes" then
+    local info = bone.gui.scroll_info("files:diff")
+    if info then bone.gui.scroll("files:diff", math.max(0, math.min(info.max, info.offset + by * 20))) end
   elseif doc == "edit" and editor.shown == "changes" then
     editor.dtop = math.max(1, (editor.dtop or 1) + by)
   elseif doc == "edit" then
@@ -3772,12 +4311,7 @@ local function preview_key(k)
     return true
   end
   if k == "e" then
-    local content = text.read(preview.path)
-    if content and not text.is_binary(content) then
-      if not act.external_open(preview.path) then open_editor(preview.path) end
-    else
-      bone.notify("There is no text there to edit.", "info")
-    end
+    act.edit_preview()
     return true
   end
   if k == "o" then
@@ -3799,8 +4333,56 @@ local function preview_key(k)
   return false
 end
 
+function act.changed_menu(i, top, left)
+  changed_lists()
+  local item = changed_rows[i]
+  if not item then return end
+  listing.changed_selected = i
+  local path, items = item.path, {}
+  local function add(label, key, run) items[#items + 1] = { label = label, key = key, run = run } end
+  add("Review the changes", "enter", function() act.open_change(item) end)
+  add("Edit", "e", function() if not act.external_open(path) then open_editor(path) end end)
+  add("Show it in the folder", "g", function() reveal(path, "peek") end)
+  items[#items + 1] = { separator = true }
+  if listing.git[path] then
+    add((listing.staged or {})[path] == "all" and "Unstage" or "Stage", "s", function() act.stage_file(path) end)
+  end
+  add("Comment to the chat…", "ctrl+k", function() act.comment(path) end)
+  add("Copy path", "y", function() act.copy_path(path, false) end)
+  if #ops.journal > 0 then
+    add("Take back: " .. brief(ops.journal[#ops.journal].label, 18), "ctrl+z", function() act.undo_files() end)
+  end
+  if listing.git[path] then
+    items[#items + 1] = { separator = true }
+    add(listing.git[path] == "?" and "Move to Trash" or "Revert to the last commit", "x", function() act.revert_file(path) end)
+    items[#items].danger = true
+  end
+  menu = { items = items, top = top, left = left, where = "changed", at = 1 }
+  redraw()
+end
+
 local function changed_key(k)
   if common_key(k) then return true end
+  local item = changed_rows[listing.changed_selected]
+  if k == "ctrl+z" then act.undo_files() return true end
+  if k == "m" then act.menu_here() return true end
+  if item then
+    if k == "n" or k == "d" then act.open_change(item) return true end
+    if k == "s" then act.stage_file(item.path) return true end
+    if k == "x" then act.revert_file(item.path) return true end
+    if k == "ctrl+k" then act.comment(item.path) return true end
+    if k == "g" then reveal(item.path, "peek") return true end
+    if k == "y" or k == "Y" then act.copy_path(item.path, k == "Y") return true end
+    if k == "e" then
+      if not act.external_open(item.path) then open_editor(item.path) end
+      return true
+    end
+  end
+  if k == "/" then
+    enter_search()
+    redraw()
+    return true
+  end
   if k == "q" then
     close_panel()
     return true
@@ -3866,6 +4448,7 @@ local function tree_key(k)
   if k == "S" then act.sort_menu() return true end
   if k == "O" then act.open_with() return true end
   if k == "i" then act.properties() return true end
+  if k == "m" then act.menu_here() return true end
   if k == "u" and row and ops.in_trash(row.path) then act.put_back() return true end
   if k == "x" and row and row.type == "file" and ops.archive_stem(row.name) then act.extract() return true end
   if k == "z" then act.compress() return true end
@@ -3917,6 +4500,7 @@ local function tree_key(k)
     return true
   end
   if k == "F" then act.toggle_follow() return true end
+  if k == "V" then act.toggle_peek() return true end
   if k == "tab" and doc then
     focus_doc()
     return true
@@ -3931,7 +4515,7 @@ local function tree_key(k)
       redraw()
       return false -- the keyboard goes to the prompt, the file stays
     end
-    return close_doc()
+    return act.close_shown()
   end
   if k == "ctrl+s" and doc == "edit" then
     save_editor(false)
@@ -4034,7 +4618,7 @@ local function desktop_move(k)
     elseif row.type == "dir" then
       move(1)
     else
-      open_file(row.path)
+      activate(listing.selected)
     end
   elseif k == "left" then
     if row and row.type == "dir" and listing.open[row.path] then
@@ -4079,7 +4663,47 @@ local function menu_key(k)
     if it and it.run then it.run() end
     return true
   end
+  for _, it in ipairs(items) do
+    if it.key == k and it.run and not it.off then
+      menu = nil
+      it.run()
+      return true
+    end
+  end
   return true
+end
+
+function act.menu_here()
+  local top, left
+  local open, i = act.tree_menu, listing.selected
+  if pane == CHANGED then open, i = act.changed_menu, listing.changed_selected end
+  if tlook then top, left = tlook.row_at(i) end
+  if GUI then top, left = require("files.look").row_at(i, pane == CHANGED) end
+  open(i, top or 2, left or 2)
+  if menu then menu.at = 1 end
+end
+
+function act.typing()
+  if pane == FILES then return listing.filter_typing and true or false end
+  if pane ~= EDIT then return pane == SEARCH end
+  if editor.shown == "table" then
+    local t = sheet.of(editor)
+    return (t.edit or t.filtering) and true or false
+  end
+  return editor.shown == "buffer" or editor.shown == "split"
+end
+
+function act.help_key() return act.typing() and "alt+h" or "?" end
+
+function act.keys_pane()
+  if pane == PREVIEW then return preview.kind or PREVIEW end
+  if pane ~= EDIT or editor.shown == "buffer" or editor.shown == "split" then return pane end
+  if editor.shown == "changes" or editor.shown == "table" then return editor.shown end
+  return "page"
+end
+
+function act.keys_has()
+  return { gui = GUI, tui = not GUI, external = not GUI and SETTINGS.editor ~= "built-in" and SETTINGS.editor ~= "" }
 end
 
 local function on_key(k)
@@ -4115,6 +4739,8 @@ local function on_key(k)
     end
     return true
   end
+  if k == "alt+h" or (k == "?" and not act.typing()) then act.show_keys() return true end
+  if k == "P" and not act.typing() then act.keep_tab() redraw() return true end
   if tlook and (k == "wheelup" or k == "wheeldown") then
     act.wheel(k == "wheelup" and -3 or 3)
     return true
@@ -4219,7 +4845,7 @@ function act.follow(paths)
     note("The agent wrote " .. name_of(newest.path) .. " · unsaved work here kept it from opening")
     return
   end
-  if not (doc == "edit" and editor.path == newest.path) then reveal(newest.path) end
+  if not (doc == "edit" and editor.path == newest.path) then reveal(newest.path, "peek") end
 end
 
 catch_up = function()
@@ -4228,6 +4854,7 @@ catch_up = function()
   -- The agent may have made or removed files: quick open reads the folder again.
   quick.stale(listing.root)
   fetch_marks()
+  if side == CHANGED then fetch_git() end
   check_preview()
   act.check_editor()
 end
@@ -4258,6 +4885,7 @@ title_for = function()
 end
 
 close_panel = function()
+  act.save_now()
   if panel and panel:is_open() then panel:close() end
 end
 
@@ -4357,6 +4985,7 @@ local function watch(token)
           open_folder(where)
         end
       else
+        act.home_at = where
         open_folder(where)
       end
     end
@@ -4401,6 +5030,25 @@ local function take_keys()
   end)
 end
 
+function act.show_keys()
+  local name = act.keys_pane()
+  local list = keylist.list(name, act.keys_has())
+  local widest = 0
+  for _, it in ipairs(list) do widest = math.max(widest, bone.text.width(it.key)) end
+  bone.ui.select(list, {
+    prompt = "Keys · " .. keylist.title(name), width = 66, height = 28,
+    footer = "type to filter · enter does it · esc closes",
+    section = function(it) return it.section end,
+    format = function(it) return it.key .. (" "):rep(widest - bone.text.width(it.key) + 2) .. it.text end,
+    on_choice = function(it)
+      if GUI then take_keys() elseif panel and panel:is_open() then panel:focus() end
+      if it and it.press then
+        on_key(it.press)
+        redraw()
+      end
+    end })
+end
+
 local bridge = {
     generation = function() return act.gen or 0 end,
     state = function()
@@ -4442,6 +5090,7 @@ local bridge = {
       return buffer.find_all(editor, f.term)
     end,
     tab_click = function(i)
+      if i == doc_at and docs[i] then docs[i].peek = nil end
       act.show_tab(i)
       set_pane(docs[i] and docs[i].kind == "edit" and EDIT or PREVIEW)
       redraw()
@@ -4504,7 +5153,11 @@ local bridge = {
     click_row = function(i)
       menu = nil
       if pane ~= FILES then set_pane(FILES) end
-      activate(i)
+      local row = listing.rows[i]
+      local how = "peek"
+      if row and act.clicked == row.path and act.tab_of(row.path) then how = nil end
+      act.clicked = row and row.path
+      activate(i, how)
     end,
     tab = function(i) select_tab(i) end,
     crumb = function(path)
@@ -4525,6 +5178,8 @@ local bridge = {
       redraw()
     end,
     search_nav = function(k)
+      if k == "alt+r" then act.toggle_regex() return true end
+      if k == "alt+h" then act.show_keys() return true end
       if k == "esc" then
         exit_search()
         take_keys()
@@ -4569,7 +5224,7 @@ local bridge = {
       redraw()
     end,
     mode = function(m)
-      editor.shown = m
+      act.show_mode(m)
       set_pane(EDIT)
       redraw()
     end,
@@ -4623,10 +5278,15 @@ if GUI then
   end
 end
 
-open = function()
+open = function(saved)
   if bone.ui.panel.get(ID) then bone.ui.panel.close(ID) end
-  listing.chosen = false
-  listing.root = home()
+  local at, first = home(), act.home_at == nil
+  if act.home_at ~= at then
+    listing.chosen = false
+    listing.root = at
+    act.home_at = at
+  end
+  act.peek_paused = false
   local spec = {
     id = ID, dock = "right", size = size_for(), full_height = true, focus = true,
     on_key = on_key,
@@ -4666,6 +5326,8 @@ open = function()
   redraw()
   watcher = watcher + 1
   watch(watcher)
+  if saved then act.restore(saved)
+  elseif first then act.restore(act.project(at), true) end
   return panel
 end
 
@@ -4829,7 +5491,9 @@ end)
 -- What the panel holds is saved as it changes (a desktop reload runs no
 -- shutdown hooks), a second after the last change, and put back when a
 -- reload opens the panel again: the folder, the folders open in it, the tabs
--- with their carets, and the text of a tab with unsaved work in it.
+-- with their carets, and the text of a tab with unsaved work in it. A new
+-- start of bone gets the same back for the folder it starts in, without the
+-- unsaved text: another bone may still hold it.
 
 --- This process: its id and when it started (Linux). A reload keeps the
 --- process; a new start of bone does not, so this tells the two apart.
@@ -4860,6 +5524,12 @@ function act.sessions()
   return {}
 end
 
+function act.project(at)
+  local ok, saved = pcall(bone.state.load, SESSION)
+  local all = ok and type(saved) == "table" and saved.by_project
+  return type(all) == "table" and all[at] or nil
+end
+
 --- This process's own name among them ("any" where there is no /proc).
 function act.session_key() return process_mark() or "any" end
 
@@ -4868,8 +5538,17 @@ function act.session() return act.sessions()[act.session_key()] end
 
 --- Keep `data` (nil: forget it) as this process's panel. Panels of
 --- processes that have ended, or a day old, go.
-function act.keep_session(data)
+function act.keep_session(data, project)
   local all, mine, now = act.sessions(), act.session_key(), os.time()
+  local ok, saved = pcall(bone.state.load, SESSION)
+  local projects = ok and type(saved) == "table" and type(saved.by_project) == "table" and saved.by_project or {}
+  if project and act.home_at then
+    projects[act.home_at] = project
+    local order = {}
+    for at, held in pairs(projects) do order[#order + 1] = { at = at, when = tonumber(held.at) or 0 } end
+    table.sort(order, function(a, b) return a.when > b.when end)
+    for i = 31, #order do projects[order[i].at] = nil end
+  end
   for key, held in pairs(all) do
     local pid = tostring(key):match("^(%d+):")
     if key ~= mine and ((pid and process_mark(pid) ~= key) or now - (tonumber(held.at) or 0) > 86400) then
@@ -4877,38 +5556,46 @@ function act.keep_session(data)
     end
   end
   all[mine] = data
-  pcall(bone.state.save, SESSION, { by_process = all })
+  pcall(bone.state.save, SESSION, { by_process = all, by_project = projects })
 end
 
 function act.save_now()
   if not (panel and panel:is_open()) then return end
   local open_dirs = {}
   for dir in pairs(listing.open) do open_dirs[#open_dirs + 1] = dir end
-  local tabs = {}
-  for _, t in ipairs(docs) do
+  local tabs, kept, kept_at = {}, {}, nil
+  for i, t in ipairs(docs) do
+    if not t.peek and t.home == act.home_at then
+      local e = t.ed
+      kept[#kept + 1] = e and { kind = "edit", path = e.path, line = e.line, col = e.col, shown = e.shown }
+        or { kind = "preview", path = t.path, name = t.name }
+      if i == doc_at then kept_at = #kept end
+    end
     if t.kind == "edit" then
       local e = t.ed
-      local entry = { kind = "edit", path = e.path, line = e.line, col = e.col, shown = e.shown }
+      local entry = { kind = "edit", path = e.path, line = e.line, col = e.col, shown = e.shown, peek = t.peek }
       if e.dirty then
         local body = text.join(e.lines, e.trailing)
         if #body <= SESSION_TEXT then entry.text, entry.disk_hash = body, e.disk_hash end
       end
       tabs[#tabs + 1] = entry
     else
-      tabs[#tabs + 1] = { kind = "preview", path = t.path, name = t.name }
+      tabs[#tabs + 1] = { kind = "preview", path = t.path, name = t.name, peek = t.peek }
     end
   end
   local data = {
     shown = true, process = act.session_key(), root = listing.root, chosen = listing.chosen or false, hidden = listing.hidden,
     open = open_dirs, side = side, pane = pane, docs = tabs, doc_at = doc_at,
-    following = act.following or false, sort = listing.sort, sort_desc = listing.sort_desc,
+    following = act.following or false, previewing = act.previewing or false,
+    sort = listing.sort, sort_desc = listing.sort_desc,
   }
   -- Written only when it says something new.
   local ok, encoded = pcall(bone.json.encode, data)
   if ok and encoded == act.saved_as then return end
   act.saved_as = ok and encoded or nil
   data.at = os.time()
-  act.keep_session(data)
+  act.keep_session(data, { at = data.at, root = data.root, chosen = data.chosen, hidden = data.hidden, open = open_dirs,
+    docs = kept, doc_at = kept_at, sort = data.sort, sort_desc = data.sort_desc })
 end
 
 --- A save a second after the first change, taking every change made by then
@@ -4922,23 +5609,25 @@ function act.save_soon()
   end)
 end
 
---- Put back what was saved, after the panel opened again.
-function act.restore()
-  local saved = act.session()
-  if type(saved) ~= "table" or not saved.root or os.time() - (saved.at or 0) > 86400 then return end
+--- Put back what was saved, after the panel opened again; `fresh` in a new
+--- start of bone, where the keys go to the tree.
+function act.restore(saved, fresh)
+  if type(saved) ~= "table" or not saved.root or not bone.fs.list(saved.root) then return end
   listing.hidden = saved.hidden and true or false
   listing.chosen = saved.chosen and true or false
   open_folder(saved.root)
   for _, dir in ipairs(saved.open or {}) do listing.open[dir] = true end
   build_rows()
-  act.following = saved.following and true or false
+  if saved.following ~= nil then act.following = saved.following and true or false end
+  if saved.previewing ~= nil then act.previewing = saved.previewing and true or false end
   if saved.sort and saved.sort ~= listing.sort or (saved.sort_desc and true or false) ~= listing.sort_desc then
     listing.sort, listing.sort_desc = saved.sort or "name", saved.sort_desc and true or false
     build_rows(true)
   end
   for _, t in ipairs(saved.docs or {}) do
-    if t.kind == "edit" and t.path and fileops.exists(t.path) then
-      open_editor(t.path, t.line)
+    if t.kind == "edit" and t.path and fileops.exists(t.path)
+      and not (fresh and act.size_on_disk(t.path) > PEEK_BYTES) then
+      open_editor(t.path, t.line, t.peek and "peek" or nil)
       local at = act.tab_of(t.path)
       local e = at and docs[at] and docs[at].ed
       if e then
@@ -4954,12 +5643,13 @@ function act.restore()
         e.shown = t.shown or "buffer"
       end
     elseif t.kind == "preview" and t.path and fileops.exists(t.path) then
-      open_preview({ path = t.path, name = t.name or name_of(t.path) })
+      docs[#docs + 1] = { kind = "preview", path = t.path, name = t.name or name_of(t.path), peek = t.peek, home = act.home_at }
+      doc_at = #docs
     end
   end
   if #docs > 0 then act.show_tab(math.max(1, math.min(saved.doc_at or 1, #docs))) end
   side = saved.side or FILES
-  local want = saved.pane
+  local want = saved.pane or FILES
   if (want == EDIT and doc ~= "edit") or (want == PREVIEW and doc ~= "preview") then want = side end
   if want == SEARCH or want == CHANGED or want == FILES or want == EDIT or want == PREVIEW then set_pane(want) end
   if panel and panel:is_open() then panel:update(chrome()) end
@@ -5066,7 +5756,11 @@ function act.open_ref(r)
     open_folder(r.path)
     return
   end
-  reveal(r.path)
+  if listing.git[r.path] and act.show_changes(r.path, 1, r.line) then
+    bone.defer(30, function() if panel and panel:is_open() then panel:focus() end end)
+    return redraw()
+  end
+  reveal(r.path, "peek")
   if doc == "edit" and editor.path == r.path and r.line then
     local first = math.max(1, math.min(r.line, #editor.lines))
     local last = math.max(first, math.min(r.end_line or first, #editor.lines))
@@ -5252,23 +5946,24 @@ end)
 --- open, so this puts this one back.
 bone.on("ready", function(ev)
   local back = false
+  local saved = act.session()
+  if type(saved) ~= "table" or os.time() - (saved.at or 0) > 86400 then saved = nil end
   for _, id in ipairs(ev and ev.panels or {}) do
     if id == ID then back = true end
   end
   -- The desktop's ready says nothing: the saved session says whether this
   -- panel was open, and in this very process (a reload, not a new start).
   if not back then
-    local saved = process_mark() and act.session()
-    back = type(saved) == "table" and saved.shown == true
+    back = process_mark() ~= nil and saved ~= nil and saved.shown == true
   end
   if back and not (panel and panel:is_open()) then
     panel = nil
-    open()
-    act.restore()
+    open(saved)
   end
 end)
 
 bone.plugin.on_shutdown(function()
+  pcall(act.save_now)
   -- The chat's replies as bone draws them again: the view is the chat's,
   -- not this plugin's, so ownership would not put it back.
   local views = bone.ui.views

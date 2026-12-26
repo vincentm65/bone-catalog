@@ -1,6 +1,6 @@
 package.path = "plugins/canvas/lua/?.lua;plugins/canvas/lua/?/init.lua;" .. package.path
 
-local hl = {}
+local hl = { Selection = { bg = "#2a2a2a" } }
 
 local function cp_of(ch)
   local b = { ch:byte(1, -1) }
@@ -33,7 +33,7 @@ bone = {
   ui = {},
   hl = {
     set = function(name, spec) hl[name] = spec end,
-    get = function(name) return hl[name] end,
+    get = function(name) return hl[name] or { fg = "#eeeeee" } end,
   },
   text = {
     width = function(s)
@@ -638,7 +638,7 @@ end
 do
   local lines = render(row({ btn("ab", { width = 2 }) }, { width = 2 }), 2)
   local _, grp = cell(lines, 1, 1)
-  eq("small focused button is reversed", grp, "Selection")
+  eq("small focused button is reversed", hl[grp] and hl[grp].bg, "#2a2a2a")
 end
 
 do
@@ -918,6 +918,48 @@ do
   T.key(rt, ui, "down")
   eq("down wraps", ui.cursor, 1)
   ok("unmapped key is not handled", not T.key(rt, ui, "z"))
+end
+
+do
+  local lines = real({ col = { { text = "Bars", bold = true, tone = "#c8dcf5", bg = "#2a2a2a" } } }, 8)
+  local g = group_of(select(2, cell(lines, 1, 1)))
+  eq("a missing group is created with its fg", g.fg, "#c8dcf5")
+  eq("a missing group is created with its bg", g.bg, "#2a2a2a")
+  eq("a missing group is created bold", g.bold, true)
+  local set, sets = bone.hl.set, 0
+  bone.hl.set = function(...) sets = sets + 1; return set(...) end
+  real({ col = { { text = "Bars", bold = true, tone = "#c8dcf5", bg = "#2a2a2a" } } }, 8)
+  bone.hl.set = set
+  eq("an existing group is not set again", sets, 0)
+end
+
+do
+  local root = row({ btn("ab", { width = 2 }) }, { width = 2 })
+  local lines, ui = render(root, 2, { focused = false })
+  eq("an unfocused canvas marks no item", group_of(select(2, cell(lines, 1, 1))).bg, nil)
+  eq("an unfocused canvas remembers its item", ui.focus_key, "ab")
+  ui.focused = true
+  lines = render(root, 2, ui)
+  eq("a focused canvas marks its item", group_of(select(2, cell(lines, 1, 1))).bg, "#2a2a2a")
+end
+
+do
+  local lines = render(draw_root({
+    { shape = "rect", x = 0, y = 0, w = 1.5, h = 1, fill = "#ff0000" },
+    { shape = "rect", x = 1.5, y = 0, w = 1.5, h = 1, fill = "#0000ff" },
+  }, 3, 1), 3)
+  eq("side by side bars leave no gap", line_text(lines, 1), "█▌█")
+  local g = group_of(select(2, cell(lines, 1, 2)))
+  eq("a shared cell keeps the left bar's color", g.fg, "#ff0000")
+  eq("a shared cell is filled with the right bar's color", g.bg, "#0000ff")
+  lines = render(draw_root({
+    { shape = "rect", x = 0, y = 0.5, w = 1, h = 0.5, fill = "#ff0000" },
+    { shape = "rect", x = 0, y = 0, w = 1, h = 0.5, fill = "#0000ff" },
+  }, 1, 1), 1)
+  eq("stacked columns leave no gap", line_text(lines, 1), "▄")
+  g = group_of(select(2, cell(lines, 1, 1)))
+  eq("a shared cell keeps the lower bar's color", g.fg, "#ff0000")
+  eq("a shared cell is filled with the upper bar's color", g.bg, "#0000ff")
 end
 
 do

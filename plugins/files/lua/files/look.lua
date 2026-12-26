@@ -263,12 +263,8 @@ local function clock(t)
   return string.format("%d:%02d", m, sec)
 end
 
---- The keys of a pane, quiet, in one line under it.
--- The keys are a press of "?" in the header away, not a strip under every pane.
-local keys_shown = false
-
-local function hints(list, always)
-  if not (keys_shown or always) then return nil end
+--- The keys of a card, quiet, in one line under it.
+local function hints(list)
   local row = { direction = "row", gap = 12, align = "center", padding = { 6, 4, 0, 4 }, flex_wrap = true, row_gap = 4 }
   for _, h in ipairs(list) do
     row[#row + 1] = { direction = "row", gap = 5, align = "center",
@@ -377,11 +373,8 @@ local function header(s)
     tooltip = on and "Following the agent: each file it writes opens here (F)" or "Follow the agent: open each file it writes (F)",
     eye(on and C.accent or C.dim), { text = "Follow", size = SIZE.small, color = on and C.accent or C.dim, wrap = false } },
     function() app.act.toggle_follow() end, "Follow the agent")
-  local q = icon_button({ text = "?", size = SIZE.small, bold = keys_shown, color = keys_shown and C.accent or C.faint },
-    keys_shown and "Hide the keys" or "Show the keys", function()
-      keys_shown = not keys_shown
-      pcall(bone.gui.invalidate, 0)
-    end)
+  local q = icon_button({ text = "?", size = SIZE.small, color = C.faint }, "Every key of this pane (" .. app.act.help_key() .. ")",
+    function() app.act.show_keys() end)
   row[#row + 1] = q
   row[#row + 1] = icon_button(cross(), "Close the files panel", function() app.close_panel() end)
   return row
@@ -433,6 +426,11 @@ local function name_spans(r)
   return out
 end
 
+local function row_top(id, i)
+  local info = bone.gui.scroll_info and bone.gui.scroll_info(id)
+  return (i - 1) * (ROW + 1) - (info and info.offset or 0)
+end
+
 local function tree_row(s, i, narrow, focused)
   local r = s.listing.rows[i]
   if not r then return { height = ROW } end
@@ -471,7 +469,7 @@ local function tree_row(s, i, narrow, focused)
   row_marks(node, r.path, r.type == "file" and app.size_of(r.size) or nil, narrow)
   press(node, function()
     -- The release that ends a drag is not a press on the row.
-    if os.clock() - drag_ended < 0.3 then return end
+    if bone.now() - drag_ended < 300 then return end
     app.click_row(i)
   end, r.name)
   -- Held and taken to a folder, the row (or the marked rows) moves there.
@@ -495,17 +493,22 @@ local function tree_row(s, i, narrow, focused)
     local d = rowdrag
     rowdrag = nil
     if d and d.moved then
-      drag_ended = os.clock()
+      drag_ended = bone.now()
       app.act.drag_done()
     end
   end
   node.on_secondary = function(p)
-    local info = bone.gui.scroll_info and bone.gui.scroll_info("files:tree")
-    local offset = info and info.offset or 0
-    app.act.tree_menu(i, (i - 1) * (ROW + 1) - offset + (p and p.y or 0), (p and p.x or 0) + 4)
+    app.act.tree_menu(i, row_top("files:tree", i) + (p and p.y or 0), (p and p.x or 0) + 4)
   end
   if on then node.hover = { bg = node.bg } end
   return node
+end
+
+local changed_at = {}
+
+function M.row_at(i, in_changed)
+  if in_changed then return row_top("files:changed", (changed_at[i] or i) + 1), 28 end
+  return row_top("files:tree", i + 1), 28
 end
 
 --- The folder the top of the list is inside, pinned over it while its own
@@ -530,11 +533,14 @@ local function sticky(s, narrow, focused)
   pinned = j
   if not j then return nil end
   local head = tree_row(s, j, narrow, focused)
-  head.bg = C.card
-  head.radius = 0
-  head.on_secondary = nil
-  head.shadow = { blur = 6, dy = 2, color = "#00000055" }
-  return { position = "absolute", top = 0, left = 0, right = 0, z = 5, head }
+  for _, event in ipairs({ "on_press", "on_secondary" }) do
+    local run = head[event]
+    head[event] = function(p)
+      run({ x = p and p.x or 0, y = (p and p.y or 0) - row_top("files:tree", j) })
+    end
+  end
+  return { position = "absolute", top = 0, left = 0, right = 0, z = 5, bg = C.card,
+    shadow = { blur = 6, dy = 2, color = "#00000055" }, head }
 end
 
 local function tree(s, narrow, focused)
@@ -544,7 +550,7 @@ local function tree(s, narrow, focused)
       or (s.listing.filter ~= "" and ("No name in this folder holds “" .. s.listing.filter .. "”"))
       or "This folder is empty.", size = SIZE.small, color = C.dim } }
   end
-  app.scroll_to("files:tree", s.listing.selected, s.listing.root .. "|" .. s.listing.filter)
+  app.scroll_to("files:tree", s.listing.selected, s.listing.root .. "|" .. s.listing.filter, s.menu and "nearest" or nil)
   local list = {
     id = "files:tree", grow = 1,
     -- Scrolling moves which folder is pinned at the top: drawn again only
@@ -570,21 +576,12 @@ end
 
 -- ---- the search ------------------------------------------------------------
 
---- `snippet` with the term colored where it matches.
-local function marked(snippet, term)
+--- A hit's line with what was searched for colored.
+local function marked(h, listing)
   local spans = {}
-  if term == "" then return { { text = snippet } } end
-  local hay = term:match("%u") and snippet or snippet:lower()
-  local needle = term:match("%u") and term or term:lower()
-  local at = 1
-  while true do
-    local s, e = hay:find(needle, at, true)
-    if not s then break end
-    if s > at then spans[#spans + 1] = { text = snippet:sub(at, s - 1) } end
-    spans[#spans + 1] = { text = snippet:sub(s, e), bg = C.match_bg, bold = true }
-    at = e + 1
+  for _, p in ipairs(text.pieces(((h.marked or h.text or ""):gsub("^%s+", "")), listing.regex and "" or listing.query)) do
+    spans[#spans + 1] = { text = p.text, bg = p.hit and C.match_bg or nil, bold = p.hit }
   end
-  if at <= #snippet then spans[#spans + 1] = { text = snippet:sub(at) } end
   return spans
 end
 
@@ -602,6 +599,11 @@ local function search(s, narrow, focused)
   if s.listing.query ~= "" then
     field[#field + 1] = icon_button(cross(C.faint), "Clear", function() app.search_typed("") end)
   end
+  local regex = s.listing.regex
+  field[#field + 1] = icon_button({ text = ".*", font = "mono", size = SIZE.small, bold = regex,
+    color = regex and C.accent or C.faint },
+    regex and "Search as plain text (alt+r)" or "Search as a regular expression (alt+r)",
+    function() app.act.toggle_regex() end)
   col[#col + 1] = field
   local state
   if s.listing.search_state == "loading" then
@@ -618,7 +620,7 @@ local function search(s, narrow, focused)
   elseif s.listing.search_state == "empty" then
     state = s.search_note or "No results."
   else
-    state = "Text inside the files · lowercase matches any case"
+    state = (regex and "A regular expression" or "Text") .. " inside the files · lowercase matches any case"
   end
   col[#col + 1] = { text = state, size = SIZE.micro, color = s.search_error and C.bad or C.faint, padding = { 0, 4 } }
 
@@ -654,7 +656,7 @@ local function search(s, narrow, focused)
         bg = on and (focused and C.selected or C.selected_quiet) or nil,
         { text = tostring(h.line or ""), font = "mono", size = SIZE.micro, color = C.faint, width = 30,
           text_align = "right", shrink = 0, wrap = false },
-        { spans = marked((h.text or ""):gsub("^%s+", ""), term), font = "mono", size = SIZE.small, hl = "Normal",
+        { spans = marked(h, s.listing), font = "mono", size = SIZE.small, hl = "Normal",
           wrap = false, text_overflow = "ellipsis", grow = 1, width = 0 },
       }
       return press(node, function() app.open_hit(it.hit) end, h.name .. ":" .. tostring(h.line))
@@ -665,34 +667,71 @@ end
 
 -- ---- what changed ----------------------------------------------------------
 
+local function count_nodes(count)
+  local out = {}
+  local function add(label, color)
+    out[#out + 1] = { text = label, font = "mono", size = SIZE.micro, color = color, wrap = false, shrink = 0 }
+  end
+  if count and count.binary then add("binary", C.faint)
+  elseif count then
+    if count.added > 0 then add("+" .. count.added, C.good) end
+    if count.removed > 0 then add("−" .. count.removed, C.bad) end
+  end
+  return out
+end
+
+local function changed_row(s, it, i, narrow, focused)
+  local on = i == s.listing.changed_selected
+  local dir, leaf = it.rel:match("^(.*/)([^/]+)$")
+  local node = { direction = "row", align = "center", gap = 7, height = ROW, radius = 7, padding = { 0, 8 },
+    role = "option", selected = on, bg = on and (focused and C.selected or C.selected_quiet) or nil,
+    file_icon(it.rel),
+    { text = leaf or it.rel, size = SIZE.text, hl = "Normal", wrap = false, text_overflow = "ellipsis", shrink = 1 },
+    { text = dir or "", size = SIZE.micro, color = C.faint, wrap = false, text_overflow = "ellipsis", grow = 1, width = 0 },
+  }
+  if it.detail and not narrow then
+    node[#node + 1] = { text = it.detail, size = SIZE.micro, color = C.faint, wrap = false, shrink = 0 }
+  end
+  for _, n in ipairs(count_nodes(it.count)) do node[#node + 1] = n end
+  if it.staged then
+    local all = it.staged == "all"
+    node[#node + 1] = { text = all and "✓" or "~", size = SIZE.micro, bold = true, color = C.good, shrink = 0,
+      tooltip = all and "staged" or "partly staged" }
+  end
+  if it.sign then
+    node[#node + 1] = { text = it.sign == "?" and "U" or it.sign, font = "mono", size = SIZE.micro, bold = true,
+      color = sign_color(it.sign), width = 12, text_align = "center", shrink = 0 }
+  end
+  node.on_secondary = function(p)
+    app.act.changed_menu(i, row_top("files:changed", changed_at[i]) + (p and p.y or 0), (p and p.x or 0) + 4)
+  end
+  return press(node, function() app.open_changed(i) end, it.rel)
+end
+
 local function changed(s, narrow, focused)
   local list = app.changed_items()
   if #list == 0 then
     return { padding = { 16, 12 }, { text = list.empty, size = SIZE.small, color = C.dim } }
   end
-  app.scroll_to("files:changed", s.listing.changed_selected, "changed")
-  return {
-    id = "files:changed", grow = 1,
-    list = { count = #list, estimate = ROW, gap = 1, key = "files:changed", item = function(i)
-      local it = list[i]
-      local on = i == s.listing.changed_selected
-      local dir, leaf = it.rel:match("^(.*/)([^/]+)$")
-      local node = { direction = "row", align = "center", gap = 7, height = ROW, radius = 7, padding = { 0, 8 },
-        role = "option", selected = on, bg = on and (focused and C.selected or C.selected_quiet) or nil,
-        file_icon(it.rel),
-        { text = leaf or it.rel, size = SIZE.text, hl = "Normal", wrap = false, shrink = 0 },
-        { text = dir or "", size = SIZE.micro, color = C.faint, wrap = false, text_overflow = "ellipsis", grow = 1, width = 0 },
-      }
-      if it.written then
-        node[#node + 1] = { text = it.detail, size = SIZE.micro, color = C.faint, wrap = false, shrink = 0 }
-        node[#node + 1] = { width = 6, height = 6, radius = 3, bg = C.warn, shrink = 0, tooltip = "written this session" }
-      end
-      if it.sign then
-        node[#node + 1] = { text = it.sign == "?" and "U" or it.sign, font = "mono", size = SIZE.micro, bold = true,
-          color = sign_color(it.sign), width = 12, text_align = "center", shrink = 0 }
-      end
-      return press(node, function() app.open_changed(i) end, it.rel)
-    end },
+  local items, last = {}, nil
+  changed_at = {}
+  for i, it in ipairs(list) do
+    if it.group ~= last then items[#items + 1] = { head = it.group } last = it.group end
+    items[#items + 1] = { i = i }
+    changed_at[i] = #items
+  end
+  app.scroll_to("files:changed", changed_at[s.listing.changed_selected], "changed", s.menu and "nearest" or nil)
+  return { direction = "column", grow = 1,
+    { id = "files:changed", grow = 1,
+      list = { count = #items, estimate = ROW, gap = 1, key = "files:changed", item = function(n)
+        local it = items[n]
+        if it.head then
+          return { direction = "row", align = "center", height = ROW, padding = { 4, 8, 0, 8 },
+            { text = it.head, size = SIZE.micro, bold = true, color = C.dim, wrap = false } }
+        end
+        return changed_row(s, list[it.i], it.i, narrow, focused)
+      end } },
+    s.menu and s.menu.where == "changed" and menu_card(s.menu, s.side_width, s.room_h) or nil,
   }
 end
 
@@ -713,18 +752,6 @@ local function side_column(s, width, narrow)
     col[#col + 1] = changed(s, narrow, focused)
   else
     col[#col + 1] = tree(s, narrow, focused)
-  end
-  if focused then
-    local keys
-    if s.tab == 2 then
-      keys = { { "↑↓", "results" }, { "enter", "open" }, { "esc", "back" } }
-    elseif narrow then
-      keys = { { "↑↓", "move" }, { "←→", "fold" }, { "tab", "editor" }, { "esc", "close file" } }
-    else
-      keys = { { "↑↓", "move" }, { "←→", "fold" }, { "enter", "open" }, { "ctrl+p", "go to file" },
-        { "/", "search" }, { "a", "new" }, { "R", "rename" }, { "right click", "more" } }
-    end
-    col[#col + 1] = hints(keys)
   end
   return col
 end
@@ -838,13 +865,13 @@ local function wrapped(e, room)
   local key = tostring(e.version or 0) .. ":" .. room .. ":" .. #e.lines
   local w = e.wrapped
   if w and w.key == key then return w end
-  local before, rows = {}, 0
-  for i, line in ipairs(e.lines) do
-    before[i] = rows
+  if not w or w.room ~= room then w = { room = room, before = {}, lines = {}, rows = 0 } end
+  text.count_rows(w, e.lines, function(line)
     -- A line shorter than the room is one row, without walking it.
-    if #line <= room and not line:find("\t", 1, true) then rows = rows + 1 else rows = rows + #pieces(line, room) end
-  end
-  w = { key = key, before = before, rows = rows }
+    if #line <= room and not line:find("\t", 1, true) then return 1 end
+    return #pieces(line, room)
+  end)
+  w.key = key
   e.wrapped = w
   return w
 end
@@ -1082,23 +1109,63 @@ local function removals_first(rows)
   return out
 end
 
+local function small_button(content, click, tip)
+  local node = { direction = "row", align = "center", justify = "center", gap = 5, height = 24, padding = { 0, 8 },
+    radius = 6, bg = C.chip, shrink = 0, tooltip = tip }
+  for i, c in ipairs(content) do node[i] = c end
+  return press(node, click, tip)
+end
+
+local function diff_bar(e, hunks, now)
+  local staged = hunks[now] and app.act.hunk_staged(hunks[now])
+  local function run(f, ...)
+    local args = { ... }
+    return function() f(unpack(args)) app.act.redraw() end
+  end
+  local function word(label, key, f, color)
+    return small_button({ { text = label, size = SIZE.micro, color = color or "Normal", wrap = false } }, run(f), label .. " (" .. key .. ")")
+  end
+  local bar = { direction = "row", align = "center", gap = 6, height = 34, padding = { 0, 8 }, shrink = 0 }
+  if #hunks > 0 then
+    bar[1] = icon_button(arrow(true, C.dim), "The change before (N)", run(app.act.step_hunk, -1))
+    bar[2] = icon_button(arrow(false, C.dim), "The next change, then the next file (n)", run(app.act.step_hunk, 1))
+    bar[3] = { text = "Change " .. now .. " of " .. #hunks, size = SIZE.small, hl = "Normal", wrap = false, shrink = 0 }
+    if staged then bar[4] = { text = "✓", size = SIZE.small, bold = true, color = C.good, shrink = 0, tooltip = "staged" } end
+  end
+  local label = { text = app.act.changes_label(), size = SIZE.micro, color = C.faint, wrap = false,
+    text_overflow = "ellipsis", grow = 1, width = 0, padding = { 3, 6 }, radius = 6 }
+  if type(e.head) == "table" and not e.conflict then
+    label.tooltip = "Compare with the last commit, or with the file as opened (b)"
+    press(label, run(app.act.changes_switch), "Compare with the other")
+  end
+  bar[#bar + 1] = label
+  if #hunks > 0 then
+    bar[#bar + 1] = word(staged and "Unstage" or "Stage", "s", app.act.stage_hunk)
+    bar[#bar + 1] = word("Revert", "x", app.act.revert_hunk, C.bad)
+    bar[#bar + 1] = small_button({ bubble(C.dim) }, run(app.act.comment_hunk), "Comment on it to the chat (ctrl+k)")
+  end
+  return bar
+end
+
 local function diff_view(rows)
   rows = removals_first(rows)
-  -- What the buffer is set against: Git's last commit, or the file as opened.
-  local against = app.act.changes_label()
-  if not rows or #rows == 0 then
-    return { padding = { 20, 16 }, { text = against .. ": no changes.", size = SIZE.small, color = C.dim } }
+  local e = app.state().editor
+  local hunks, now, base = app.act.hunks()
+  local bar = diff_bar(e, hunks, now)
+  if #rows == 0 then
+    return { direction = "column", grow = 1, bar,
+      { text = "No changes.", size = SIZE.small, color = C.dim, padding = { 12, 16 } } }
   end
-  local can_switch = type(app.state().editor.head) == "table" and not app.state().editor.conflict
-  return {
+  local cur, of = hunks[now], {}
+  for n, c in ipairs(hunks) do for i = c.first, c.last do of[i] = n end end
+  if e.dfollow and cur and base ~= "pending" then
+    if bone.gui.scroll_item("files:diff", cur.first, "center") then e.dfollow = nil
+    else pcall(bone.gui.invalidate, 30) end
+  end
+  return { direction = "column", grow = 1, bar, {
     id = "files:diff", grow = 1, padding = { 6, 0 },
-    list = { count = #rows + 1, estimate = LINE, key = "files:diff", item = function(i)
-      -- The first row says what this is compared with.
-      if i == 1 then
-        return { height = LINE, padding = { 0, 16 }, { text = against .. (can_switch and "  ·  b compares with the other" or ""),
-          size = SIZE.micro, color = C.faint, wrap = false } }
-      end
-      local r = rows[i - 1]
+    list = { count = #rows, estimate = LINE, key = "files:diff:" .. e.path, item = function(i)
+      local r = rows[i]
       if r.separator then
         return { height = LINE, padding = { 0, 16 }, { text = "⋯", size = SIZE.small, color = C.faint } }
       end
@@ -1108,15 +1175,18 @@ local function diff_view(rows)
       local bg = r.sign == "+" and C.add_bg or r.sign == "-" and C.del_bg or nil
       local mark = r.sign == "+" and C.good or r.sign == "-" and C.bad or C.faint
       local function num(n) return (tonumber(n) or 0) > 0 and tostring(n) or "" end
+      local n = of[i]
       return { direction = "row", align = "center", height = LINE, bg = bg, padding = { 0, 12 }, gap = 8,
+        on_click = n and function() app.act.pick_hunk(n) end or nil,
         { text = num(r.old), font = "mono", size = SIZE.micro, color = C.faint, width = 30, text_align = "right", shrink = 0 },
         { text = num(r.new), font = "mono", size = SIZE.micro, color = C.faint, width = 30, text_align = "right", shrink = 0 },
         { text = r.sign == " " and "" or r.sign, font = "mono", size = SIZE.code, color = mark, width = 10, shrink = 0 },
         { text = (tostring(r.text or ""):gsub("\t", "    ")), font = "mono", size = SIZE.code, hl = "Normal",
           wrap = false, grow = 1, width = 0, overflow = "hidden" },
+        n and n == now and { position = "absolute", left = 0, top = 0, bottom = 0, width = 3, bg = C.accent } or nil,
       }
     end },
-  }
+  } }
 end
 
 local function markdown_view(body)
@@ -1163,7 +1233,7 @@ local function tab_strip(s)
       shrink = 0, bg = on and C.soft or nil, shadow = on and { blur = 3, dy = 1, color = "#00000035" } or nil,
       role = "option", selected = on, tooltip = s.relative(path),
       file_icon(name),
-      { text = name, size = SIZE.small, bold = on, hl = on and "Normal" or nil, color = (not on) and C.dim or nil, wrap = false },
+      { text = name, size = SIZE.small, bold = on, italic = t.peek, hl = on and "Normal" or nil, color = (not on) and C.dim or nil, wrap = false },
       dirty and on and { width = 7, height = 7, radius = 4, bg = C.dim, shrink = 0 } or nil,
       close }
     press(tab, function() app.tab_click(i) end, name)
@@ -1172,13 +1242,6 @@ local function tab_strip(s)
     row[#row + 1] = tab
   end
   return row
-end
-
-local function small_button(content, click, tip)
-  local node = { direction = "row", align = "center", justify = "center", gap = 5, height = 24, padding = { 0, 8 },
-    radius = 6, bg = C.chip, shrink = 0, tooltip = tip }
-  for i, c in ipairs(content) do node[i] = c end
-  return press(node, click, tip)
 end
 
 --- Zoom for a picture or a PDF: − 100% +, and Fit.
@@ -1213,6 +1276,13 @@ local function doc_bar(s)
   if editing and s.editor.dirty then
     row[#row + 1] = { width = 7, height = 7, radius = 4, bg = C.dim, shrink = 0, tooltip = "unsaved changes · ctrl+s saves" }
   end
+  if s.docs[s.doc_at] and s.docs[s.doc_at].peek then
+    local held = press({ text = "preview", size = SIZE.micro, italic = true, color = C.faint, wrap = false, shrink = 0,
+      padding = { 2, 5 }, radius = 5, tooltip = "The next file takes its place · P keeps it open" },
+      function() app.act.keep_tab() app.act.redraw() end, "Keep it open")
+    held.hover = { bg = C.hover, color = "Normal" }
+    row[#row + 1] = held
+  end
   local b = app.badges(path)
   if b.mark then row[#row + 1] = chip("edited", C.warn) end
   if b.sign then row[#row + 1] = chip(b.sign == "?" and "untracked" or ("git " .. b.sign), sign_color(b.sign)) end
@@ -1227,7 +1297,7 @@ local function doc_bar(s)
     end
     -- Where the caret is, once it has moved from the top.
     local selecting = e.anchor and not (e.anchor.line == e.line and e.anchor.col == e.col)
-    if selecting or e.line ~= 1 or e.col ~= 0 then
+    if (e.shown == "buffer" or e.shown == "split") and (selecting or e.line ~= 1 or e.col ~= 0) then
       local where = "Ln " .. e.line .. ", Col " .. (e.col + 1)
       if selecting then
         local lines = math.abs(e.line - e.anchor.line) + 1
@@ -1243,7 +1313,7 @@ local function doc_bar(s)
       tooltip = wraps and "Long lines wrap (alt+z)" or "Long lines run on (alt+z)" },
       function() app.act.toggle_wrap() end, "Wrap long lines")
     wrap_node.hover = { bg = C.hover, color = wraps and C.accent or "Normal" }
-    row[#row + 1] = wrap_node
+    if e.shown == "buffer" or e.shown == "split" then row[#row + 1] = wrap_node end
     row[#row + 1] = icon_button(bubble(C.faint), "Name the file (or the selected lines) in the message (ctrl+k)",
       function() app.act.editor_to_chat() end)
     local names, modes = { "Edit", "Changes" }, { "buffer", "changes" }
@@ -1284,7 +1354,13 @@ local function doc_bar(s)
         size = SIZE.micro, color = C.faint, wrap = false, shrink = 1, text_overflow = "ellipsis" }
     end
     local size = app.size_of(app.size_at(path))
+    if size and p.part then size = "the start of " .. size end
     if size then row[#row + 1] = { text = size, size = SIZE.micro, color = C.faint, wrap = false } end
+    if p.part then
+      row[#row + 1] = small_button({ { text = p.opening and "Opening…" or "Open all of it", size = SIZE.micro,
+        color = C.accent, wrap = false } }, function() app.act.edit_preview() end,
+        "The whole file, to read and edit (e). A very large one takes a while and a lot of memory")
+    end
     local pages = p.kind == "pdf" and p.pdf_view ~= "text" and p.pages and #p.pages > 0
     if pages then
       local info = bone.gui.scroll_info and bone.gui.scroll_info("files:pages")
@@ -2499,8 +2575,7 @@ local function doc_column(s, width, height)
   end
   local surface = { direction = "column", grow = 1, overflow = "hidden" }
   local focused = s.doc_focused and s.keys_here ~= false
-  local hint_h = (focused and keys_shown) and 24 or 0
-  s.room_h = height - used - hint_h - 40
+  s.room_h = height - used - 40
   if s.doc == "edit" then
     if e.shown == "changes" then
       surface[#surface + 1] = diff_view(app.editor_changes())
@@ -2527,26 +2602,9 @@ local function doc_column(s, width, height)
       surface[#surface + 1] = editor_lines(s, width - 18)
     end
   else
-    surface[#surface + 1] = preview_body(s, width - 18, height - used - hint_h - 40)
+    surface[#surface + 1] = preview_body(s, width - 18, height - used - 40)
   end
   col[#col + 1] = surface
-  if focused then
-    if s.doc == "edit" then
-      col[#col + 1] = hints({ { "ctrl+s", "save" }, { "ctrl+f", "find" }, { "ctrl+l", "line" }, { "ctrl+k", "add to chat" },
-        { "ctrl+c", "copy" }, { "right click", "more" }, { "ctrl+w", "close" }, { "esc", "files" } })
-    else
-      local p = s.preview
-      local pdf = p.kind == "pdf" and p.pages_state
-      col[#col + 1] = hints(pdf and { { "t", p.pdf_view == "text" and "pages" or "text" }, { "+ −", "zoom" }, { "g", "page" },
-          { "o", "open outside" }, { "esc", "files" } }
-        or p.kind == "image" and { { "+ −", "zoom" }, { "0", "fit" }, { "1", "actual size" }, { "drag", "pan" },
-          { "o", "open outside" }, { "esc", "files" } }
-        or p.kind == "gif" and { { "space", "play · pause" }, { "+ −", "zoom" }, { "0", "fit" }, { "o", "open outside" }, { "esc", "files" } }
-        or p.kind == "video" and { { "space", "play · pause" }, { "o", "open in player" }, { "esc", "files" } }
-        or p.kind == "model" and { { "drag", "turn" }, { "←→↑↓", "turn" }, { "+ −", "zoom" }, { "0", "reset" }, { "w", "wire" }, { "esc", "files" } }
-        or { { "o", "open outside" }, { "e", "edit" }, { "ctrl+k", "add to chat" }, { "esc", "files" } })
-    end
-  end
   return col
 end
 
@@ -2626,7 +2684,7 @@ local function quick_card(s, W, H)
   end
   col[#col + 1] = { height = 1, bg = C.line, shrink = 0 }
   col[#col + 1] = { padding = { 0, 8, 6, 8 }, shrink = 0,
-    hints({ { "↑↓", "choose" }, { "enter", "open" }, { "name:42", "at a line" }, { "esc", "close" } }, true) }
+    hints({ { "↑↓", "choose" }, { "enter", "open" }, { "name:42", "at a line" }, { "esc", "close" } }) }
   return { scrim(function() app.act.quick_close() end), col }
 end
 

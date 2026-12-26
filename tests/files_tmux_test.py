@@ -9,7 +9,7 @@ What it holds in place (each was a bug before 3.7.0):
 - a new chat opens the folder bone was started in, not the home folder
 - a project under a dot-folder still lists what changed
 - Git's marker reaches a file with a space in its name
-- `d` shows a file's changes since the last commit
+- `d` shows a file's changes since the last commit, and `e` there edits at the change
 - esc never closes a file with unsaved work
 - copy and paste work with no clipboard tool (tmux's buffer, the plugin's own)
 - alt+1…9 and ctrl+pagedown go through the open files
@@ -125,8 +125,12 @@ with tempfile.TemporaryDirectory(prefix="bone-files-tmux-") as raw:
         body = snapshot[snapshot.index("Since the last commit"):]
         assert body.index("-   return a - b") < body.index("+   return a - b - 0"), snapshot
 
-        # Unsaved work survives esc, esc, esc.
+        # e: the caret goes to the change.
         keys("e")
+        wait("Ln 4, Col 3")
+
+        # Unsaved work survives esc, esc, esc.
+        keys("C-Home")
         typed("ZZ")
         wait("ZZlocal M = {}")
         keys("Escape")

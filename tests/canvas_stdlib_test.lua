@@ -524,6 +524,9 @@ do
   press_in(rt, "score")
   check("descending mixed scores put text first", first_cell(tree(rt)) == "c")
 
+  rt = fresh({ table = true, rows = { { "a", 1 }, { "b", 2 } }, columns = { "name", "n" } })
+  check("table = true shows the rows prop", first_cell(tree(rt)) == "a" and #with_text(tree(rt), "No rows") == 0)
+
   rt = fresh({ tabs = { { label = "One", blocks = { { text = "first body" } } }, { label = "Two", blocks = { { text = "second body" } } } } })
   check("tabs show the first body", #with_text(tree(rt), "first body") == 1 and #with_text(tree(rt), "second body") == 0)
   press(rt, "Two")

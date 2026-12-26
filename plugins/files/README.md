@@ -49,6 +49,24 @@ list; the folders read so far while it is read); what `.gitignore` keeps out is 
 app the folder the top row sits in stays pinned over the list while you scroll, and
 `f` opens Go to file: a name is found in one place there, and the contents in Search.
 
+**Browsing.** With room for a file beside the tree, moving through the tree shows the file
+under the cursor as you go, and the keys stay in the tree. It is one preview tab, its name
+in italics, that the next file takes over; a single click, a search result, a path pressed
+in the chat, the next file of a review and *Follow* use the same tab. The file stays in a
+tab of its own once you mean to keep it: `enter`, an edit, a second click on its row, a
+click on its tab or on the word *preview* over it, or `P`. `esc` closes the preview and
+pauses previews until you open a file; `V` turns them off and on, and the `preview_on_move`
+setting says how they start. A file over 1 MB shows its start (the file bar says so), and an
+empty or a binary one is named, not opened. A file over 50 MB shows its start when you open it
+too: *Open all of it* in the file bar, or `e`, reads the whole file. A file with unsaved work
+always shows that work. A terminal needs a panel of 90 columns for it, and
+while Neovim or another editor of yours is open beside the tree there are no previews.
+
+**What can I press?** The panel's last line names the few keys that matter where you are.
+`?` lists all of them for that pane, and enter or a press on one does it; where letters are
+typed into the file or a search, the list is on `alt+h`. `m` opens the menu of everything
+that can be done to the row the keys are on, the right click's menu.
+
 **Where it opens.** In the conversation's folder; a chat with no message yet has no
 session, so the panel opens where its session will start: the folder bone was started
 in (or `/cd` moved to), not your home folder. `ctrl+k` names files from there too.
@@ -59,7 +77,12 @@ unsaved work. When the plugin reloads (its files changed, `/plugins`) in the sam
 process, the panel opens again as it was, unsaved text and all; a file that moved
 meanwhile says so. Each bone process keeps its own: with two terminals open (or a
 terminal and the desktop app), a reload in one brings back its own tabs, never the
-other's. A new start of bone begins fresh.
+other's.
+
+**After a restart.** A new start of bone opens the panel as you left it in that project: the
+folder, the folders open in it, the sort, hidden files shown or not, and the tabs you kept with
+their carets, for the thirty projects used last. The preview tab is not kept, nor is unsaved
+text (another bone may hold it), and a text file over 1 MB is not opened again.
 
 **Tabs.** Each file you open is a tab, and keeps its own unsaved work, caret and undo:
 `ctrl+tab` and `ctrl+shift+tab` go through them, `ctrl+w` closes one (twice when it
@@ -252,8 +275,9 @@ link. In a terminal the paths a reply names are drawn as links
 (`FilesTLink`, the scheme's path color underlined) and a press on one does the
 same. `/files links` (or `L` in the tree) lists the files the last reply named, to
 open one, in either. So that the agent writes them that way, the core half adds a
-line to its system prompt. All of this is off by default: the `link_files` setting
-(*Open files named in the chat*) turns it on.
+line to its system prompt. A file that changed since the last commit opens at its change.
+All of this is off by default: the `link_files` setting (*Open files named in the chat*)
+turns it on.
 
 **GIFs, videos and 3D models.** A GIF plays in the panel, at its own frame times,
 with the picture's zoom and checkerboard (`space` stops and starts it): the plugin
@@ -320,10 +344,21 @@ the same column. A file's size sits at the other end of its row (`4.1 KB`), aske
 when its folder is read, and it is the same word the preview carries.
 
 **What the agent changed.** The core half keeps every `edit_file` and `write_file`
-the session makes. The tree badges those files (`edited`, or `edited ×3`) and the
-Changed tab names them newest first, with the tool and the time — pressing one moves
-the sidebar there, expanding the folders above it. The preview carries the same badge.
-The marks live in the plugin's state, so they survive a reload.
+the session makes, and when each of its shell commands ran: a changed file whose time
+falls within one is the session's too. The tree badges those files (`edited`, or
+`edited ×3`), and so does the preview. The marks live in the plugin's state, so they
+survive a reload. Times are whole seconds, so a file someone else saves while a command
+runs is taken for the session's.
+
+**Reviewing it.** The Changed tab lists *This session* first and Git's *Other changes*
+under it, each file with the lines added and removed and whether it is staged. `enter` (or
+a press) opens the file on its changes, `n` and `N` go from change to change and on into the
+next file, and the bar over them says which one you are on (*Change 2 of 5*). `s` stages
+that change alone, or unstages it; `x` puts it back as it was, and `ctrl+z` undoes that;
+`ctrl+k` writes a comment on it into your message, with the file and its lines; `e` edits
+the file there. The same
+keys in the list are for the whole file: there `x` puts it back to the last commit, and a
+file Git does not track goes to the Trash.
 
 **What Git thinks.** `git status --porcelain -z` runs in the folder, from the
 repository's own root so its paths match (a name with a space or an accent included),
@@ -331,7 +366,6 @@ and its markers ride along in the tree and the Changed tab — also for a projec
 itself lives under a dot-folder (`~/.config/…`): only what is hidden *inside* the
 folder shown is kept out until `ctrl+h`: `M` changed, `?` not tracked, `A` added, `D` deleted — the files
 themselves, and where they sit in this folder, which the Git sidebar cannot show you.
-The patch itself stays `/diff`'s job.
 
 **Searching the folder.** Press `s` or `/` and type; the hits become the list — the
 line that matched, with `path:line` at its end — and `enter` opens the file at that
@@ -362,7 +396,7 @@ unchanged lines stand on each side of a change, longer stretches are folded with
 their count, and where a line was changed rather than replaced, the part of it that
 differs is bold and underlined. `d` in the tree (or *Show changes* on the right-click
 menu) opens a file straight on its changes, in the panel's own editor whatever the
-`editor` setting says; in a terminal so does `enter` on a row of Changed, and `esc`
+`editor` setting says; so does `enter` on a row of Changed, and `esc`
 comes back to the list. `alt+m` shows a Markdown or HTML file as it reads. In the
 desktop app the Edit · Changes · Preview switch over the file does the same.
 
@@ -375,22 +409,22 @@ your version over theirs, `ctrl+r` reads theirs instead.
 
 | Pane | Its keys |
 |---|---|
-| Everywhere | `ctrl+p` go to a file · `ctrl+tab` `ctrl+shift+tab` the open files (in tmux: `ctrl+pagedown` `ctrl+pageup`, `alt+.` `alt+,`, `alt+1`…`9`) · `ctrl+w` close the one shown · `ctrl+k` add it to the message |
-| Files | `↑` `↓` through the tabs and the tree (past the end, scroll) · `enter` open or close a folder, or open a file (text in the editor; `space` marks) · `e` edit (in a terminal, in the `editor` setting's program) · `E` the built-in editor · `o` open with the desktop's app · `v` the preview, read fresh |
+| Everywhere | `?` (`alt+h` while typing) that pane's keys · `ctrl+p` go to a file · `ctrl+tab` `ctrl+shift+tab` the open files (in tmux: `ctrl+pagedown` `ctrl+pageup`, `alt+.` `alt+,`, `alt+1`…`9`) · `ctrl+w` close the one shown · `ctrl+k` add it to the message |
+| Files | `↑` `↓` through the tabs and the tree (past the end, scroll) · `enter` open or close a folder, or open a file in a tab of its own (text in the editor; `space` marks) · `P` keep the previewed file · `V` previews on or off · `m` the row's menu · `e` edit (in a terminal, in the `editor` setting's program) · `E` the built-in editor · `o` open with the desktop's app · `v` the preview, read fresh |
 | Files | `space` mark · `shift+↑` `shift+↓` mark a run · `ctrl+a` all · `ctrl+c` copy · `ctrl+x` cut · `ctrl+v` paste here · `ctrl+z` take the last file operation back · `z` zip · `x` extract · `g` places · `S` sort · `i` properties · `O` open with… · `u` put back (in the Trash) |
 | Files | `d` what changed in the file · `p` go to a file · `f` filter (in the desktop app, go to a file) · `a` new file · `A` new folder · `R` `f2` rename · `D` duplicate · `delete` to the Trash · `y` `Y` copy the path · `F` follow the agent |
 | Files (desktop) | `→` opens a folder or steps into it, `←` closes it or steps out to the one above · `home` `end` `pageup` `pagedown` · `tab` the open file · `esc` closes the open file (twice if unsaved; in a terminal a file with unsaved work stays open) · `ctrl+s` saves it |
 | Files | `s` or `/` search · `c` the Changed tab · `r` read the folder, the marks and Git again · `backspace` `←` close the deepest open folder, or go to the folder above · `ctrl+h` hidden · `q` close the sidebar · `esc` hand the keyboard to the prompt — a bone that lights the focused panel's edge then leaves that edge grey (its hints say `F6`), an older one puts a dim `keys: prompt` badge on the panel's top row; a click, `F6`, `tab` or `focus_next` give them back |
-| Search | typing edits the term · `backspace` a letter (and leaves it when empty) · `↑` `↓` the hits · `enter` opens a hit at its line · `esc` back |
-| Changed | `↑` `↓` · `enter` what changed in that file (in the desktop app, goes to it) · `r` read it all again · `esc` or `←` back |
+| Search | typing edits the term · `backspace` a letter (and leaves it when empty) · `↑` `↓` the hits · `enter` opens a hit at its line · `alt+r` a regular expression, or plain text · `esc` back |
+| Changed | `↑` `↓` · `enter` what changed in that file · `s` stage or unstage it · `x` revert it · `ctrl+z` take that back · `ctrl+k` comment on it · `e` edit · `g` show it in the tree · `y` `Y` copy the path · `m` its menu · `r` read it all again · `esc` or `←` back |
+| Changes | `n` `N` the next change, the one before (then the next file) · `s` stage or unstage it · `x` revert it · `ctrl+z` take that back · `ctrl+k` comment on it · `e` edit · `b` since the last commit, or since it was opened · `esc` back |
 | Table | arrows `tab` `home` `end` `pageup` `pagedown` move · `enter` `i` edit · `c` clear and edit · `x` empty · `o` `O` row under, over · `A` column · `D` `X` remove the row, the column · `s` sort · `f` filter · `H` header · `y` `Y` `p` copy, copy the row, paste · `u` undo · `ctrl+s` save · `e` or `alt+t` its text |
 | Preview | `+` `−` `0` `1` zoom, fit, actual size · `g` a PDF's page · `w` its width · `t` a PDF's pages or its text (desktop) · `e` edit · `o` open outside · `v` (or `r`) read it again · `esc` or `←` back. 600 lines shown, the rest named |
 | Editor | `ctrl+s` save (after checking the file on disk) · `ctrl+o` save over a file someone else changed · `ctrl+r` read it as it is on disk now · `ctrl+z` undo · `ctrl+y` (or `ctrl+shift+z`) redo · `ctrl+g` the changes (`b` there: since the last commit, or since it was opened) · `ctrl+shift+v` or `alt+m` read a Markdown or HTML file as it reads |
 | Editor | `shift`+arrows, `home` `end` `pageup` `pagedown` select · `ctrl+←` `ctrl+→` by word · `ctrl+home` `ctrl+end` the ends · `ctrl+a` all · `ctrl+d` the word · `ctrl+c` `ctrl+x` `ctrl+v` (desktop: `ctrl+insert` `shift+delete` `ctrl+v`) · `ctrl+f` find · `f3` `shift+f3` again · `ctrl+l` go to line · `ctrl+backspace` a word back |
 | Editor | `enter` newline (indented) · `backspace` (a step of indentation at a time) `delete` · `tab` `shift+tab` indent · `esc` closes find, then the selection, then goes back to the folder with the file still open in its tab |
 
-A click selects, opens and gives the panel the keyboard; the panel's last row lists
-that pane's keys.
+A click selects, opens and gives the panel the keyboard.
 
 ## The commands
 
@@ -419,6 +453,8 @@ offers `search`) and `/editor`'s is a line number. A name matches in its own cas
 | `show_git` | on | Git's markers in the tree and the Changed tab |
 | `autorefresh` | on | asking the core, after each tool call, what changed |
 | `follow_agent` | off | open each file the agent writes as it writes it (`F` switches it for now) |
+| `preview_on_move` | on | with room beside the tree, show the file under the cursor as you move (`V` switches it for now) |
+| `link_files` | off | the files a reply names open in the panel with a press, and the agent is asked to write paths as `path:line` |
 | `editor` | built-in | the text editor in a terminal: `built-in`, `nvim`, `vim`, or `custom` (the desktop app keeps its own) |
 | `editor_command` | — | the `custom` editor's line, `{file}` and `{line}` filled in (e.g. `hx {file}:{line}`, `micro +{line} {file}`) |
 
@@ -429,7 +465,7 @@ They are on the Files page of `/config`; the plugin reads them at load.
 `core.lua` registers what a frontend cannot do — `files.pdftext` (a PDF's text),
 `files.open` (`xdg-open`), `files.hash` (a file's SHA-256 and size: how the panel
 tells one read of a file from the next), `files.touched` (this session's writes,
-newest first) — and hooks `tool_call`, `tool_result` and `turn_end` to build that
+newest first, and when its shell commands ran) — and hooks `tool_call`, `tool_result` and `turn_end` to build that
 list: paths made absolute while a call starts, failed calls dropped, the last twelve
 sessions kept. `/health` checks `xdg-open`.
 

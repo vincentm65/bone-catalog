@@ -14,7 +14,10 @@ local BORDERS = {
   dashed = { "┌", "╌", "┐", "╎", "└", "╌", "┘" },
 }
 local LOWER = { "▁", "▂", "▃", "▄", "▅", "▆", "▇" }
-local LEFT = { "▏", "▎", "▍", "▌", "▋", "▊", "▉" }
+local LEFTS = { "▏", "▎", "▍", "▌", "▋", "▊", "▉" }
+local PART = {}
+for _, ch in ipairs(LOWER) do PART[ch] = "lower" end
+for _, ch in ipairs(LEFTS) do PART[ch] = "left" end
 local DOTV = { { 1, 2, 4, 64 }, { 8, 16, 32, 128 } }
 local KNOWN = { text = true, spans = true, error = true, markdown = true, code = true, image = true }
 local CONT = { col = true, row = true, stack = true }
@@ -216,13 +219,21 @@ local function san(v)
   return (tostring(v or ""):gsub("[^%w]", "_"))
 end
 
+local function hex6(c)
+  c = c and c:lower()
+  return c and #c == 4 and c:gsub("%x", "%0%0") or c
+end
+
 local function ensure(name, spec)
   local k = "set|" .. name
   if rc[k] then return end
   rc[k] = true
   local ok, g = pcall(bone.hl.get, name)
-  if ok and type(g) == "table" and next(g) ~= nil then return end
-  bone.hl.set(name, spec)
+  local same = ok and type(g) == "table" and g.fg == hex6(spec.fg) and g.bg == hex6(spec.bg)
+  for _, f in ipairs({ "bold", "italic", "underline", "strikethrough" }) do
+    same = same and (g[f] or false) == (spec[f] or false)
+  end
+  if not same then pcall(bone.hl.set, name, spec) end
 end
 
 function T.combined(fg, bg, flags)
@@ -1004,7 +1015,7 @@ local function block_for(va, vb, ha, hb)
     local n8 = floor(hc * 8 + 0.5)
     if ha <= 0.06 then
       if n8 >= 8 then return "█" end
-      return LEFT[n8]
+      return LEFTS[n8]
     elseif hb >= 0.94 then
       if hc >= 0.5 then return "▐" end
       if n8 >= 1 then return "▕" end
@@ -1024,7 +1035,12 @@ local function fill_rect(G, x, y, w, h, grp)
       local ha, hb = max(x, cx) - cx, min(x + w, cx + 1) - cx
       if vb > va and hb > ha then
         local ch = block_for(va, vb, ha, hb)
-        if ch then G.over[cy][cx] = { ch, grp } end
+        local prev = G.over[cy][cx]
+        if prev and (hb == 1 and ha > 0 and PART[prev[1]] == "left" or va == 0 and vb < 1 and PART[prev[1]] == "lower") then
+          prev[2] = T.combined(prev[2], grp, "")
+        elseif ch then
+          G.over[cy][cx] = { ch, grp }
+        end
       end
     end
   end
@@ -1415,7 +1431,7 @@ end
 local function render_pass(root, width, ui)
   S.gen = S.gen + 1
   rc = {}
-  S.focus = ui.focus_key
+  S.focus = ui.focused ~= false and ui.focus_key or nil
   S.again = false
   S.focusables, S.targets, S.scrollers, S.keyed, S.scrolls = {}, {}, {}, {}, {}
   inherit(root, nil)

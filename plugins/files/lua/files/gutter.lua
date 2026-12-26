@@ -19,12 +19,11 @@ function M.fetch(e, done)
   local path = e.path
   local dir, name = path:match("^(.*)/([^/]+)$")
   if not dir then return end
-  -- Not in HEAD: a file Git does not track yet (and does not ignore) is all
-  -- new, as Git sees it (exit 7); anything else (no repository) has no bars.
+  -- Not in HEAD: a file Git does not ignore is all new, staged or not (exit
+  -- 7); anything else (no repository) has no bars.
   local q = quoted(name)
   bone.job.start("git --no-pager show HEAD:./" .. q .. " 2>/dev/null || { "
     .. "git rev-parse --is-inside-work-tree >/dev/null 2>&1 "
-    .. "&& ! git ls-files --error-unmatch -- " .. q .. " >/dev/null 2>&1 "
     .. "&& ! git check-ignore -q -- " .. q .. " && exit 7; exit 1; }", {
     name = "files: git head", cwd = dir ~= "" and dir or "/", timeout = 6000, buffer = true,
     on_exit = function(r)

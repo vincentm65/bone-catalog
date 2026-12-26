@@ -74,7 +74,7 @@
     "name": "canvas",
     "title": "Canvas",
     "kind": "plugin",
-    "version": "2.2.0",
+    "version": "2.2.1",
     "description": "The agent builds small live or interactive apps (stats, tables, charts, forms, dashboards) from a JSON spec, shown in the chat, the sidebar or a popup, in the terminal and the desktop app",
     "min_bone_version": "3.0.16",
     "capabilities": [
@@ -94,7 +94,7 @@
       },
       {
         "path": "core.lua",
-        "sha256": "f6cdec866989548d5ea4e224a3ea207e41eb5c916872d3fddae2978ef9ae67a4"
+        "sha256": "2c1df4e59a0a6d397bde1e4ca153a601c70bad664c07303b92550f435c95c4b6"
       },
       {
         "path": "gui.lua",
@@ -114,7 +114,7 @@
       },
       {
         "path": "lua/canvas/expand.lua",
-        "sha256": "57e7c7c8163cbfc6d9a552f24113db81dcf14af797f6d77b3ed69871227d9073"
+        "sha256": "74bba92ce51cefc99e2779c698dcf11b5b3cf9d2355bec86369caaa0566e1c9d"
       },
       {
         "path": "lua/canvas/expr.lua",
@@ -150,11 +150,11 @@
       },
       {
         "path": "lua/canvas/tui.lua",
-        "sha256": "43d69ca9d7eed555ad2f271e88a049b1378258ebd89a882767f33c97f7e732db"
+        "sha256": "65d73d14643a8418790f6fb320eb8917c515872d616d9fbac51dca0987a022fa"
       },
       {
         "path": "manifest.json",
-        "sha256": "821a98b77e9e36087afbc59a95a810420890c0f52354eb95c4820759989232e4"
+        "sha256": "a59f25d44fe1ead8757c3616b6e122a43ac45edd7eee2753bf348b5e197f5217"
       },
       {
         "path": "tui.lua",
@@ -399,7 +399,7 @@
     "name": "files",
     "title": "Files",
     "kind": "plugin",
-    "version": "3.9.2",
+    "version": "3.11.0",
     "description": "A file manager, a file viewer, a text editor and a CSV table in one docked sidebar, in the terminal and the desktop app: a folder tree kept up to date as files change, copy, move, Trash and undo for several files at once, Git's own markers and what the agent changed, search through the folder, and an editor that will not write over a file someone else changed",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -412,11 +412,11 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "74444373b81fabd86501a0103017e4545f4c4c4b89710139c56fffc9ef582e89"
+        "sha256": "f3b0c10b099f39b43ecdd5defbe4d3b823bcf5c1c742fe32326e1252383135ce"
       },
       {
         "path": "core.lua",
-        "sha256": "fbb01708a9cf55df4eb523d36cf88e3f3cf120578be56fab2b98d7df4ec28645"
+        "sha256": "5aad6be0b7b8d9a653faa3f8d196fae1f7bcc943ad7776cf6c48395c3c8832c9"
       },
       {
         "path": "lua/files/buffer.lua",
@@ -452,7 +452,7 @@
       },
       {
         "path": "lua/files/gutter.lua",
-        "sha256": "d6d9512836e35681c6252c80b32db39a16b15de375f8ca3cb7af5608ed26c590"
+        "sha256": "31120f77c91a5784cfb4ca56455efdffc1e30cb1745064e4214e611365b54df4"
       },
       {
         "path": "lua/files/html.lua",
@@ -463,12 +463,16 @@
         "sha256": "d93f909afe6fe31df0dc278f74b5f41bcc6556a4128348fcf1300ddbcadc3a4e"
       },
       {
+        "path": "lua/files/keys.lua",
+        "sha256": "cdc4118db317a9355d73632c8219520dd01a7dd1ff691394bab75ba8d2a33042"
+      },
+      {
         "path": "lua/files/kinds.lua",
         "sha256": "75b0a3178f947eba35cd88235382c47d97a200da842240f9ac8a1304abdee553"
       },
       {
         "path": "lua/files/look.lua",
-        "sha256": "269db55deb4fde162b5febb23d9a09242e4e426d55b5e337b87e32f221710852"
+        "sha256": "32803388ff34e39dd3c29540cba755df6d7daf770c8146390d4cc78a0476d81e"
       },
       {
         "path": "lua/files/media.lua",
@@ -480,7 +484,7 @@
       },
       {
         "path": "lua/files/ops.lua",
-        "sha256": "764caa6fd1bbd5f1cbed0e0f884fa5d0f6d8d97f326cbf3a9674efc4c6298b7d"
+        "sha256": "2fc242cfc8b13eaa73f373dadc99adc9f4ea21c43a7a29087464994c6ab63970"
       },
       {
         "path": "lua/files/page.lua",
@@ -499,6 +503,10 @@
         "sha256": "1550af1dd0643685bde44aef5d1555266723bc6f23916476c30bc3758fb0236d"
       },
       {
+        "path": "lua/files/review.lua",
+        "sha256": "808692d75072d9f8f8c15ba85c5d837a8a18a9b7de183308cbd1e6d00e43fd6d"
+      },
+      {
         "path": "lua/files/sheet.lua",
         "sha256": "e58e19c709d96b78bbe55d6bda105e3302775ab2f0b6a8aa162342090c92f7ce"
       },
@@ -508,19 +516,19 @@
       },
       {
         "path": "lua/files/text.lua",
-        "sha256": "aadb810e1b875d4c3c0ba35ae95c42c49be5b69230776e033877c01b61fb08fd"
+        "sha256": "5fc86a48e3b6b755f45251070ce48a449685a51c70995ab14e2410f284700b0e"
       },
       {
         "path": "lua/files/tlook.lua",
-        "sha256": "1b880dba43c8ab83774e0b00a14ae07eca52db7ab13c71c9c2919b8250049a9d"
+        "sha256": "a7148eef9381ef56c987ac28fdfedf8b86e286c883ae843af47f6ccfc8240a06"
       },
       {
         "path": "manifest.json",
-        "sha256": "d5afe11fc81f95885090e6e8419aa5e703a1ad63d501ef385a6cc6b1de0d50e2"
+        "sha256": "943323e8a2d290de39260cd8cd0c3fd48f1de187cc4f1dd4bbf361183018c97f"
       },
       {
         "path": "ui.lua",
-        "sha256": "3dfbbe628b6051f1614b83e8fd6b50d74287350d46288b70b9e9965ae6f07a46"
+        "sha256": "acefe656b324df859b3d3a6d6ce658db9ab20c240e9bcd18a83e2a431ce00575"
       }
     ]
   },

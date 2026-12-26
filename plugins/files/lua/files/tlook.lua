@@ -100,18 +100,20 @@ local function emph(ground)
   return name
 end
 
-local function bold(group)
-  local name = "FilesTXBold_" .. group
+local function styled(group, style)
+  local name = "FilesTX_" .. style .. "_" .. group
   if not made[name] then
     local g = resolve(group)
     local spec = {}
     for k, v in pairs(g) do spec[k] = v end
-    spec.bold = true
+    spec[style] = true
     bone.hl.set(name, spec)
     made[name] = true
   end
   return name
 end
+
+local function bold(group) return styled(group, "bold") end
 
 -- ---- lines -------------------------------------------------------------------
 
@@ -276,14 +278,20 @@ local function header(s, cells)
   return r
 end
 
-local function hints(cells, list)
+local function hints(cells, list, focused)
   local r = row(cells)
+  local help = focused and app.act.help_key() or nil
+  local room = cells - (help and width(help) + 7 or 0)
   put(r, " ")
   for i, h in ipairs(list) do
-    if r.used + width(h[1]) + width(h[2]) + 3 > cells then break end
+    if r.used + width(h[1]) + width(h[2]) + 3 > room then break end
     if i > 1 then put(r, "  ") end
     put(r, h[1], "Accent")
     put(r, " " .. h[2], "Dim")
+  end
+  if help then
+    local function show() app.act.show_keys() end
+    right(r, { { help, "Accent", show }, { " keys ", "Dim", show } })
   end
   return r
 end
@@ -393,21 +401,12 @@ local function tree_rows(s, cells, height, focused, narrow)
   return out
 end
 
-local function marked(snippet, term, ground)
-  local spans = {}
-  if term == "" then return { { snippet, on("Normal", ground) } } end
-  local hay = term:match("%u") and snippet or snippet:lower()
-  local needle = term:match("%u") and term or term:lower()
-  local at = 1
-  while true do
-    local a, b = hay:find(needle, at, true)
-    if not a then break end
-    if a > at then spans[#spans + 1] = { snippet:sub(at, a - 1), on("Normal", ground) } end
-    spans[#spans + 1] = { snippet:sub(a, b), on(bold("Normal"), "FilesTMatch") }
-    at = b + 1
+local function marked(h, listing, ground)
+  local out = {}
+  for _, p in ipairs(text.pieces(((h.marked or h.text or ""):gsub("^%s+", "")), listing.regex and "" or listing.query)) do
+    out[#out + 1] = { p.text, p.hit and on(bold("Normal"), "FilesTMatch") or on("Normal", ground) }
   end
-  if at <= #snippet then spans[#spans + 1] = { snippet:sub(at), on("Normal", ground) } end
-  return spans
+  return out
 end
 
 local function search_rows(s, cells, height, focused)
@@ -418,6 +417,7 @@ local function search_rows(s, cells, height, focused)
   put(q, L.query, "Normal")
   if focused then put(q, " ", caret_group()) end
   if L.query == "" then put(q, " Search in " .. s.leaf, "Dim") end
+  right(q, { { " .* ", L.regex and on("Accent", "FilesTSelect") or "Dim", function() app.act.toggle_regex() end } })
   out[1] = q
   local state
   if L.search_state == "loading" then state = "Searching…"
@@ -427,7 +427,7 @@ local function search_rows(s, cells, height, focused)
     for _, h in ipairs(s.hits) do if not files[h.name] then files[h.name] = true n = n + 1 end end
     state = #s.hits .. (#s.hits == 1 and " result" or " results") .. " in " .. n .. (n == 1 and " file" or " files")
   elseif L.search_state == "empty" then state = s.search_note or "No results."
-  else state = "Text inside the files · lowercase matches any case" end
+  else state = (L.regex and "A regular expression" or "Text") .. " inside the files · lowercase matches any case" end
   out[2] = put(row(cells), "   " .. state, s.search_error and "ErrorMsg" or "Dim")
   -- The hits under their file.
   local items, at_hit, last = {}, {}, nil
@@ -452,7 +452,7 @@ local function search_rows(s, cells, height, focused)
       local sel = it.hit == L.hit_selected
       local ground = sel and (focused and "FilesTSelect" or "FilesTLine") or nil
       put(r, string.format("   %5s  ", tostring(h.line or "")), on("Dim", ground), function() app.open_hit(it.hit) end)
-      for _, sp in ipairs(marked((h.text or ""):gsub("^%s+", ""), L.query, ground)) do
+      for _, sp in ipairs(marked(h, L, ground)) do
         put(r, sp[1], sp[2], function() app.open_hit(it.hit) end)
       end
       pad(r, cells, ground)
@@ -462,29 +462,53 @@ local function search_rows(s, cells, height, focused)
   return out
 end
 
-local function changed_rows(s, cells, height, focused)
+local function count_spans(count, ground)
+  if not count then return {} end
+  if count.binary then return { { "binary ", on("Dim", ground) } } end
   local out = {}
+  if count.added > 0 then out[#out + 1] = { "+" .. count.added .. " ", on("Success", ground) } end
+  if count.removed > 0 then out[#out + 1] = { "−" .. count.removed .. " ", on("ErrorMsg", ground) } end
+  return out
+end
+
+local function changed_rows(s, cells, height, focused)
   local list = app.changed_items()
-  if #list == 0 then
-    out[1] = put(row(cells), "  " .. list.empty, "Dim")
-    return out
+  if #list == 0 then return { put(row(cells), "  " .. list.empty, "Dim") } end
+  local out, items, at, last = {}, {}, {}, nil
+  for i, it in ipairs(list) do
+    if it.group ~= last then items[#items + 1] = { head = it.group } last = it.group end
+    items[#items + 1] = { i = i }
+    at[i] = #items
   end
-  local L = s.listing
-  L.ctop = scroll_into(L.ctop, L.changed_selected, height, #list, follows(L, "changed", L.changed_selected))
-  for i = L.ctop, math.min(#list, L.ctop + height - 1) do
-    local it = list[i]
-    local sel = i == L.changed_selected
-    local ground = sel and (focused and "FilesTSelect" or "FilesTLine") or nil
-    local r = row(cells)
-    local dir, leaf = it.rel:match("^(.*/)([^/]+)$")
-    put(r, " ", on("Normal", ground))
-    put(r, leaf or it.rel, on("Normal", ground), function() app.open_changed(i) end)
-    if dir then put(r, "  " .. dir, on("Dim", ground), function() app.open_changed(i) end) end
-    local tail = {}
-    if it.written then tail[#tail + 1] = { (it.detail or "") .. " ● ", on("WarningMsg", ground) } end
-    if it.sign then tail[#tail + 1] = { (it.sign == "?" and "U" or it.sign) .. " ", on(sign_group(it.sign), ground) } end
-    right(r, tail, ground)
-    pad(r, cells, ground)
+  local L, wide = s.listing, cells >= 70
+  local chosen, follow = at[L.changed_selected] or 1, follows(L, "changed", L.changed_selected)
+  L.ctop = scroll_into(L.ctop, chosen, height, #items, follow)
+  if follow and L.ctop == chosen and chosen > 1 and items[chosen - 1].head then L.ctop = chosen - 1 end
+  for n = L.ctop, math.min(#items, L.ctop + height - 1) do
+    local r, i = row(cells), items[n].i
+    if not i then put(r, " " .. items[n].head, "Dim")
+    else
+      local it = list[i]
+      local ground = i == L.changed_selected and (focused and "FilesTSelect" or "FilesTLine") or nil
+      local tail = {}
+      if wide and it.detail then tail[1] = { it.detail .. "  ", on("Dim", ground) } end
+      for _, sp in ipairs(count_spans(it.count, ground)) do tail[#tail + 1] = sp end
+      if it.staged then
+        local all = it.staged == "all"
+        tail[#tail + 1] = { (wide and (all and "staged" or "partly staged") or (all and "✓" or "~")) .. " ", on("Success", ground) }
+      end
+      if it.sign then tail[#tail + 1] = { (it.sign == "?" and "U" or it.sign) .. " ", on(sign_group(it.sign), ground) } end
+      local room = cells - 3
+      for _, sp in ipairs(tail) do room = room - width(sp[1]) end
+      local dir, leaf = it.rel:match("^(.*/)([^/]+)$")
+      put(r, "  ", on("Normal", ground))
+      put(r, elide(leaf or it.rel, math.max(6, room)), on("Normal", ground))
+      if dir and room - r.used > 5 then put(r, "  " .. cut(dir, room - r.used), on("Dim", ground)) end
+      right(r, tail, ground)
+      pad(r, cells, ground)
+      r.tree_i = i
+      r.hits[1] = { from = 0, to = cells, run = function() app.open_changed(i) end }
+    end
     out[#out + 1] = r
   end
   return out
@@ -524,8 +548,9 @@ local function side_column(s, cells, height, narrow, alone)
   for i = 1, body_h do out[#out + 1] = body[i] or pad(row(cells), cells) end
   local keys
   if not focused then keys = { { (s.keys_here == false and app.lit_edge()) and "F6" or "tab", "the tree" } }
-  elseif s.tab == 2 then keys = { { "↑↓", "results" }, { "enter", "open" }, { "esc", "back" } }
-  elseif s.tab == 3 then keys = { { "↑↓", "move" }, { "enter", "what changed" }, { "r", "read again" }, { "esc", "back" } }
+  elseif s.tab == 2 then keys = { { "↑↓", "results" }, { "enter", "open" }, { "esc", "back" },
+    { "alt+r", s.listing.regex and "plain text" or "regex" } }
+  elseif s.tab == 3 then keys = { { "enter", "review" }, { "s", "stage" }, { "x", "revert" }, { "m", "actions" }, { "ctrl+k", "comment" }, { "esc", "back" } }
   elseif s.tab == 1 and app.act.marked_count() > 0 then
     keys = { { tostring(app.act.marked_count()), "marked" }, { "ctrl+c", "copy" }, { "ctrl+x", "cut" }, { "delete", "trash" },
       { "z", "zip" }, { "D", "duplicate" }, { "esc", "clear" } }
@@ -539,10 +564,10 @@ local function side_column(s, cells, height, narrow, alone)
     -- hands the keys to the prompt.
     local shown = s.docs[s.doc_at]
     local unsaved = shown and shown.kind == "edit" and shown.ed.dirty
-    keys = { { "↑↓", "move" }, { "←→", "fold" }, { "tab", "the file" }, { "esc", unsaved and "the prompt" or "close file" }, { "p", "find a file" }, { "/", "search" } }
+    keys = { { "↑↓", "move" }, shown and shown.peek and { "enter", "open" } or { "←→", "fold" }, { "tab", "the file" }, { "esc", unsaved and "the prompt" or "close file" }, { "p", "find a file" }, { "/", "search" } }
   -- Most used first: a narrow panel drops hints from the end.
-  else keys = { { "↑↓", "move" }, { "enter", "open" }, { "p", "find a file" }, { "/", "search" }, { "space", "mark" }, { "a", "new" }, { "g", "places" }, { "d", "changes" }, { "S", "sort" }, { "ctrl+c", "copy" }, { "i", "properties" }, { "q", "close" } } end
-  out[#out + 1] = hints(cells, keys)
+  else keys = { { "↑↓", "move" }, { "enter", "open" }, { "p", "find a file" }, { "/", "search" }, { "m", "actions" }, { "space", "mark" }, { "a", "new" }, { "g", "places" }, { "d", "changes" }, { "S", "sort" }, { "ctrl+c", "copy" }, { "i", "properties" }, { "q", "close" } } end
+  out[#out + 1] = hints(cells, keys, focused)
   return out
 end
 
@@ -558,7 +583,9 @@ tab_strip = function(s, cells, least, label)
     local name = path:match("[^/]+$") or path
     local cur = i == s.doc_at
     local dirty = t.kind == "edit" and t.ed.dirty
-    local g = cur and on(bold("Normal"), "FilesTSelect") or "Dim"
+    local g = cur and bold("Normal") or "Dim"
+    if t.peek then g = styled(g, "italic") end
+    if cur then g = on(g, "FilesTSelect") end
     -- alt+1…9 goes to that file: its number leads its name while there
     -- are several.
     local n = (#s.docs > 1 and i <= 9) and (i .. " ") or ""
@@ -578,15 +605,15 @@ local function doc_bar(s, cells)
   if dir then put(r, dir, "Dim") end
   put(r, leaf or rel, bold("Normal"))
   if editing and s.editor.dirty then put(r, " ●", "Dim") end
+  if s.docs[s.doc_at] and s.docs[s.doc_at].peek then
+    put(r, "  preview", styled("Dim", "italic"), function() app.act.keep_tab() app.act.redraw() end)
+  end
   local b = app.badges(path)
   if b.mark then put(r, "  edited", "WarningMsg") end
   if b.sign then put(r, "  " .. (b.sign == "?" and "untracked" or ("git " .. b.sign)), sign_group(b.sign)) end
   local tail = {}
   if editing then
     local e = s.editor
-    if e.saving then tail[#tail + 1] = { "Saving…  ", "Dim" }
-    elseif e.status and not e.confirm then tail[#tail + 1] = { cut(e.status, 28) .. "  ", "Dim" } end
-    tail[#tail + 1] = { "Ln " .. e.line .. ", Col " .. (e.col + 1) .. "  ", "Dim" }
     local names, modes = { "Edit", "Changes" }, { "buffer", "changes" }
     if sheet.is(leaf or rel) then names, modes = { "Table", "Edit", "Changes" }, { "table", "buffer", "changes" } end
     local lower = (leaf or rel):lower()
@@ -597,9 +624,19 @@ local function doc_bar(s, cells)
     for i, m in ipairs(modes) do
       tail[#tail + 1] = { " " .. names[i] .. " ", e.shown == m and on("Accent", "FilesTSelect") or "Dim", function() app.mode(m) end }
     end
+    local room = cells - r.used - 2
+    for _, sp in ipairs(tail) do room = room - width(sp[1]) end
+    local said = e.saving and "Saving…" or (not e.confirm and e.status) or nil
+    local where = (e.shown == "buffer" or e.shown == "split") and "Ln " .. e.line .. ", Col " .. (e.col + 1) .. "  " or ""
+    if width(where) + (said and width(said) + 2 or 0) <= room then table.insert(tail, 1, { where, "Dim" }) room = room - width(where) end
+    if said and room > 8 then table.insert(tail, 1, { cut(said, room - 2) .. "  ", "Dim" }) end
   else
     local size = app.size_of(app.size_at(path))
+    if size and s.preview.part then size = "the start of " .. size end
     if size then tail[#tail + 1] = { size .. " ", "Dim" } end
+    if s.preview.part then
+      tail[#tail + 1] = { s.preview.opening and " Opening… " or " Open all of it · e ", "Accent", function() app.act.edit_preview() end }
+    end
   end
   right(r, tail)
   return r
@@ -742,7 +779,13 @@ local function diff_rows(s, cells, height)
   local e = s.editor
   -- What it is compared with, how much changed, and the other comparison.
   local head = row(cells)
-  put(head, " " .. app.act.changes_label(base), "Accent")
+  local hunks, now = app.act.hunks()
+  if #hunks > 0 then
+    put(head, " Change " .. now .. " of " .. #hunks, "Accent")
+    if app.act.hunk_staged(hunks[now]) then put(head, " ✓ staged", "Success") end
+    put(head, " ·", "Dim")
+  end
+  put(head, " " .. app.act.changes_label(base), #hunks > 0 and "Dim" or "Accent")
   if #rows > 0 then put(head, "  " .. tostring(summary or ""), "Dim") end
   if type(e.head) == "table" and not e.conflict then
     local other = function() app.act.changes_switch() end
@@ -757,7 +800,18 @@ local function diff_rows(s, cells, height)
     return out
   end
   height = height - 1
+  local cur = hunks[now]
+  if e.dfollow and cur and base ~= "pending" then
+    e.dfollow = nil
+    if cur.first < (e.dtop or 1) or cur.last > (e.dtop or 1) + height - 1 then e.dtop = cur.first - 3 end
+  end
   e.dtop = math.max(1, math.min(e.dtop or 1, math.max(1, #rows - height + 1)))
+  local of, staged = {}, {}
+  for n, c in ipairs(hunks) do
+    for i = c.first, c.last do of[i] = n end
+    staged[c.first] = c.last >= e.dtop and c.first < e.dtop + height and app.act.hunk_staged(c)
+  end
+  local digits = math.max(4, #tostring(#e.lines))
   for i = e.dtop, math.min(#rows, e.dtop + height - 1) do
     local d = rows[i]
     local r = row(cells)
@@ -766,7 +820,9 @@ local function diff_rows(s, cells, height)
     else
       local ground = d.sign == "+" and "DiffAdd" or d.sign == "-" and "DiffDelete" or nil
       local function num(n) return (tonumber(n) or 0) > 0 and tostring(n) or "" end
-      put(r, string.format("%5s %5s ", num(d.old), num(d.new)), on("Dim", ground))
+      if of[i] and of[i] == now then put(r, "▌", on("Accent", ground))
+      else put(r, staged[i] and "✓" or " ", on("Success", ground)) end
+      put(r, string.format("%" .. digits .. "s %" .. digits .. "s ", num(d.old), num(d.new)), on("Dim", ground))
       put(r, (d.sign == " " and " " or d.sign) .. " ", on(d.sign == "+" and "Success" or d.sign == "-" and "ErrorMsg" or "Dim", ground))
       local t = tostring(d.text or "")
       local sp = d.span
@@ -779,6 +835,8 @@ local function diff_rows(s, cells, height)
         put(r, t, on("Normal", ground))
       end
       pad(r, cells, ground)
+      local n = of[i]
+      if n then r.hits[1] = { from = 0, to = cells, run = function() app.act.pick_hunk(n) end } end
     end
     out[#out + 1] = r
   end
@@ -1055,10 +1113,10 @@ local function doc_column(s, cells, height)
     else keys = { { "enter", "edit" }, { "o", "row" }, { "A", "column" }, { "D", "del row" }, { "X", "del column" }, { "s", "sort" },
       { "f", "filter" }, { "u", "undo" }, { "ctrl+s", "save" }, { "e", "text" }, { "esc", "files" } } end
   elseif s.doc == "edit" and e.shown == "changes" then
-    keys = { { "e", "edit" }, { "↑↓", "scroll" }, { "esc", "back" } }
+    keys = { { "n", "next" }, { "s", "stage" }, { "x", "revert" }, { "ctrl+k", "comment" }, { "e", "edit" }, { "esc", "back" } }
   elseif s.doc == "edit" then keys = { { "e", "edit" }, { "↑↓", "scroll" }, { "esc", "files" } }
   else keys = { { "↑↓", "scroll" }, { "o", "open outside" }, { "e", "edit" }, { "ctrl+w", "close" }, { "esc", "files" } } end
-  out[#out + 1] = hints(cells, keys)
+  out[#out + 1] = hints(cells, keys, focused)
   return out
 end
 
@@ -1222,6 +1280,7 @@ function M.render(ctx)
   app.focused(ctx and ctx.focused)
   local W, H = math.max(20, tonumber(ctx and ctx.width) or 60), math.max(6, tonumber(ctx and ctx.height) or 30)
   local key = tostring(app.generation()) .. ":" .. W .. "x" .. H .. ":" .. tostring(ctx and ctx.focused) .. ":" .. tostring(signature)
+  M.cells = W
   if cache.key == key and not M.dirty then return cache.lines end
   M.dirty = false
   local s = app.state()
@@ -1284,6 +1343,12 @@ function M.press(line, col)
     end
   end
   return false
+end
+
+function M.row_at(i)
+  for line, r in ipairs(cache.rows or {}) do
+    if r.tree_i == i then return line + 1, (r.tree_x or 0) + 3 end
+  end
 end
 
 --- The tree's row under panel row `line`, column `col`, or nil.

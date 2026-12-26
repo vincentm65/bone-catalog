@@ -20,6 +20,8 @@
 //!   paste {text}
 //!   click {x, y} | click {text}   a left click; with text, at the center of
 //!                  the first painted text that contains it
+//!   right_click, hover, press, release   the same targets: a right click, the
+//!                  pointer moved there, the left button down and up there
 //!   wheel {dy, dx?, x?, y?}
 //!   resize {width, height}
 //!   eval {lua}     a Lua expression in the desktop UI; answers {value}
@@ -112,7 +114,7 @@ async fn run(ui: &mut Headless, cmd: &Value) -> Result<Value, String> {
         }
         "text" => ui.text(s("text").ok_or("text: no text")?),
         "paste" => ui.paste(s("text").ok_or("paste: no text")?),
-        "click" => {
+        op @ ("click" | "right_click" | "hover" | "press" | "release") => {
             let (x, y) = match s("text") {
                 Some(text) => {
                     ui.frame();
@@ -122,9 +124,17 @@ async fn run(ui: &mut Headless, cmd: &Value) -> Result<Value, String> {
                         .map(|(_, r)| (r.center().x, r.center().y))
                         .ok_or_else(|| format!("{text:?} is not on screen"))?
                 }
-                None => (f("x").ok_or("click: no x")?, f("y").ok_or("click: no y")?),
+                None => (
+                    f("x").ok_or_else(|| format!("{op}: no x"))?,
+                    f("y").ok_or_else(|| format!("{op}: no y"))?,
+                ),
             };
-            ui.click_at(x, y);
+            match op {
+                "click" => ui.click_at(x, y),
+                "right_click" => ui.right_click_at(x, y),
+                "press" | "release" => ui.button_at(x, y, op == "press"),
+                _ => ui.hover_at(x, y),
+            }
         }
         "wheel" => {
             if let (Some(x), Some(y)) = (f("x"), f("y")) {

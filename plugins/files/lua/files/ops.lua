@@ -113,6 +113,24 @@ local function discard(paths, after)
 end
 M.discard = discard
 
+function M.unmake(path, after)
+  if not exists(path) then
+    return after({ made = {}, failed = { { path = path, why = "it is no longer there" } } })
+  end
+  local f = not bone.fs.list(path) and io.open(path, "rb") or nil
+  local size = f and f:seek("end")
+  if f then f:close() end
+  if (not f or size == 0) and os.remove(path) then
+    return after({ made = { { from = path } }, failed = {} })
+  end
+  M.trash({ path }, function(r)
+    for _, p in ipairs(r.no_trash) do
+      r.failed[#r.failed + 1] = { path = p, why = "it is not empty, and there is no Trash there" }
+    end
+    after({ made = r.made, failed = r.failed })
+  end, true)
+end
+
 -- ---- copy and move -------------------------------------------------------------
 
 --- Copy (or with `move`, move) `paths` into the folder `dest`.
@@ -394,7 +412,10 @@ function M.undo(done)
   if M.busy then return done(nil, "another operation is still running") end
   local last = table.remove(M.journal)
   if not last then return done(nil, "nothing to take back") end
-  last.undo(function(result) done(last.label, result or { made = {}, failed = {} }) end)
+  last.undo(function(result)
+    if result and result.keep then M.journal[#M.journal + 1] = last end
+    done(last.label, result or { made = {}, failed = {} })
+  end)
 end
 
 return M

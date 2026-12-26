@@ -480,7 +480,7 @@ local function build_props(rt, node, locals, def, name, main)
     if not RESERVED[k] and not (main ~= nil and k == name) then props[k] = pass(rt, locals, k, v) end
   end
   if node.key ~= nil then props.key = T(rt, locals, node.key) end
-  if def.main ~= nil and main ~= nil then props[def.main] = pass(rt, locals, def.main, main) end
+  if def.main ~= nil and main ~= nil and not (main == true and node[def.main] ~= nil) then props[def.main] = pass(rt, locals, def.main, main) end
   if props.on_click == nil and props.action ~= nil then props.on_click = props.action end
   for _, p in ipairs(prop_list(def)) do
     if props[p.name] == nil then props[p.name] = p.default end

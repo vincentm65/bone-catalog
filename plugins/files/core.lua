@@ -37,14 +37,29 @@ end
 
 -- ---- what the agent changed -----------------------------------------------
 
--- Only the tools that write. `shell` can change anything, but its arguments
--- name no path, so guessing there would mark more files than it changed.
+-- The tools that write a file they name. `shell` names none: when each command
+-- ran is kept, and the panel sets the changed files' times against it.
 local WRITE_TOOLS = { edit_file = true, write_file = true }
-local MARK_LIMIT, SESSION_LIMIT = 60, 12
+local MARK_LIMIT, SESSION_LIMIT, RUN_LIMIT = 60, 12, 60
 
 -- session_id -> { path -> { path, tool, at, writes } }, saved after each turn.
 local marks = bone.state.load("files")
 local pending = {}  -- a tool call's id -> { path, tool }, until it finishes
+-- session_id -> { { from, to }, … }, the seconds its shell commands ran in.
+local runs = bone.state.load("files-shell")
+
+local function remember_run(session_id, from)
+  if not session_id then return end
+  local list = runs[session_id] or {}
+  runs[session_id] = list
+  local last, now = list[#list], os.time()
+  if last and from <= last[2] + 1 then
+    last[1], last[2] = math.min(last[1], from), now
+  else
+    list[#list + 1] = { from, now }
+    if #list > RUN_LIMIT then table.remove(list, 1) end
+  end
+end
 
 local function count(list)
   local n = 0
@@ -79,6 +94,7 @@ end
 -- `tool_call` has the working directory and `tool_result` does not, so a
 -- write is held here until it is known to have succeeded.
 bone.hook("tool_call", function(ev)
+  if ev.name == "shell" and ev.id then pending[ev.id] = { from = os.time() } return end
   if not WRITE_TOOLS[ev.name] then return end
   local path = absolute(ev.arguments and ev.arguments.path, ev.cwd)
   if path and ev.id then pending[ev.id] = { path = path, tool = ev.name } end
@@ -86,8 +102,10 @@ end)
 
 bone.hook("tool_result", function(ev)
   local held = ev.id and pending[ev.id]
+  if not held then return end
   pending[ev.id] = nil
-  if not held or ev.is_error then return end
+  if held.from then remember_run(ev.session_id, held.from) return end
+  if ev.is_error then return end
   remember(ev.session_id, held.path, held.tool)
 end)
 
@@ -104,6 +122,11 @@ bone.hook("turn_end", function()
   end)
   for i = SESSION_LIMIT + 1, #sessions do marks[sessions[i]] = nil end
   pcall(bone.state.save, "files", marks)
+  local ran = {}
+  for id in pairs(runs) do ran[#ran + 1] = id end
+  table.sort(ran, function(a, b) return runs[a][#runs[a]][2] > runs[b][#runs[b]][2] end)
+  for i = SESSION_LIMIT + 1, #ran do runs[ran[i]] = nil end
+  pcall(bone.state.save, "files-shell", runs)
 end)
 
 --- What this session changed, newest first. The desktop half marks those
@@ -118,7 +141,7 @@ bone.rpc.register("files.touched", function(args, ctx)
     if a.at ~= b.at then return a.at > b.at end
     return a.path < b.path
   end)
-  return { paths = out, cwd = (ctx and ctx.cwd) or "" }
+  return { paths = out, shell = (ctx and runs[ctx.session_id]) or {}, cwd = (ctx and ctx.cwd) or "" }
 end)
 
 --- What a file holds right now: its hash and size, so a caller can tell
