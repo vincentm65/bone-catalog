@@ -69,7 +69,7 @@ reverted real bugs).
 ```sh
 # Real Bone server, fake CLI: no model tokens consumed
 python3 tests/claude_code_test.py
-for s in no-budget malformed unknown-tool too-many-tools object-tool-calls timeout turn-budget growth reset; do
+for s in no-budget malformed unknown-tool many-tools object-tool-calls timeout turn-budget growth reset; do
   python3 tests/claude_code_test.py --scenario "$s"
 done
 

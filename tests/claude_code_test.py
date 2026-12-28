@@ -13,7 +13,7 @@ import tempfile
 
 p = argparse.ArgumentParser()
 p.add_argument('--live', action='store_true')
-p.add_argument('--scenario', choices=['happy', 'malformed', 'unknown-tool', 'too-many-tools',
+p.add_argument('--scenario', choices=['happy', 'malformed', 'unknown-tool', 'many-tools',
                                        'object-tool-calls', 'timeout', 'turn-budget', 'growth', 'reset', 'no-budget'], default='happy')
 a = p.parse_args()
 if a.live and a.scenario not in ('happy', 'growth'):
@@ -60,7 +60,7 @@ text = message['content'] if isinstance(message['content'], str) else message['c
 history = json.loads(text.split('\\n', 1)[1])
 if '--resume' in args:
     assert args[args.index('--resume') + 1] == 'mock'
-    assert len(history) == 1, 'resumed call must send only new user/tool message'
+    assert len(history) == (9 if scenario == 'many-tools' else 1), 'resumed call must send only new user/tool message'
 assert schema['properties']['tool_calls']['items']['anyOf']
 assert "don't" in args[args.index('--system-prompt') + 1]
 prompt = args[args.index('--system-prompt') + 1]
@@ -93,7 +93,7 @@ else:
     output = {'response': 'HELLO', 'tool_calls': []}
 if scenario == 'unknown-tool':
     output = {'response': '', 'tool_calls': [{'name': 'not_registered', 'arguments': {}}]}
-elif scenario == 'too-many-tools':
+elif scenario == 'many-tools' and last['role'] != 'tool':
     output = {'response': '', 'tool_calls': [{'name': 'cache_probe', 'arguments': {'word': 'CACHE_OK'}}] * 9}
 elif scenario == 'object-tool-calls':
     output = {'response': '', 'tool_calls': {}}
@@ -270,11 +270,17 @@ end)
                 assert rewarmed['resumed'] is True and rewarmed['sent_messages'] == 1, rewarmed
             assert len(calls_log.read_text().splitlines()) == 8
             print('PASS: history-prefix and system-prompt resets in independent sessions', flush=True)
+        elif a.scenario == 'many-tools':
+            msgs, usage = turn(sid, 'Call cache_probe with word CACHE_OK.')
+            tool_results = [m for m in msgs if m['role'] == 'tool']
+            assert len(tool_results) == 9 and all(m['content'] == 'CACHE_OK' for m in tool_results), msgs
+            assert msgs[-1]['content'].strip() == 'CACHE_OK', msgs[-1]
+            assert len(calls_log.read_text().splitlines()) == 2, 'expected one resumed call after nine tool results'
+            print('PASS: many-tools (nine tool calls in one reply, all run)', flush=True)
         elif a.scenario not in ('happy', 'no-budget'):
             expected_error = {
                 'malformed': 'claude-code: invalid CLI stream',
                 'unknown-tool': 'claude-code: invalid tool request',
-                'too-many-tools': 'claude-code: invalid tool request',
                 'object-tool-calls': 'claude-code: invalid tool request',
                 'timeout': 'claude-code: timed out; no automatic retry',
                 'turn-budget': 'claude-code: Bone turn budget reached; no automatic retry',

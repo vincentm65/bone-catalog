@@ -328,7 +328,7 @@ local function complete(req, emit)
       required = { "name", "arguments" },
     }
   end
-  local calls = { type = "array", maxItems = 8 }
+  local calls = { type = "array" }
   if #variants > 0 then calls.items = { anyOf = variants } else calls.maxItems = 0 end
   local schema = { type = "object", additionalProperties = false,
     properties = { response = { type = "string" }, tool_calls = calls },
@@ -451,7 +451,7 @@ local function complete(req, emit)
     local raw = raw_json(result_json)
     local structured = raw.kind == "{" and raw.members.structured_output
     local raw_calls = structured and structured.kind == "{" and structured.members.tool_calls
-    if not raw_calls or raw_calls.kind ~= "[" or #raw_calls.members > 8 then
+    if not raw_calls or raw_calls.kind ~= "[" then
       error("claude-code: invalid tool request", 0)
     end
     local calls = {}
