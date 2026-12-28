@@ -11,7 +11,7 @@ local function total()
   for _ in pairs(buffers) do n = n + 1 end
   return n
 end
-local function load(saved, reloading, frontend, with_terminal, phone)
+local function load(saved, reloading, frontend, with_terminal, phone, carried)
   local vm = { state = copy(saved or {}), events = {}, timers = {}, commands = {}, shutdowns = {}, rects = {}, keys = {}, panels = {} }
   local window = { embedded = {}, side_by_side = phone, area = function() return { plain = true } end, column = function(ctx, opts) return { chat = opts.chat, width = ctx.width, height = ctx.height } end,
     panel = function(id, ctx)
@@ -29,7 +29,7 @@ local function load(saved, reloading, frontend, with_terminal, phone)
   }
   local bone = {
     settings = { get = function() end }, hl = { set = function() end, get = function() end },
-    plugin = { state = function() return vm.state end, on_shutdown = function(fn) vm.shutdowns[#vm.shutdowns + 1] = fn end },
+    plugin = { state = function() return vm.state end, carry = function(fn) vm.carry = fn end, carried = function() return carried end, on_shutdown = function(fn) vm.shutdowns[#vm.shutdowns + 1] = fn end },
     on = function(name, fn)
       vm.events[name] = vm.events[name] or {}
       table.insert(vm.events[name], fn)
@@ -73,6 +73,12 @@ local function load(saved, reloading, frontend, with_terminal, phone)
     for _, fn in ipairs(vm.events["focus/changed"] or {}) do fn({ panel = id, context = id and "panel" or "main" }) end
   end
   function bone.ui.panel.get(id) return vm.panels[id] end
+  function bone.ui.panel.list()
+    local out = {}
+    for _, p in pairs(vm.panels) do out[#out + 1] = p end
+    table.sort(out, function(a, b) return a.id < b.id end)
+    return out
+  end
   function bone.ui.panel.open(p)
     local focus = p.focus == true
     p.focusable = p.focusable ~= false
@@ -958,3 +964,92 @@ for _, front in ipairs({ "tui", "gui" }) do
   end
 end
 print("windows: picking a chat open in another tab")
+
+do
+  reset()
+  local g = load(nil, false, "gui")
+  settle(g)
+  command(g, "tab")
+  assert(not node_with(g.view(), "wm:bar:2") and g.view()[2][1].height == 673,
+    "a window alone in its tab has no line, and its chat takes the room")
+  command(g, "vsplit")
+  assert(node_with(g.view(), "wm:bar:2") and node_with(g.view(), "wm:bar:3"), "two windows in a tab each have their line")
+  command(g, "close")
+  assert(not node_with(g.view(), "wm:bar:2"), "and the one left loses it again")
+  g.rects["wm:tab:1"] = { x = 10, y = 0, w = 90, h = 26 }
+  node_with(g.view(), "wm:tab:1").on_secondary({ x = 5, y = 20 })
+  local menu = g.overlay({ width = 1000, height = 700 })[1]
+  assert(g.state.tab == 1 and menu.left == 15 and menu.top == 20, "a right click on a tab shows it and opens the menu there")
+
+  reset()
+  local vm = load()
+  settle(vm)
+  command(vm, "tab")
+  local function line(id) return vm.bone.ui.regions["wm_bar:" .. id].render({ width = 49, spinner = "*" }) end
+  assert(line(2) == nil, "a window alone in its tab has no line")
+  command(vm, "vsplit")
+  assert(line(2) and line(3), "two windows in a tab each have their line")
+  command(vm, "close")
+  assert(line(2) == nil, "and the one left loses it again")
+  vm.geometry = { seps = {}, leaves = {
+    { name = "wm_tabs", x = 0, y = 0, width = 80, height = 1 }, { name = "chat", x = 0, y = 1, width = 80, height = 20 },
+  } }
+  command(vm, "menu")
+  assert(vm.popup.row == 2, "the menu still opens in its window's corner")
+  vm.popup.on_key("esc")
+  vm.bone.ui.regions.wm_tabs.render({ width = 80 })
+  vm.events.mouse[1]({ region = "wm_tabs", action = "down", button = "right", x = 2, y = 0, col = 3 })
+  assert(vm.state.tab == 1 and vm.popup, "a right click on a tab shows it and opens the menu")
+end
+print("windows: a window alone in its tab is named by the tab")
+
+for _, front in ipairs({ "tui", "gui" }) do
+  local mux = { is_active = function() return true end, title = function(id) return id:find("^term%-") and id or nil end }
+  local function updated(saved, focus, carried)
+    local vm = load(saved, true, front, true, nil, carried)
+    vm.modules["term.mux"] = mux
+    local open = vm.bone.ui.panel.open
+    open({ id = "files" })
+    open({ id = "term-1", title = "terminal" })
+    open({ id = "term-2", focus = focus })
+    open({ id = "term-3" })
+    settle(vm)
+    return vm
+  end
+  local function shown(vm)
+    local out = {}
+    for _, id in ipairs({ "files", "term-1", "term-2", "term-3" }) do
+      if not vm.panels[id].hidden then out[#out + 1] = id end
+    end
+    return table.concat(out, " ")
+  end
+
+  reset()
+  local vm = updated()
+  assert(shown(vm) == "files term-1", "only terminals that were windows leave the dock")
+  assert(current == 0 and total() == 1 and vm.bone.ui.panel.focused() == nil, "the chat stays where it was")
+  vm.keys["main:alt+w 2"]()
+  assert(vm.bone.ui.panel.focused() == "term-2" and shown(vm) == "files term-1 term-2", "each has a tab")
+  vm.keys["main:alt+w 3"]()
+  assert(vm.bone.ui.panel.focused() == "term-3" and shown(vm) == "files term-1 term-3")
+  vm.keys["main:alt+w 4"]()
+  assert(vm.bone.ui.panel.focused() == "term-3", "and only one")
+
+  local again = updated(nil, false, vm.carry())
+  again.keys["main:alt+w 4"]()
+  assert(shown(again) == "files term-1 term-3", "a layout handed over is not added to")
+  again.keys["main:alt+w 2"]()
+  assert(again.bone.ui.panel.focused() == "term-2")
+
+  reset()
+  vm = updated(nil, true)
+  assert(vm.bone.ui.panel.focused() == "term-2" and shown(vm) == "files term-1 term-2", "the one with the keyboard keeps it")
+  vm.keys["main:alt+w 1"]()
+  assert(current == 0 and total() == 1 and shown(vm) == "files term-1", "and the chat is a tab away")
+
+  reset()
+  vm = updated({ tree = { dir = "cols", w = 1, kids = { { sid = "one", w = 3 }, { w = 1, focus = true } } } })
+  assert(#vm.state.tabs == 1 and #vm.state.tabs[1].kids == 2 and vm.state.tabs[1].kids[1].w == 3, "saved windows come back as they were")
+  assert(shown(vm) == "files term-1")
+end
+print("windows: an update gives terminals their windows back")

@@ -594,6 +594,8 @@ function M.new(fe)
 
   function W.tab_index() return cur end
 
+  function W.named_by_tab() return #tabs > 1 and W.count() == 1 end
+
   -- Hide the shown tab's panels (a terminal in a tab not shown is out of sight).
   local function hide_panels()
     changing(function()
@@ -888,6 +890,23 @@ function M.new(fe)
     sync()
   end
 
+  local function adopt(saved)
+    local mux, focused = terminals(), bone.ui.panel.focused()
+    local out = { tab = saved.tab, tabs = {} }
+    for i, t in ipairs(type(saved.tabs) == "table" and saved.tabs or {}) do out.tabs[i] = t end
+    if #out.tabs == 0 then
+      out.tabs[1] = type(saved.tree) == "table" and saved.tree
+        or { sid = current_sid(), chat = bone.chat.session().chat, focus = true }
+    end
+    for _, p in ipairs(mux and mux.title and bone.ui.panel.list() or {}) do
+      if mux.title(p.id) and not p.title then
+        out.tabs[#out.tabs + 1] = { panel = p.id }
+        if p.id == focused then out.tab = #out.tabs end
+      end
+    end
+    return out
+  end
+
   local function start(ev)
     if started then return end
     started = true
@@ -897,10 +916,10 @@ function M.new(fe)
       if fe.start then fe.start() end
       -- After a Lua reload, the layout handed over in memory (terminals
       -- included); else the one saved on disk.
-      local saved, reloading = st, ev and ev.reload
-      if type(carried) == "table" then saved, reloading = carried, true end
+      local saved, reloading = carried, true
+      if type(carried) ~= "table" then saved, reloading = adopt(st), ev and ev.reload end
       carried = nil
-      if type(saved.tabs) == "table" and #saved.tabs > 1 then
+      if #saved.tabs > 1 then
         -- Each saved tab: built in W, then put away; the saved shown one last.
         local want = math.max(1, math.min(#saved.tabs, tonumber(saved.tab) or 1))
         tabs[1] = {}
@@ -924,13 +943,8 @@ function M.new(fe)
         cur = want
         W.chatwin, W.zoomed = nil, false
         restore(saved.tabs[want], reloading, true)
-      elseif type(saved.tabs) == "table" and type(saved.tabs[1]) == "table" then
-        restore(saved.tabs[1], reloading)
-      elseif type(saved.tree) == "table" then
-        restore(saved.tree, reloading)
       else
-        W.root = { win = new_win(current_sid(), nil, bone.chat.session().chat), w = 1 }
-        W.chatwin, W.active = W.root.win, W.root.win
+        restore(saved.tabs[1], reloading)
       end
       apply()
     end)

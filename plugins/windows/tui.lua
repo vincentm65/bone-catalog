@@ -187,10 +187,10 @@ function fe.rects()
   for _, l in ipairs(bone.ui.geometry().leaves) do by[l.name] = l end
   local out = {}
   for id in pairs(W.wins) do
-    local top, bottom = by["wm_bar:" .. id], 0
-    for _, e in ipairs(top and rows_of(id) or {}) do
-      local l = by[type(e) == "table" and e[1] or e]
-      if l then bottom = math.max(bottom, l.y + l.height) end
+    local top, bottom = nil, 0
+    for _, e in ipairs(rows_of(id)) do
+      local l = by[leaf_name(e)]
+      if l then top, bottom = top or l, math.max(bottom, l.y + l.height) end
     end
     if top then out[id] = { x = top.x, y = top.y, width = top.width, height = bottom - top.y } end
   end
@@ -262,6 +262,7 @@ connect()
 -- ---- the bar on each window ----------------------------------------------
 
 bar = function(id, ctx)
+  if W.named_by_tab() then return nil end
   local l = W.label(id)
   if not l then return {} end
   local mine = id == W.here()
@@ -326,7 +327,10 @@ local function tab_click(ev)
   if not r then return true end
   if r.plus then W.new_window("tab")
   elseif ev.button == "middle" then W.tab_go(r.tab) W.tab_close()
-  else W.tab_go(r.tab) end
+  else
+    W.tab_go(r.tab)
+    if ev.button == "right" then W.menu({ x = ev.x, y = ev.y + 1 }) end
+  end
   return true
 end
 

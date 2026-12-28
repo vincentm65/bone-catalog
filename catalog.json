@@ -1231,7 +1231,7 @@
     "name": "windows",
     "title": "Windows",
     "kind": "plugin",
-    "version": "1.12.0",
+    "version": "1.12.2",
     "description": "Tiled chat windows and tabs of layouts, in the terminal and the desktop app: several sessions on screen at once, split, resized, moved and focused with keys or the mouse",
     "min_bone_version": "3.0.3",
     "capabilities": [
@@ -1241,11 +1241,11 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "8ca0bc8ed7dbab79be70f6dc084eea10abeda3881603c63e7ecf7ac69dec5657"
+        "sha256": "ee8ed81d04ea89befddd65c26daa8cba67045d2e0c050a23ecb91a58350621ab"
       },
       {
         "path": "gui.lua",
-        "sha256": "d74d32e3d2734e59bfcbd71a10252eb77fa88520e49fa9c149e4f4969f568209"
+        "sha256": "9788e3f1e685be7496104127c4db3e79028aebd3228114d810f39db09bf188e6"
       },
       {
         "path": "lua/windows/drop.lua",
@@ -1253,15 +1253,15 @@
       },
       {
         "path": "lua/windows/tree.lua",
-        "sha256": "5083c92726fa9a5e9ae889cfa9c343c04b7e36de08ae65016212670325867952"
+        "sha256": "f3b1f91d42612394239244da0e71d89661722ea93d46603946bb488c4c9a5937"
       },
       {
         "path": "manifest.json",
-        "sha256": "d830132ce88a3a18146543eb83ec69bf785fe5e05ed4dfbfccd521994fd6b312"
+        "sha256": "f1302218e136be5f4765735211041ed7cf1785b22374c7edfe7f30e79308e151"
       },
       {
         "path": "tui.lua",
-        "sha256": "ab02072ffd6d29a5a8009fb0cf8bf94e09ccb13dd7a7fff1f6b4bedc873c37bb"
+        "sha256": "7be29fef1ec6d4e65d971e8aac7f6eefb97c099a0b75c7d2227985916b9a0313"
       }
     ],
     "recommended": true

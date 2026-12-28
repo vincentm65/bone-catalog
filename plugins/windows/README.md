@@ -19,13 +19,15 @@ line is also the divider, so nothing else sits between them. The focused
 window's name is in the accent color. A spinner before a name means
 that session is running; a `•` means a turn finished there since you last
 looked. At the end of the line, `⋯` opens the menu and `✕` closes the window.
+A window alone in its tab has no line: the tab already shows its name.
 
 ## The menu
 
-`⋯`, a right click on the line, `/win menu`, or `alt+w` alone for a moment all
-open the same menu: new windows, tabs, layouts, fill the screen, close and undo,
-each with its shortcut beside it. Click a row, press its key, or use the arrows
-and enter. Esc, a click outside, or back on a phone closes it.
+`⋯`, a right click on the line or on a tab (hold the tab on a phone),
+`/win menu`, or `alt+w` alone for a moment all open the same menu: new windows,
+tabs, layouts, fill the screen, close and undo, each with its shortcut beside
+it. Click a row, press its key, or use the arrows and enter. Esc, a click
+outside, or back on a phone closes it.
 
 A new window or tab asks what to show: a new chat, a terminal, or one of your chats.
 Esc there opens nothing. A chat that is already open is focused instead.
@@ -79,8 +81,8 @@ back.
 tab pages are. With two or more, a row of them sits over the windows: the
 number, the focused window's name, `·3` for three windows, a spinner or `•`
 for a running or unseen chat. A click shows a tab, a middle click closes it,
-`+` opens one. A row too long for the window keeps the shown tab in view, and in
-the desktop app it scrolls sideways. A terminal in a tab not shown is out of
+a right click opens the menu, `+` opens one. A row too long for the window
+keeps the shown tab in view, and in the desktop app it scrolls sideways. A terminal in a tab not shown is out of
 sight, its program still running; focusing it (ctrl+] or a click on its tab)
 shows its tab. Closing a tab's last window closes the tab. The tabs are saved
 and come back after a restart (their chats; terminals end with bone).
@@ -152,7 +154,9 @@ stops the program. Terminals are not saved with the windows.
 - The windows, their sizes and zoom state are saved, and come back at the next
   start, without their terminals. A Lua configuration reload keeps the current
   layout and reuses the existing chat buffers, including blank chats and their
-  unsent drafts. A failed reload leaves the old layout alone.
+  unsent drafts. A failed reload leaves the old layout alone. An update of this
+  plugin keeps the chat windows and the running terminals, each terminal then in
+  a tab of its own.
 - Buffer numbers are reused only within a Lua reload, never across restarts.
 - A session shows in one window at a time.
 - Zoom follows whichever window has the keyboard, including a panel revealed

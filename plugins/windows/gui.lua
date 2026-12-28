@@ -117,8 +117,8 @@ local function tab_at(x, y)
 end
 
 local function corner(id)
-  local r = bone.gui.rect("wm:bar:" .. id)
-  return r and { x = r.x + r.w - 4, y = r.y + r.h, right = true } or nil
+  local r = bone.gui.rect("wm:" .. id)
+  return r and { x = r.x + r.w - 4, y = r.y + (W.named_by_tab() and 0 or LINE), right = true } or nil
 end
 
 local function press(node, click)
@@ -269,12 +269,13 @@ local function draw(node, parent, ctx, width, height)
   local out
   if node.win then
     local id = node.win
-    local w, inner = W.wins[id], { width = width, height = math.max(0, height - LINE), cell = ctx.cell }
-    out = { id = "wm:" .. id, direction = "column", overflow = "hidden", bar(id, width) }
+    local line = W.named_by_tab() and 0 or LINE
+    local w, inner = W.wins[id], { width = width, height = math.max(0, height - line), cell = ctx.cell }
+    out = { id = "wm:" .. id, direction = "column", overflow = "hidden", line > 0 and bar(id, width) or nil }
     if w.panel then
-      out[2] = window.panel(w.panel, inner)
+      out[#out + 1] = window.panel(w.panel, inner)
     else
-      out[2] = window.column(inner, {
+      out[#out + 1] = window.column(inner, {
         chat = w.chat, width = width, header = false, on_focus = function() W.focus(id) end,
       })
     end
@@ -334,6 +335,11 @@ local function tab_bar()
     }
     tab.on_click = function() W.tab_go(i) end
     tab.on_middle = function() W.tab_go(i) W.tab_close() end
+    tab.on_secondary = function(pos)
+      local r = bone.gui.rect("wm:tab:" .. i)
+      W.tab_go(i)
+      W.menu(r and pos and { x = r.x + pos.x, y = r.y + pos.y })
+    end
     row[#row + 1] = tab
   end
   row[#row + 1] = {
