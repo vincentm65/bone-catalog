@@ -136,7 +136,7 @@ function M.answer(it)
   end
   if q.type == "number" then
     local n = tonumber(text)
-    if not n then
+    if not n or n ~= n or math.abs(n) == math.huge then
       return nil, "Type a number"
     end
     if q.min and n < q.min then

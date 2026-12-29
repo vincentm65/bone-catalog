@@ -3,7 +3,7 @@
     "name": "ask_user",
     "title": "Ask User",
     "kind": "plugin",
-    "version": "2.0.1",
+    "version": "2.0.2",
     "description": "Ask the user several questions, one at a time with a review before sending: confirm, number and date questions, a recommended option and defaults, Markdown or canvas previews of options",
     "min_bone_version": "3.0.15",
     "capabilities": [
@@ -26,7 +26,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "29dc181cc6d6a2b46b5c070674ba0939d100403517558f4afe4232d3e743c8aa"
+        "sha256": "677e71f20716660859b05e072a47aa998ab549ae62cf70b74b08f3e22fa00354"
       },
       {
         "path": "tui.lua",
@@ -34,7 +34,7 @@
       },
       {
         "path": "ui.lua",
-        "sha256": "1fb8b350c61754b843b7027ae0ee392f828c606209c607247c1fb4f656909f35"
+        "sha256": "821c27be2d81619a66d50496b2eba7d3622a842cbe256db37b8343f42d937258"
       }
     ],
     "recommended": true
@@ -851,7 +851,7 @@
     "name": "native-agents",
     "title": "Native Agents",
     "kind": "plugin",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "description": "Run chats through Claude Code, Codex or any ACP agent with their own agent loop and tools, while Bone keeps the transcript, its tools, approvals and subagents",
     "min_bone_version": "3.0.16",
     "capabilities": [
@@ -883,7 +883,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "33b406798886f004b677dcb3e262d27544ea4aada5cd5a6734a35c2693524c2e"
+        "sha256": "0d987bad8e1fe8f75fc5d38f39b22c7a357d168810cbe544c6f4c60656d3810a"
       },
       {
         "path": "runner.py",
@@ -893,6 +893,10 @@
         "path": "ui.lua",
         "sha256": "2087dc18f19ebf83cca2008c9252deb5a1e9f2ba2f543931294feec451041033"
       }
+    ],
+    "os": [
+      "linux",
+      "macos"
     ]
   },
   {
@@ -1088,9 +1092,9 @@
     "name": "skill",
     "title": "Skills",
     "kind": "plugin",
-    "version": "1.4.1",
+    "version": "1.4.2",
     "description": "Inject and load skills from configured directories",
-    "min_bone_version": "3.0.14",
+    "min_bone_version": "3.0.17",
     "capabilities": [
       "skill",
       "hook",
@@ -1107,7 +1111,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "6e5148196065ca8f72bea36cca3398fb5d4341cf49292afd8feb6f3295619967"
+        "sha256": "4985e230c5bcbee459222b9eb384ece8ff8f6d79521675280cca21eb0138a2a0"
       },
       {
         "path": "ui.lua",
