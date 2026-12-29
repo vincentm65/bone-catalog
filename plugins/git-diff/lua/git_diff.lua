@@ -3,6 +3,7 @@ local M = {}
 M.LARGE = 800
 M.PAIRS = 40
 M.WIDEST = 2000
+M.LISTED = 200
 
 local ESCAPES = { t = "\t", n = "\n", r = "\r", ["\\"] = "\\", ['"'] = '"' }
 
@@ -81,6 +82,116 @@ local function body(file, hunk, line)
   hunk.lines[row.at] = row
 end
 
+function M.before(a, b)
+  local at = 1
+  while true do
+    local x, y = a:find("/", at, true), b:find("/", at, true)
+    local p, q = a:sub(at, x and x - 1 or -1), b:sub(at, y and y - 1 or -1)
+    if p ~= q or not x or not y then
+      if (x ~= nil) ~= (y ~= nil) then return x ~= nil end
+      return p < q
+    end
+    at = x + 1
+  end
+end
+
+function M.tree(files, closed)
+  local root, rows = { dirs = {}, named = {}, files = {} }, {}
+  for _, file in ipairs(files) do
+    local node, path = root, ""
+    for name in file.path:gmatch("([^/]+)/") do
+      path = path .. name .. "/"
+      if not node.named[name] then
+        node.named[name] = { path = path, name = name, dirs = {}, named = {}, files = {}, count = 0 }
+        node.dirs[#node.dirs + 1] = node.named[name]
+      end
+      node = node.named[name]
+      node.count = node.count + 1
+    end
+    node.files[#node.files + 1] = file
+  end
+  local function add(node, depth)
+    for _, dir in ipairs(node.dirs) do
+      local label = dir.name
+      while #dir.files == 0 and #dir.dirs == 1 do
+        dir = dir.dirs[1]
+        label = label .. "/" .. dir.name
+      end
+      rows[#rows + 1] = { dir = dir.path, name = label, depth = depth, closed = closed[dir.path], count = dir.count }
+      if not closed[dir.path] then add(dir, depth + 1) end
+    end
+    for _, file in ipairs(node.files) do
+      rows[#rows + 1] = { file = file, name = file.path:match("[^/]+$") or file.path, depth = depth }
+    end
+  end
+  add(root, 0)
+  return rows
+end
+
+function M.tree_at(rows, path)
+  local best
+  for i, row in ipairs(rows) do
+    if row.file and row.file.path == path or row.dir == path then return i end
+    if row.closed and path:sub(1, #row.dir) == row.dir then best = i end
+  end
+  return best
+end
+
+local UNITS = { { 31536000, "y" }, { 2592000, "mo" }, { 604800, "w" }, { 86400, "d" }, { 3600, "h" }, { 60, "m" } }
+
+function M.age(at, now)
+  local gone = math.max(0, now - (tonumber(at) or now))
+  for _, unit in ipairs(UNITS) do
+    if gone >= unit[1] then return math.floor(gone / unit[1]) .. unit[2] .. " ago" end
+  end
+  return "just now"
+end
+
+function M.commits(text, info, name)
+  local items, own, old = {}, {}, {}
+  for line in text:gmatch("[^\n]+") do
+    local group, rev, short, at, author, subject = line:match("^(%a+)\t(%x+)\t(%x+)\t(%d+)\t([^\t]*)\t(.*)$")
+    if group then
+      local list = group == "new" and own or old
+      list[#list + 1] = { kind = "commit", key = rev, ref = rev, short = short, at = at, author = clean(author), subject = clean(subject) }
+    end
+  end
+  local count = tonumber(info.count) or 0
+  if count > 0 then
+    items[1] = { head = "Only on " .. name .. ", not in " .. info.base }
+    items[2] = { kind = "since", key = "since", base = info.base, count = count, edits = tonumber(info.edits) or 0 }
+    for _, item in ipairs(own) do items[#items + 1] = item end
+    if #own < count then items[#items + 1] = { head = (count - #own) .. " more not listed" } end
+  end
+  if #old > 0 then
+    if info.base then items[#items + 1] = { head = "Already in " .. info.base } end
+    for _, item in ipairs(old) do items[#items + 1] = item end
+    if #old >= M.LISTED then items[#items + 1] = { head = "Older commits are not listed" } end
+  end
+  return items
+end
+
+function M.branches(text)
+  local here, there, by, items = {}, {}, {}, {}
+  for line in text:gmatch("[^\n]+") do
+    local ref, mark, link, at, subject = line:match("^ref\t([^\t]+)\t([^\t]*)\t([^\t]*)\t(%d*)\t(.*)$")
+    if ref and link == "" then
+      local item = { kind = "branch", key = ref, ref = ref, name = ref:gsub("^refs/%a+/", ""), current = mark == "*", at = at,
+        subject = clean(subject) }
+      by[ref] = item
+      local list = ref:find("^refs/heads/") and here or there
+      if item.current then table.insert(list, 1, item) else list[#list + 1] = item end
+    end
+    local counted, behind, ahead = line:match("^count\t([^\t]+)\t(%d+)\t(%d+)$")
+    if counted and by[counted] then by[counted].behind, by[counted].ahead = tonumber(behind), tonumber(ahead) end
+  end
+  for _, part in ipairs({ { "On this computer", here }, { "On the remote, as of the last fetch", there } }) do
+    if #part[2] > 0 then items[#items + 1] = { head = part[1] } end
+    for _, item in ipairs(part[2]) do items[#items + 1] = item end
+  end
+  return items
+end
+
 function M.parse(patch)
   local files, file, hunk = {}, nil, nil
   if patch ~= "" and patch:sub(-1) ~= "\n" then patch = patch .. "\n" end
@@ -116,7 +227,7 @@ function M.parse(patch)
     f.large = f.added + f.deleted > M.LARGE
     for _, h in ipairs(f.hunks) do pair(h) end
   end
-  table.sort(files, function(a, b) return a.path < b.path end)
+  table.sort(files, function(a, b) return M.before(a.path, b.path) end)
   return files
 end
 

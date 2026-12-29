@@ -1,11 +1,19 @@
+local model = require("git_diff")
 local paint = require("git_diff_paint")
 
 local M = {}
 
-local HINTS = { "n/p change", "[/] file", "v reviewed", "a ask", "enter fold", "f files", "s scope", "w wide", "q close" }
+local HEAD, NARROW = 3, 80
 local STATUS = { new = "new", deleted = "deleted", renamed = "moved", conflict = "conflict" }
+local ON = { Normal = "GitDiffBar", Dim = "GitDiffBarDim", Accent = "GitDiffBarAccent", Success = "GitDiffBarAdd",
+  ErrorMsg = "GitDiffBarDelete" }
 
 local width_of = bone.text.width
+
+local function spot(s, line, from, to, run, text)
+  s.spots[line] = s.spots[line] or {}
+  table.insert(s.spots[line], { from = from, to = to, run = run, text = text })
+end
 
 local function spread(left, right, width, group)
   local used = 0
@@ -65,24 +73,24 @@ local function code_lines(row, width)
   return out
 end
 
-local function lines_of(s, i, width)
+local function lines_of(s, v, i, width)
   local key = width .. ":" .. paint.version
-  if not s.lines or s.lines.key ~= key then s.lines = { key = key } end
-  if s.lines[i] then return s.lines[i] end
-  local row, out = s.rows[i], nil
+  if not v.lines or v.lines.key ~= key then v.lines = { key = key } end
+  if v.lines[i] then return v.lines[i] end
+  local row, out = v.rows[i], nil
   if row.kind == "file" then
     out = { file_line(s, row.file, row.folded, width) }
   elseif row.kind == "line" then
     out = code_lines(row, width)
   elseif row.kind == "gap" then
     out = { bone.text.clip({ { " ", "Dim" }, { string.rep(" ", row.file.digits + 1) .. "⋯ " .. row.count
-      .. (row.count == 1 and " line" or " lines") .. (row.context ~= "" and "  " .. row.context or ""), "Dim" } }, width) }
+      .. (row.count == 1 and " unchanged line" or " unchanged lines") .. (row.context ~= "" and "  " .. row.context or ""), "Dim" } }, width) }
   elseif row.kind == "note" then
     out = { { { " ", "Dim" }, { "  " .. row.text, "Dim" } } }
   else
     out = { { { " ", "Normal" } } }
   end
-  s.lines[i] = out
+  v.lines[i] = out
   return out
 end
 
@@ -94,51 +102,188 @@ local function marked(line, on, row)
   return out
 end
 
-local function head(s, width)
-  local left, at = {}, 1
-  s.tabs = {}
-  for i, name in ipairs(s.scopes) do
-    local label = " " .. name .. " "
-    left[#left + 1] = { label, i == s.scope and "GitDiffBar" or "Dim" }
-    s.tabs[i] = { at, at + width_of(label) - 1 }
-    at = at + width_of(label)
-  end
-  local done = 0
-  for _, file in ipairs(s.files) do if s.reviewed(file) then done = done + 1 end end
-  local right = {}
-  if #s.files > 0 then
-    local count = done > 0 and (done .. "/" .. #s.files .. " reviewed ") or (#s.files .. (#s.files == 1 and " file " or " files "))
-    if width >= at + width_of(count) + 14 then right[1] = { count, "Dim" } end
-    right[#right + 1] = { "+" .. s.added .. " ", "Success" }
-    right[#right + 1] = { "−" .. s.deleted .. " ", "ErrorMsg" }
-  end
-  local room = width - at - 2
-  for _, span in ipairs(right) do room = room - width_of(span[1]) end
-  s.where_below = s.where and width_of(s.where) > room
-  if s.where and not s.where_below then table.insert(right, 1, { s.where .. "  ", "Normal" }) end
-  return spread(left, right, width, "Normal")
+local function wide(items)
+  local n = 0
+  for _, item in ipairs(items) do for _, span in ipairs(item) do n = n + width_of(span[1]) end end
+  return n
 end
 
-local function foot(s, width)
-  local text = #s.stops > 0 and (" " .. s.at .. " of " .. #s.stops) or " "
-  if s.where_below and not s.notice then
-    text = text .. (text ~= " " and " · " or "") .. shorten(s.where, math.max(8, math.floor(width / 2)))
+local function bar(s, line, left, right, width, keep_left)
+  while wide(left) + wide(right) > width do
+    if #right > 0 and (keep_left or #left < 2) then table.remove(right, 1)
+    elseif #left > 1 then table.remove(left)
+    else break end
   end
-  local out = { { text, "Normal" } }
-  local used = width_of(text)
-  local hints = s.notice and { s.notice } or #s.stops > 0 and HINTS or { "r refresh", "s scope", "q close" }
-  for _, hint in ipairs(hints) do
-    local part = (used > 1 and " · " or "") .. hint
-    if used + width_of(part) > width and not s.notice then break end
-    out[#out + 1] = { part, s.notice and "WarningMsg" or "Dim" }
-    used = used + width_of(part)
+  local out, at = {}, 1
+  local function put(items)
+    for _, item in ipairs(items) do
+      local from = at
+      for _, span in ipairs(item) do out[#out + 1], at = span, at + width_of(span[1]) end
+      if item.run then spot(s, line, from, at - 1, item.run) end
+    end
   end
+  local gap = math.max(0, width - wide(left) - wide(right))
+  put(left)
+  out[#out + 1], at = { string.rep(" ", gap), "Normal" }, at + gap
+  put(right)
   return bone.text.clip(out, width)
 end
 
-local function place(s, width, room)
-  local rows = s.rows
-  local function height(i) return #lines_of(s, i, width) end
+local function button(key, label, run)
+  return { run = run, { " " .. key, "Accent" }, { " " .. label .. " ", "Normal" } }
+end
+
+local function tabs(s, width)
+  local left = {}
+  for i, name in ipairs(s.tabs) do
+    local on = i == s.view.tab
+    left[i] = { run = function() s.act.tab(i) end, { " " .. i, on and "GitDiffBarAccent" or "Accent" },
+      { " " .. name .. " ", on and "GitDiffBar" or "Dim" } }
+  end
+  return bar(s, 1, left, { { { s.branch and "on " .. shorten(s.branch, 30) .. " " or "", "Dim" } },
+    button("?", "Help", s.act.help), { run = s.act.close, { " ✕ ", "Normal" } } }, width, true)
+end
+
+local function context(s, v, width)
+  local left, right = {}, {}
+  if #v.files > 0 then
+    local done = 0
+    for _, file in ipairs(v.files) do if s.reviewed(file) then done = done + 1 end end
+    right[1] = { { done > 0 and (done .. "/" .. #v.files .. " reviewed ") or #v.files .. (#v.files == 1 and " file " or " files "), "Dim" } }
+    right[2] = { { "+" .. v.added .. " ", "Success" }, { "−" .. v.deleted .. " ", "ErrorMsg" } }
+  end
+  if v.tab == 1 then
+    left[1] = { { " s", "Accent" } }
+    for i in ipairs(s.scopes) do
+      local on = i == s.scope
+      left[i + 1] = { run = function() s.act.scope(i) end, { on and " ● " or " ○ ", on and "Accent" or "Dim" }, { s.scope_label(i), on and "Normal" or "Dim" } }
+    end
+    return bar(s, 2, left, right, width, true)
+  end
+  if v.parent then left[1] = { run = s.act.back, { " ‹ Back ", "Accent" } } end
+  local title = bone.text.clip({ { " " .. s.title(v), "Normal" } }, math.max(8, width - wide(left) - wide(right) - 1))
+  left[#left + 1] = title
+  return bar(s, 2, left, right, width, true)
+end
+
+local function tools(s, v, width)
+  local act, left, right = s.act, {}, {}
+  if v.listed and #v.items > 0 then
+    left = { button("enter", "Open", act.enter), button("/", "Find", act.find), button("a", "Ask", act.ask), button("w", s.wide and "Narrow" or "Wide", act.wide) }
+    right = { { { s.counter(v) .. " ", "Dim" } } }
+  elseif #v.stops > 0 then
+    local file = v.stops[v.at].file
+    left = { button("c", s.any_open() and "Collapse all" or "Expand all", act.fold_all),
+      button("f", s.tree_width > 0 and "Hide files" or "Show files", act.tree),
+      button("v", s.reviewed(file) and "Unmark reviewed" or "Mark reviewed", function() act.review(file) end),
+      button("a", "Ask", act.ask), button("/", "Find file", act.find), button("w", s.wide and "Narrow" or "Wide", act.wide) }
+    local seen = v.shown
+    local place = not seen and "" or seen.from == 1 and seen.to == #v.rows and "" or seen.to == #v.rows and " · 100%"
+      or " · " .. math.floor((seen.from - 1) * 100 / #v.rows) .. "%"
+    right = { { { s.counter(v) .. place .. " ", "Dim" } } }
+  else
+    left = { button("r", "Read again", act.refresh) }
+  end
+  return bar(s, HEAD, left, right, width)
+end
+
+local function foot(s, v, width, focused)
+  if not focused then return bone.text.clip({ { " Typing goes to the prompt · ctrl+d to come back", "Accent" } }, width) end
+  if v.notice then return bone.text.clip({ { " " .. v.notice, "WarningMsg" } }, width) end
+  local back = v.parent and "esc back" or "esc to the prompt"
+  local hints = s.help and { "esc close help" }
+    or v.listed and { "↑↓ move", "enter open", back, "q close" }
+    or #v.stops == 0 and { "1/2/3 switch page", back, "q close" }
+    or v.side == "tree" and { "↑↓ pick a file", "enter open", "←→ close/open folder", "esc to the diff" }
+    or { "↑↓ scroll", "n/p change", back, "]/[ file", "tab to the files", "enter collapse", "q close" }
+  local text = ""
+  for i, hint in ipairs(hints) do
+    local more = (i > 1 and " · " or " ") .. hint
+    if width_of(text .. more) > width then break end
+    text = text .. more
+  end
+  return { { text, "Dim" } }
+end
+
+local function entry(left, right, width, on, strong)
+  local used = 1
+  for _, span in ipairs(right) do used = used + width_of(span[1]) end
+  local first, last = { { on and strong and "▌" or " ", on and "GitDiffBarAccent" or "Normal" } }, {}
+  for _, span in ipairs(bone.text.clip(left, math.max(4, width - used))) do
+    first[#first + 1] = { span[1], on and ON[span[2]] or span[2] }
+  end
+  for _, span in ipairs(right) do last[#last + 1] = { span[1], on and ON[span[2]] or span[2] } end
+  return spread(first, last, width, on and "GitDiffBar" or "Normal")
+end
+
+local function window(top, count, room, at)
+  if at then top = math.max(at - room + 1, math.min(top, at == 2 and 1 or at)) end
+  return math.max(1, math.min(top, count - room + 1))
+end
+
+local function listing(s, v, width, room)
+  local out, now = {}, os.time()
+  v.top = window(v.top, #v.items, room, v.want and v.at)
+  v.want = nil
+  for i = v.top, math.min(#v.items, v.top + room - 1) do
+    local item, left, right = v.items[i], nil, {}
+    if item.head then
+      out[#out + 1] = bone.text.clip({ { " " .. item.head, "Dim" } }, width)
+    else
+      if item.kind == "commit" then
+        left = { { " " .. item.short .. "  ", "Accent" }, { item.subject, "Normal" } }
+        if width >= 70 then right[1] = { "  " .. item.author, "Dim" } end
+      elseif item.kind == "since" then
+        left = { { " " .. s.together(item), "Normal" } }
+      else
+        left = { { item.current and " ● " or "   ", "Accent" }, { item.name, "Normal" }, { item.current and "  you are here" or "", "Dim" },
+          { width >= 90 and "  " .. item.subject or "", "Dim" } }
+        if (item.ahead or 0) > 0 then right[#right + 1] = { "  " .. item.ahead .. " ahead", "Success" } end
+        if (item.behind or 0) > 0 then right[#right + 1] = { "  " .. item.behind .. " behind", "Dim" } end
+      end
+      if item.at then right[#right + 1] = { "  " .. model.age(item.at, now) .. " ", "Dim" } end
+      out[#out + 1] = entry(left, right, width, i == v.at, true)
+      spot(s, HEAD + #out, 1, width, function()
+        v.at = i
+        s.act.open(item)
+      end)
+    end
+  end
+  return out
+end
+
+local function tree(s, v, width, room)
+  local out, stop = {}, v.stops[v.at]
+  local rows = model.tree(v.files, v.closed)
+  local at = model.tree_at(rows, v.side == "tree" and v.pick or stop.file.path) or 1
+  if v.tree_seen ~= at then v.tree_want, v.tree_seen = true, at end
+  v.tree_top = window(v.tree_top, #rows, room, v.tree_want and at)
+  v.tree_want = nil
+  for i = v.tree_top, math.min(#rows, v.tree_top + room - 1) do
+    local row, right = rows[i], {}
+    local pad = string.rep("  ", row.depth)
+    local left = { { pad .. (row.dir and (row.closed and "▸ " or "▾ ") or "  "), "Dim" }, { row.name:gsub("%c", " ") .. (row.dir and "/" or ""), row.dir and "Dim" or "Normal" } }
+    if row.closed then
+      right[1] = { " " .. row.count .. (row.count == 1 and " file " or " files "), "Dim" }
+    elseif row.file then
+      local file, counts = row.file, {}
+      if width >= 60 and STATUS[file.status] then counts[1] = { "  " .. STATUS[file.status], "Dim" } end
+      if file.added > 0 then counts[#counts + 1] = { " +" .. file.added, "Success" } end
+      if file.deleted > 0 then counts[#counts + 1] = { " −" .. file.deleted, "ErrorMsg" } end
+      if wide({ left, counts }) + 4 <= width then right = counts end
+      right[#right + 1] = { s.reviewed(file) and " ✓ " or " ", "Success" }
+    end
+    out[#out + 1] = entry(left, right, width, i == at, v.side == "tree")
+    spot(s, HEAD + #out, 1, width, function()
+      if row.dir then s.act.dir(row.dir) else s.act.open_file(row.file) end
+    end)
+  end
+  return out
+end
+
+local function place(s, v, width, room)
+  local rows = v.rows
+  local function height(i) return #lines_of(s, v, i, width) end
   local function back(from, limit, stay)
     local top, used = from, 0
     while top > 1 and not (stay and rows[top].kind == "file") do
@@ -148,87 +293,152 @@ local function place(s, width, room)
     end
     return top
   end
-  local stop = s.stops[s.at]
-  if s.want and stop then
-    local seen = s.shown
-    if not seen or seen.width ~= width or seen.top ~= s.top or stop.first < seen.from or stop.last > seen.to then
-      s.top = back(stop.first, math.floor(room / 4), true)
+  local stop = v.stops[v.at]
+  if v.want == "top" and stop then
+    v.top = stop.file.row
+  elseif v.want and stop then
+    local seen = v.shown
+    if not seen or seen.width ~= width or seen.top ~= v.top or stop.first < seen.from or stop.last > seen.to then
+      v.top = back(stop.first, math.floor(room / 4), true)
     end
   end
   local last = back(#rows, room - 1 - height(#rows))
-  s.top = math.max(1, math.min(s.top, last))
-  local sticky = rows[s.top].kind ~= "file"
-  local used, to = sticky and 1 or 0, s.top - 1
+  v.top = math.max(1, math.min(v.top, last))
+  local sticky = rows[v.top].kind ~= "file"
+  local used, to = sticky and 1 or 0, v.top - 1
   while rows[to + 1] and used + height(to + 1) <= room do
     to = to + 1
     used = used + height(to)
   end
-  s.shown = { from = s.top, to = to, top = s.top, width = width }
-  if not s.want and s.scrolled and stop and (stop.last < s.top or stop.first > to) then
-    for i, other in ipairs(s.stops) do
-      s.at = i
-      if other.last >= s.top then break end
+  v.shown = { from = v.top, to = to, top = v.top, width = width, room = room }
+  if not v.want and v.scrolled == 1 and v.top > 1 and to == #rows then
+    v.at = #v.stops
+  elseif not v.want and v.scrolled and stop and (stop.last < v.top or stop.first > to) then
+    for i, other in ipairs(v.stops) do
+      v.at = i
+      if other.last >= v.top then break end
     end
   end
-  s.want, s.scrolled = nil, nil
+  v.want, v.scrolled = nil, nil
   return sticky
+end
+
+local function diff(s, v, from, width, room)
+  local out = {}
+  local sticky = place(s, v, width, room)
+  local stop = v.stops[v.at]
+  if sticky then
+    local file = v.rows[v.top].file
+    out[1] = file_line(s, file, false, width)
+    spot(s, HEAD + 1, from, from + width, function() s.act.fold(file) end)
+  end
+  for i = v.top, #v.rows do
+    local row = v.rows[i]
+    for _, line in ipairs(lines_of(s, v, i, width)) do
+      if #out >= room then return out end
+      out[#out + 1] = marked(line, stop and i >= stop.first and i <= stop.last, row)
+      if row.kind == "file" then
+        spot(s, HEAD + #out, from, from + width, function() s.act.fold(row.file) end)
+      elseif row.stop then
+        spot(s, HEAD + #out, from, from + width, function() s.act.pick(row.stop) end, true)
+      end
+    end
+  end
+  return out
+end
+
+local function help(s, width)
+  local out = { "" }
+  for _, key in ipairs(s.keys) do
+    local name = " " .. key[1] .. string.rep(" ", 10 - width_of(key[1]))
+    for i, line in ipairs(bone.text.wrap({ { key[2], "Normal" } }, math.max(10, width - 13))) do
+      table.insert(line, 1, { i == 1 and name or string.rep(" ", 11), "Accent" })
+      out[#out + 1] = line
+    end
+  end
+  return out
+end
+
+local function beside(left, right, width, room)
+  local out = {}
+  for i = 1, room do
+    local side, main = left[i] or { { string.rep(" ", width), "Normal" } }, right[i] or {}
+    local copy = main.copy
+    local line = { copy = { skip = width + 1 + (copy and copy.skip or 0), lead = copy and copy.lead or "", join = copy and copy.join } }
+    for _, span in ipairs(side) do line[#line + 1] = span end
+    line[#line + 1] = { "│", "WinSeparator" }
+    for _, span in ipairs(main) do line[#line + 1] = span end
+    out[i] = line
+  end
+  return out
 end
 
 function M.render(s, ctx)
   paint.sync()
-  local width, height = math.max(12, ctx.width), math.max(3, ctx.height)
-  local out = { head(s, width) }
-  s.map, s.page = { { tabs = true } }, math.max(1, height - 4)
-  if #s.rows == 0 then
-    out[2] = ""
-    for _, line in ipairs(bone.text.wrap({ { s.message or "", s.failed and "ErrorMsg" or "Dim" } }, width - 2, { first = " " })) do
-      if #out < height - 1 then out[#out + 1] = line end
+  local v, width, height = s.view, math.max(20, ctx.width), math.max(HEAD + 3, ctx.height)
+  local room, body = height - HEAD - 1, nil
+  s.spots, s.page, s.narrow, s.tree_width = {}, math.max(1, room - 2), width < NARROW, 0
+  if s.help then
+    body = help(s, width)
+  elseif v.listed and #v.items > 0 then
+    body = listing(s, v, width, room)
+  elseif #v.rows == 0 then
+    body = { "" }
+    for _, line in ipairs(bone.text.wrap({ { v.message or "", v.failed and "ErrorMsg" or "Dim" } }, width - 2, { first = " " })) do
+      body[#body + 1] = line
     end
+  elseif s.narrow and v.side == "tree" then
+    s.tree_width = width
+    body = tree(s, v, width, room)
+  elseif s.narrow or s.tree_hidden then
+    body = diff(s, v, 1, width, room)
   else
-    local sticky = place(s, width, height - 2)
-    local stop = s.stops[s.at]
-    if sticky then
-      local file = s.rows[s.top].file
-      out[2], s.map[2] = file_line(s, file, false, width), { row = file.row }
-    end
-    for i = s.top, #s.rows do
-      for _, line in ipairs(lines_of(s, i, width)) do
-        if #out >= height - 1 then break end
-        out[#out + 1] = marked(line, stop and i >= stop.first and i <= stop.last, s.rows[i])
-        s.map[#out] = { row = i }
-      end
-      if #out >= height - 1 then break end
-    end
+    s.tree_width = math.max(24, math.min(38, math.floor(width * 0.3)))
+    local main = diff(s, v, s.tree_width + 2, width - s.tree_width - 1, room)
+    body = beside(tree(s, v, s.tree_width, room), main, s.tree_width, room)
   end
-  while #out < height - 1 do out[#out + 1] = "" end
-  out[height] = foot(s, width)
+  local out = { tabs(s, width), context(s, v, width), tools(s, v, width) }
+  for i = 1, room do out[HEAD + i] = body[i] or "" end
+  out[height] = foot(s, v, width, ctx.focused)
   return out
 end
 
 function M.scroll(s, how, by)
-  if how == "top" then s.top = 1
-  elseif how == "end" then s.top = #s.rows
-  else s.top = math.max(1, s.top + by * (how == "page" and s.page or 1)) end
-  s.scrolled, s.want = true, nil
+  local v = s.view
+  if how == "top" then v.top = 1
+  elseif how == "end" then v.top = math.max(1, #v.rows)
+  else v.top = math.max(1, v.top + by * (how == "page" and s.page or 1)) end
+  v.scrolled, v.want = by or how == "end" and 1 or -1, nil
+  if v.scrolled > 0 then v.scrolled = 1 end
 end
 
-function M.top(s) return s.top end
+function M.follow(s)
+  local v = s.view
+  if v.scrolled and v.shown then place(s, v, v.shown.width, v.shown.room) end
+end
 
-function M.keep(s, top) s.top = top end
+function M.wheel(s, col, by)
+  local v = s.view
+  if s.help then return end
+  if v.listed then
+    v.top = v.top + by
+  elseif col <= (s.tree_width or 0) then
+    v.tree_top = v.tree_top + by
+  else
+    M.scroll(s, "line", by)
+  end
+end
+
+function M.top(s) return s.view.top end
+
+function M.keep(s, top) s.view.top = top end
 
 function M.redraw() bone.ui.refresh_in(0) end
 
-function M.press(s, ev, info)
-  local spot = s.map and s.map[tonumber(ev.panel_line) or 0]
-  if not spot then return nil end
-  if spot.tabs then
-    local col = ev.x and info.col and ev.x - info.col + 1 or ev.col or 0
-    for i, tab in ipairs(s.tabs) do
-      if col >= tab[1] and col <= tab[2] then return "scope", i end
-    end
-    return nil
+function M.spot(s, line, col)
+  for _, spot in ipairs(s.spots and s.spots[line] or {}) do
+    if col >= spot.from and col <= spot.to then return spot end
   end
-  return "row", spot.row
 end
 
 return M

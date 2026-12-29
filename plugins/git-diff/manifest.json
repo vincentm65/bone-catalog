@@ -1,1 +1,1 @@
-{"title":"Git Diff","version":"2.0.0","description":"Review every change in this folder beside the chat: step through changes, mark files reviewed, and ask about a change","min_bone_version":"3.0.12","capabilities":["command","ui","system"]}
+{"title":"Git Diff","version":"2.1.0","description":"Look through uncommitted changes, commits and branches beside the chat: a file tree, one scrolling diff, files marked reviewed, and any change put in the prompt","min_bone_version":"3.0.12","capabilities":["command","ui","system"]}

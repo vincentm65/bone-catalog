@@ -47,6 +47,14 @@ rows = diff.layout(diff.parse("diff --git a/a b/a\nBinary files a/a and b/a diff
 eq(rows[2].text, "Binary file, not shown")
 eq(diff.parse("diff --git a/a b/a\n@@ -0,0 +1,801 @@\n" .. ("+x\n"):rep(801))[1].large, true)
 
+eq(diff.before("b/a", "a"), true, "folders before files"); eq(diff.before("a/b", "a/c"), true); eq(diff.before("a", "a"), false)
+local files = { { path = "a/b/one" }, { path = "a/b/two" }, { path = "top" } }
+local tree = diff.tree(files, {})
+eq(#tree, 4); eq(tree[1].name, "a/b"); eq(tree[1].dir, "a/b/"); eq(tree[2].depth, 1); eq(tree[4].name, "top")
+tree = diff.tree(files, { ["a/b/"] = true })
+eq(#tree, 2); eq(tree[1].count, 2); eq(diff.tree_at(tree, "a/b/two"), 1, "a file in a closed folder")
+eq(diff.age(100, 100), "just now"); eq(diff.age(0, 7200), "2h ago"); eq(diff.age(0, 86400 * 3), "3d ago")
+
 local function quote(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
 local root = os.tmpname()
 os.remove(root)
@@ -67,6 +75,7 @@ local function shell(cmd)
   return read(root .. "-out")
 end
 
+local focus
 local session = { cwd = root, session_id = "one" }
 local commands, events, jobs, timers, notices, keys, inserted, shutdown, panel = {}, {}, {}, {}, {}, {}, "", nil, nil
 bone = {
@@ -91,12 +100,13 @@ bone = {
     markdown = function() error("no colors here") end,
     refresh_in = function() end,
     select = function(items, opts) opts.on_choice(items[#items]) end,
-    panel = { focus = function() end, open = function(spec)
+    panel = { focus = function(id) focus = id end, focused = function() return focus end, open = function(spec)
       panel = { spec = spec, opened = true }
       function panel:is_open() return self.opened end
       function panel:update(value) self.size = value.size end
       function panel:info() return {} end
-      function panel:focus() end
+      function panel:focus() focus = "git-diff" end
+      panel:focus()
       function panel:close()
         self.opened = false
         self.spec.on_close()
@@ -123,9 +133,9 @@ local function finish()
     .. " 2>" .. quote(root .. "-err") .. "; echo $? >" .. quote(root .. "-code"))
   ended(job, { state = "exited", code = tonumber(read(root .. "-code")), stdout = read(root .. "-out"), stderr = read(root .. "-err") })
 end
-local function screen()
+local function screen(height)
   local out = {}
-  for i, line in ipairs(panel.spec.render({ width = 100, height = 40 })) do
+  for i, line in ipairs(panel.spec.render({ width = 100, height = height or 40, focused = focus == "git-diff" })) do
     local text = ""
     for _, span in ipairs(type(line) == "table" and line or { { line } }) do text = text .. span[1] end
     out[i] = text
@@ -146,7 +156,7 @@ end
 dofile("plugins/git-diff/ui.lua")
 eq(keys["ctrl+d"], "/diff")
 commands.diff({ args = "" })
-eq(panel.spec.size, 0.4); assert(shows("Reading changes"))
+eq(panel.spec.size, 0.4); assert(shows("Reading from Git"))
 finish(); assert(shows("not in a Git repository"))
 
 shell("git init -q; git config user.email test@example.invalid; git config user.name Test")
@@ -168,23 +178,38 @@ finish(); assert(shows("before") and shows("unstaged") and shows("fresh"))
 press("s"); finish(); assert(shows("staged") and shows("unstaged") and shows("fresh") and not shows("before"))
 press("s"); finish(); assert(shows("before") and not shows("unstaged") and not shows("fresh"))
 shell("git branch -m trunk")
-press("s"); finish(); assert(shows("No main branch to compare with") and shows("trunk"))
+press("2"); finish(); assert(shows("Commits on trunk") and shows("initial") and not shows("Only on"))
 shell("git branch -m main; git stash -q; git checkout -qb topic")
 write(root .. "/committed", "on the branch\n")
 shell("git add committed; git commit -qm work")
 local clean = state()
-press("r"); finish(); assert(shows("topic vs main") and shows("on the branch") and shows("fresh"))
+press("r"); finish()
+assert(shows("Only on topic, not in main") and shows("Whole branch in one diff: 1 commit and 1 uncommitted file") and shows("Already in main"))
+press("g"); press("enter"); finish()
+assert(shows("Everything on topic since main") and shows("on the branch") and shows("fresh"))
 eq(state(), clean, "the repository after a branch read")
 shell("git update-ref refs/remotes/origin/main HEAD")
-press("r"); finish(); assert(shows("topic vs origin/main") and not shows("on the branch"), "the closest main branch")
-shell("git checkout -q main; git update-ref -d refs/remotes/origin/main")
-press("r"); finish(); assert(shows("No main branch to compare with"))
-shell("git update-ref refs/remotes/origin/main HEAD; git add 'new file'; git commit -qm more")
-press("r"); finish(); assert(shows("main vs origin/main") and shows("fresh"), "commits not pushed")
+press("r"); finish(); assert(shows("since origin/main") and not shows("on the branch"), "the closest main branch")
+press("esc"); finish(); assert(shows("Already in origin/main") and not shows("Only on"))
+press("g"); press("enter"); eq(last().opts.env.KIND, "commit"); finish()
+assert(shows("‹ Back") and shows("work · Test") and shows("on the branch") and not shows("fresh"))
+press("a"); assert(inserted:find("^committed:1 in commit %x+ $"), inserted)
+inserted = ""
+press("esc"); finish(); assert(shows("Commits on topic"))
+press("3"); finish()
+assert(shows("● topic") and shows("you are here") and shows("1 ahead") and shows("origin/main") and shows("compared with main"))
+press("down"); press("enter"); eq(last().opts.env.REF, "refs/heads/main"); finish()
+assert(shows("Commits on main") and shows("initial"))
+press("left"); finish(); assert(shows("compared with main"))
+press("a"); eq(inserted, "branch main ")
+inserted = ""
+press("?"); assert(shows("next, previous change") and not shows("you are here"))
+press("esc"); assert(shows("you are here"), "esc closes only the help")
 shell("git checkout -q --detach")
-press("r"); finish(); assert(shows("detached at"))
-shell("git checkout -q main; git reset -q HEAD~1; git stash pop -q --index")
-press("s"); finish(); assert(shows("main") and not shows(" vs "))
+press("r"); finish(); assert(shows("on detached at"))
+shell("git checkout -q main; git update-ref -d refs/remotes/origin/main; git stash pop -q --index")
+press("1"); finish(); assert(shows("● Staged"), "the scope is kept")
+press("s"); finish(); assert(shows("● All") and shows("on main"))
 
 press("g"); press("p"); press("p")
 eq(notices[#notices], "That was the first change")
@@ -193,11 +218,15 @@ press("a"); eq(inserted, "tracked:1 ", "the next file's change")
 write(root .. "/new file", "fresher\n")
 press("r"); finish(); assert(shows("fresher") and shows("2 files"), "a reviewed file that changed opens again")
 press("z"); assert(shows("▸ new file") and shows("▸ tracked"))
-eq(click(line_of("new file")), true); assert(shows("▾ new file") and shows("▸ tracked"))
-press("z"); press("z"); press("f"); press("a"); eq(inserted, "tracked:1 tracked:1 ")
+eq(click(line_of("▸ new file"), 40), true); assert(shows("▾ new file") and shows("▸ tracked"))
+press("z"); press("z"); press("/"); press("a"); eq(inserted, "tracked:1 tracked:1 ")
 press("w"); eq(panel.size, 0.85); press("w"); eq(panel.size, 0.4)
-eq(click(1, 8), true); eq(last().opts.env.SCOPE, "2"); finish()
-press("s"); press("s"); press("s"); finish(); eq(last().opts.env.SCOPE, "1")
+eq(click(2, 12), true); eq(last().opts.env.KIND, "unstaged"); finish()
+press("s"); press("s"); finish(); eq(last().opts.env.KIND, "all")
+eq(click(1, 20), true); finish(); assert(shows("Commits on main"))
+eq(click(line_of("initial"), 14), true); finish(); assert(shows("‹ Back"))
+eq(click(2, 4), true); finish(); assert(shows("Commits on main"))
+eq(click(1, 3), true); finish()
 
 local count = #jobs
 events["turn/finished"]({ session_id = "other" }); eq(#timers, 0)
@@ -221,6 +250,43 @@ press("r"); ended(last(), { state = "exited", code = 0, truncated = true })
 ended(last(), { state = "exited", code = 0, truncated = true }); assert(shows("over 4 MB"))
 
 press("r")
+local long = "root /x\n"
+for i = 1, 30 do
+  long = long .. ("diff --git a/d%02d/f b/d%02d/f\n@@ -0,0 +1,40 @@\n"):format(i, i)
+  for n = 1, 40 do long = long .. "+line " .. n .. " of " .. i .. "\n" end
+end
+ended(last(), { state = "exited", code = 0, stdout = long })
+local function wheel(way, col) return events.mouse({ panel = "git-diff", action = "wheel", button = way, panel_line = 8, col = col }) end
+local function at(line, text)
+  local _, out = screen(20)
+  assert(out[line]:find(text, 1, true), "line " .. line .. ": " .. out[line])
+end
+at(5, "line 1 of 1"); at(4, "d01/")
+for _ = 1, 5 do eq(wheel("down", 60), true) end
+at(5, "line 15 of 1"); at(4, "d01/f"); at(4, "d01/")
+wheel("up", 60); at(5, "line 12 of 1")
+wheel("down", 5); at(5, "d03/"); at(5, "line 12 of 1")
+press("tab"); press("down"); press("down"); at(4, "▾ d02/f")
+press("enter"); press("tab"); press("left"); press("left"); assert(shows("▸ d02/"), "a closed folder")
+press("right"); assert(shows("▾ d02/"))
+press("f"); assert(shows("Show files") and not shows("▾ d02/ ")); press("f"); assert(shows("Hide files"))
+press("esc"); press("end"); screen(); assert(shows("line 40 of 30") and shows("100%"))
+press("c"); assert(shows("Expand all") and not shows("line 40 of 30"))
+press("c"); assert(shows("Collapse all"))
+press("g"); screen(20)
+for _ = 1, 500 do wheel("down", 60) end
+assert(shows("change 30 of 30 · 100%"), "the last change at the end")
+press("c"); assert(shows("file 30 of 30"), "collapsed files are counted as files"); press("c")
+press("esc"); assert(shows("Typing goes to the prompt"))
+commands.diff({ args = "" }); eq(panel:is_open(), true, "ctrl+d comes back from the prompt"); assert(not shows("Typing goes to the prompt"))
+press("c"); press("g"); press("enter"); assert(shows("Expand all"), "one open file does not turn it into Collapse all")
+press("c"); assert(shows("Collapse all") and shows("change 1 of 30"))
+press("end"); press("g"); press("n"); assert(shows("change 2 of 30"), "keys pressed before the next draw")
+press("g"); screen(20)
+for _ = 1, 20 do wheel("down", 60) end
+press("n"); assert(shows("change 3 of 30"), "the next change after a scroll that is not drawn yet")
+
+press("r")
 local closed = last()
 press("q"); eq(closed.cancelled, true); eq(panel:is_open(), false)
 ended(closed, { state = "exited", code = 0, stdout = "" })
@@ -228,4 +294,4 @@ bone.ui.show_changes(); eq(panel:is_open(), true, "the change counter opens the 
 shutdown(); eq(last().cancelled, true); eq(bone.ui.show_changes, nil)
 
 eq(os.execute("rm -rf " .. quote(root) .. " " .. quote(root) .. "-*"), 0)
-print("git-diff: parsing, layout, scopes, review, refresh and lifecycle passed")
+print("git-diff: parsing, tree, commits, branches, scopes, wheel, review, refresh and lifecycle passed")

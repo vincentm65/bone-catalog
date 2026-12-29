@@ -566,8 +566,8 @@
     "name": "git-diff",
     "title": "Git Diff",
     "kind": "plugin",
-    "version": "2.0.0",
-    "description": "Review every change in this folder beside the chat: step through changes, mark files reviewed, and ask about a change",
+    "version": "2.1.0",
+    "description": "Look through uncommitted changes, commits and branches beside the chat: a file tree, one scrolling diff, files marked reviewed, and any change put in the prompt",
     "min_bone_version": "3.0.12",
     "capabilities": [
       "command",
@@ -577,31 +577,35 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "b10849c7789653e32fcab89b357c11aa25260364546fbb44e2be6da9468a3519"
+        "sha256": "f94344e2f8b8d5558fc8bb82572aa65658ff7cfb797c6afd9845752abfdab755"
       },
       {
         "path": "lua/git_diff.lua",
-        "sha256": "3170979988be6ebe0c92db7198f1a584096aaba37e08b67956b57ecfcb69b5f9"
+        "sha256": "13e6ad417648c00b4c52f41c1abf0d551b461509d9a7e265cab17778ffad52ce"
       },
       {
         "path": "lua/git_diff_desktop.lua",
-        "sha256": "833fa14170e29dc809fbb2c9a747f1d671e5aa51e29b0020c7cceb78e2b14d61"
+        "sha256": "fa28778c36da6fae7e0f9dbbb927380806c843b7cf195d209e82fb940b2e427c"
+      },
+      {
+        "path": "lua/git_diff_load.lua",
+        "sha256": "020ddc77c779131950034b78b9679f379661a57aa4a032eda3696d53aa404b58"
       },
       {
         "path": "lua/git_diff_paint.lua",
-        "sha256": "c2a3eb5c4dbe86cd09a13c40d3c0cdc499f0ac63239737f261d22ba4a7007d81"
+        "sha256": "8c2312fbecadb859aa328e35feadf2d293f100eaf3dc39d39ff46dec66ef90a5"
       },
       {
         "path": "lua/git_diff_terminal.lua",
-        "sha256": "a0d308c7cb99cca2d5ce6b9ca5e0c11ee68f1be5ba71d9796b4e64440cbc7128"
+        "sha256": "806f3f03f7e2b043b8ccc1402974e6c1af46e94c1654ce45f6f82acaef94cadf"
       },
       {
         "path": "manifest.json",
-        "sha256": "95aa90b386649fbcc1a5f65adfb335c0c755272cbd674e8c24924a9e1a41f78c"
+        "sha256": "757b3a3322c94e407f58001259e3e210a25ee34fc3767861cd6237243d58316c"
       },
       {
         "path": "ui.lua",
-        "sha256": "89d4132f40b651d9fbc5dd026c42ee14489676d0bcf68ef6827385db391c1d32"
+        "sha256": "ae220796098847bea24124c9008b15280ebc5f62cb8d014d218e2d5744d45807"
       }
     ]
   },
