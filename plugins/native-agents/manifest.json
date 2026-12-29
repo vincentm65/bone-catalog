@@ -1,16 +1,12 @@
 {
   "title": "Native Agents",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Run chats through Claude Code, Codex or any ACP agent with their own agent loop and tools, while Bone keeps the transcript, its tools, approvals and subagents",
   "capabilities": [
     "provider",
     "tool",
     "hook",
     "system"
-  ],
-  "os": [
-    "linux",
-    "macos"
   ],
   "min_bone_version": "3.0.16",
   "settings": [
@@ -55,7 +51,7 @@
       "label": "Keep run folders",
       "type": "boolean",
       "default": false,
-      "desc": "Keep each run's /tmp/bone-native.* folder (events, answers, logs) for debugging"
+      "desc": "Keep each run's bone-native.* temp folder (events, answers, logs) for debugging"
     }
   ]
 }

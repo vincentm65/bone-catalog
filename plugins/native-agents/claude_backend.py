@@ -5,6 +5,8 @@ import subprocess
 import threading
 import time
 
+import host
+
 PARENT_SESSION = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")
 API_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 ROUTING = ("ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
@@ -17,13 +19,11 @@ def executable(spec):
     if command:
         argv = [command] if isinstance(command, str) else list(command)
         if shutil.which(argv[0]):
-            return argv
+            return host.resolve(argv)
         raise RuntimeError("Claude Code was not found at " + argv[0] + ": fix the provider's command or executable")
-    home = os.path.expanduser("~")
-    for path in (shutil.which("claude"), home + "/.local/bin/claude", home + "/.npm-global/bin/claude",
-                 home + "/.claude/local/claude"):
-        if path and os.access(path, os.X_OK):
-            return [path]
+    path = host.find("claude", "~/.local/bin", "~/.npm-global/bin", "~/.claude/local")
+    if path:
+        return host.resolve([path])
     raise RuntimeError("Claude Code is not installed: install it, then run `claude auth login`")
 
 
@@ -113,9 +113,8 @@ class Claude:
                     "ENABLE_TOOL_SEARCH": "false"})
         self.stderr_path = os.path.join(r.dir, "claude.stderr")
         with open(self.stderr_path, "w") as stderr:
-            self.proc = subprocess.Popen(command_line(r), cwd=r.spec.get("cwd") or None, env=env,
-                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True,
-                                         bufsize=1, start_new_session=True)
+            self.proc = host.spawn(command_line(r), cwd=r.spec.get("cwd") or None, env=env, stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=stderr, text=True, bufsize=1)
         self.write_lock = threading.RLock()
         self.pending = set()
         self.sent = 0
@@ -289,6 +288,7 @@ class Claude:
 
 def run(r):
     claude = Claude(r)
+    r.on_stop = lambda: r.stop_child(claude.proc, claude.interrupt)
     try:
         claude.run()
     finally:

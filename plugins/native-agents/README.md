@@ -15,7 +15,7 @@ It needs no changes to Bone itself: it is a provider, a tool, hooks and a tool v
 | `claude_native` | `claude_native` | `claude -p` in stream-json mode (Claude Code CLI) |
 | `codex_native` | `codex_native` | `codex app-server` (Codex CLI) |
 
-Sign in with the CLIs first: `claude auth login`, `codex login`. The health check "Native agents" reports which are found. Each CLI uses the same sign-in as in your terminal: an API key, a proxy (`ANTHROPIC_BASE_URL`), Bedrock or Vertex set in the environment works too. The one exception: when Claude Code has its own claude.ai login and no proxy or cloud is set, a stray `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is left out, so the subscription is used rather than API billing; set it in the entry's `env` to use it anyway. Runs on Linux and macOS, with `python3`. Any ACP agent works as a provider entry of type `acp`, for example Claude Code or Codex through their ACP adapters:
+Sign in with the CLIs first: `claude auth login`, `codex login`. The health check "Native agents" reports which are found. Each CLI uses the same sign-in as in your terminal: an API key, a proxy (`ANTHROPIC_BASE_URL`), Bedrock or Vertex set in the environment works too. The one exception: when Claude Code has its own claude.ai login and no proxy or cloud is set, a stray `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is left out, so the subscription is used rather than API billing; set it in the entry's `env` to use it anyway. Runs on Linux, macOS and Windows, with Python 3.8 or later (on Windows `python3`, `python` or `py`; the Microsoft Store alias alone is not enough). Any ACP agent works as a provider entry of type `acp`, for example Claude Code or Codex through their ACP adapters:
 
 ```lua
 bone.config.providers.claude_acp = { type = "acp", model = "default", command = { "npx", "-y", "@zed-industries/claude-agent-acp" } }
@@ -32,7 +32,7 @@ Entry options: `model`, `reasoning_effort`, `command` (or `executable`), `env`, 
 - `permissions`: with `tools` on `native`, `full` (default) lets the agent run its own tools freely; `bone` sends every native tool use through Bone's approvals and `tool_call` hooks first, and a refusal reaches the agent as "The user refused".
 - `bone_tools` (default on): offer Bone's other tools (subagents, canvas, web search, plugins) to the agent.
 - `idle_minutes` (default 10): how long a chat's agent stays running after a turn, so the next message reaches it at once instead of restarting and resuming it; 0 stops it after each turn.
-- `keep_runs` (default off): keep each run's `/tmp/bone-native.*` folder.
+- `keep_runs` (default off): keep each run's `bone-native.*` folder (in `/tmp`, on Windows in `%TEMP%`).
 
 ## How it works
 
@@ -42,6 +42,8 @@ Cancelling interrupts the agent and stops the run and every process it started; 
 
 ## Limits
 
+- On Windows, do not give an ACP `command` as a string or start it with `npx` in a folder you do not trust: `cmd.exe` looks for programs in the chat's folder first, so one planted there runs instead. Install the adapter with `npm install -g` and name its program as a list, for example `command = { "claude-agent-acp" }`.
+- On Windows, the temp folder (`%TEMP%`, under your user folder) and bone's config folder must have ASCII paths: bone's Lua cannot open others, so a chat fails with `No such file or directory`. Chat folders may have any name.
 - On a Bone without `core.http_stream`, text arrives in chunks per poll, not token by token.
 - A native step shows in the chat once it has finished; cancelling while it runs stops it and records it as `Cancelled`.
 - Of the images in earlier messages that the agent's session never saw (a new session or a switched provider), only the last 8 reach it. An ACP agent that does not take images is told how many were left out.

@@ -12,6 +12,9 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+sys.path.insert(0, HERE)
+import host
 OUTPUT_LIMIT = 30000
 STOP_GRACE = 3
 MODELS_TIMEOUT = 45
@@ -44,12 +47,8 @@ def write_line(stream, message):
 
 
 def append_event(run_dir, event):
-    line = (json.dumps(event, ensure_ascii=False) + "\n").encode(errors="replace")
-    fd = os.open(os.path.join(run_dir, "events.jsonl"), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    try:
-        os.write(fd, line)
-    finally:
-        os.close(fd)
+    line = (json.dumps(event, ensure_ascii=host.WINDOWS) + "\n").encode(errors="replace")
+    host.append(os.path.join(run_dir, "events.jsonl"), line)
 
 
 def read_from(path, offset):
@@ -125,6 +124,7 @@ class Run:
         self.inbox_seen = set()
         self.images = list(self.spec.get("images") or [])
         self.lock = threading.Lock()
+        self.on_stop = None
 
     def emit(self, event):
         with self.lock:
@@ -193,7 +193,7 @@ class Run:
                 os.rename(inbox, inbox + ".closed")
                 waiting = [n for n in os.listdir(inbox + ".closed") if n.endswith(".json") and n not in self.inbox_seen]
             except OSError:
-                return True
+                return not host.WINDOWS or not os.path.isdir(inbox)
             if waiting:
                 os.rename(inbox + ".closed", inbox)
             return not waiting
@@ -214,9 +214,18 @@ class Run:
 
     def mcp_server(self):
         return {"name": "bone", "command": sys.executable,
-                "args": ["-I", os.path.join(HERE, "runner.py"), "mcp", self.dir]}
+                "args": ["-X", "utf8", "-I", os.path.join(HERE, "runner.py"), "mcp", self.dir]}
 
     def stop_child(self, proc, close):
+        if host.WINDOWS:
+            close()
+            try:
+                proc.wait(timeout=STOP_GRACE)
+            except subprocess.TimeoutExpired:
+                pass
+            host.kill_job(proc)
+            proc.wait()
+            return
         tree = descendants(proc.pid)
         close()
         try:
@@ -239,12 +248,11 @@ class Run:
 
 
 def load_backend(name):
-    sys.dont_write_bytecode = True
-    sys.path.insert(0, HERE)
     return __import__(name + "_backend")
 
 
 def models(kind):
+    host.contain()
     argv, env, lines, pick = load_backend(kind).model_query(VERSION)
     proc = subprocess.Popen(argv, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
@@ -273,15 +281,39 @@ def terminate(signum, frame):
 
 
 def watch_owner(owner):
-    while True:
-        try:
-            os.kill(owner, 0)
-        except ProcessLookupError:
-            os.kill(os.getpid(), signal.SIGTERM)
-            return
-        except OSError:
-            pass
+    while host.alive(owner):
         time.sleep(1)
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
+def discard(run):
+    if host.WINDOWS:
+        with open(os.devnull, "w") as null:
+            os.dup2(null.fileno(), 1)
+            os.dup2(null.fileno(), 2)
+    if run.spec.get("keep_runs"):
+        try:
+            os.remove(os.path.join(run.dir, "pid"))
+        except FileNotFoundError:
+            pass
+        return
+    for _ in range(50 if host.WINDOWS else 1):
+        shutil.rmtree(run.dir, ignore_errors=True)
+        if not os.path.exists(run.dir):
+            return
+        time.sleep(0.1)
+
+
+def watch_stop(run, owner):
+    stop = os.path.join(run.dir, "stop")
+    while host.alive(owner) and os.path.isdir(run.dir) and not os.path.exists(stop):
+        time.sleep(0.2)
+    try:
+        if run.on_stop:
+            run.on_stop()
+    finally:
+        discard(run)
+        os._exit(0)
 
 
 def serve_events(run_dir):
@@ -327,13 +359,15 @@ def serve_events(run_dir):
 
 
 def serve(run_dir, owner):
-    if os.getpgrp() != os.getpid():
+    host.contain()
+    if not host.WINDOWS and os.getpgrp() != os.getpid():
         os.setsid()
     signal.signal(signal.SIGTERM, terminate)
     with open(os.path.join(run_dir, "pid"), "w") as f:
         f.write(str(os.getpid()))
     run = Run(run_dir)
-    threading.Thread(target=watch_owner, args=(owner,), daemon=True).start()
+    watcher, watched = (watch_stop, (run, owner)) if host.WINDOWS else (watch_owner, (owner,))
+    threading.Thread(target=watcher, args=watched, daemon=True).start()
     try:
         try:
             serve_events(run_dir)
@@ -349,10 +383,7 @@ def serve(run_dir, owner):
         while os.path.isdir(run_dir):
             time.sleep(1)
     except SystemExit:
-        if not run.spec.get("keep_runs"):
-            shutil.rmtree(run_dir, ignore_errors=True)
-        elif os.path.exists(os.path.join(run_dir, "pid")):
-            os.remove(os.path.join(run_dir, "pid"))
+        discard(run)
         raise
 
 
@@ -361,8 +392,7 @@ def alive(run_dir):
         if time.time() - os.path.getmtime(os.path.join(run_dir, "spec.json")) < 10 and not os.path.exists(os.path.join(run_dir, "pid")):
             return True
         with open(os.path.join(run_dir, "pid")) as f:
-            os.kill(int(f.read().strip()), 0)
-        return True
+            return host.alive(int(f.read().strip()))
     except (OSError, ValueError):
         return False
 
@@ -401,6 +431,37 @@ def find(run_dir, native_id, timeout_ms):
         if time.time() >= deadline:
             return
         time.sleep(0.1)
+
+
+def new():
+    try:
+        path = tempfile.mkdtemp(prefix="bone-native.", dir=None if host.WINDOWS else "/tmp")
+        os.mkdir(os.path.join(path, "answers"))
+        os.mkdir(os.path.join(path, "inbox"))
+    except OSError as e:
+        sys.exit("could not make a run folder in " + (tempfile.gettempdir() if host.WINDOWS else "/tmp")
+                 + ": check that it exists and has free space (" + str(e) + ")")
+    print(json.dumps(os.path.realpath(path) if host.WINDOWS else path))
+
+
+def launch(run_dir, owner):
+    options = {"cwd": run_dir, "start_new_session": True}
+    if host.WINDOWS:
+        owner = host.parent(owner)
+        options = {"cwd": tempfile.gettempdir(), "creationflags": subprocess.CREATE_NO_WINDOW}
+    with open(os.path.join(run_dir, "runner.log"), "wb") as log:
+        subprocess.Popen([sys.executable, "-X", "utf8", "-I", os.path.join(HERE, "runner.py"), "serve", run_dir,
+                          str(owner)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, **options)
+
+
+def sweep(run_dir):
+    if not alive(run_dir) and not read_json(os.path.join(run_dir, "spec.json"), {}).get("keep_runs"):
+        shutil.rmtree(run_dir, ignore_errors=True)
+
+
+def check():
+    print(json.dumps([name for name in ("claude", "codex")
+                      if not host.find(name, "~/.local/bin", "~/.npm-global/bin")]))
 
 
 def object_schema(schema):
@@ -471,8 +532,16 @@ def mcp(run_dir):
 
 
 def main():
-    command, run_dir = sys.argv[1], sys.argv[2]
-    if command == "serve":
+    command, run_dir = sys.argv[1], (sys.argv[2:] or [None])[0]
+    if command == "new":
+        new()
+    elif command == "check":
+        check()
+    elif command == "launch":
+        launch(run_dir, int(sys.argv[3]))
+    elif command == "sweep":
+        sweep(run_dir)
+    elif command == "serve":
         serve(run_dir, int(sys.argv[3]))
     elif command == "wait":
         wait(run_dir, int(sys.argv[3]), int(sys.argv[4]))

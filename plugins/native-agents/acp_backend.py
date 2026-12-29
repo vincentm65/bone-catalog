@@ -5,6 +5,7 @@ import re
 import subprocess
 import threading
 
+import host
 from claude_backend import auth_overrides
 from codex_backend import CODEX_TOOL_FEATURES
 
@@ -78,9 +79,10 @@ class Connection:
         self.log_path = log_path
         self.write_line = write_line
         with open(log_path, "w") as log:
-            self.process = subprocess.Popen(command, shell=isinstance(command, str), cwd=cwd, env=env,
-                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
-                                            encoding="utf-8", errors="replace", bufsize=1, start_new_session=True)
+            shell = isinstance(command, str)
+            self.process = host.spawn(command if shell else host.resolve(command), shell=shell, cwd=cwd, env=env,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, encoding="utf-8",
+                                      errors="replace", bufsize=1)
         self.on_request = on_request
         self.on_notification = on_notification
         self.lock = threading.Lock()
@@ -554,6 +556,7 @@ class Client:
 
 def run(r):
     client = Client(r)
+    r.on_stop = client.stop
     try:
         client.start()
         loaded = client.open_session()

@@ -3,10 +3,11 @@ import itertools
 import json
 import os
 import queue
-import shutil
 import subprocess
 import threading
 import time
+
+import host
 
 TOOL_ITEMS = ("commandExecution", "fileChange", "webSearch", "mcpToolCall", "dynamicToolCall", "imageView",
               "imageGeneration", "collabAgentToolCall")
@@ -32,11 +33,10 @@ NEXT_STEPS = {"modelNotFound": "set the provider's model to default or to a mode
 def executable(spec):
     command = spec.get("command")
     if command:
-        return list(command) if isinstance(command, list) else [command]
-    home = os.path.expanduser("~")
-    for path in (shutil.which("codex"), home + "/.npm-global/bin/codex", home + "/.local/bin/codex"):
-        if path and os.access(path, os.X_OK):
-            return [path]
+        return host.resolve(list(command) if isinstance(command, list) else [command])
+    path = host.find("codex", "~/.npm-global/bin", "~/.local/bin")
+    if path:
+        return host.resolve([path])
     raise RuntimeError("Codex is not installed: run `npm install -g @openai/codex`, then `codex login`")
 
 
@@ -208,9 +208,9 @@ class Codex:
         self.execs = {}
         command = command_line(r)
         try:
-            self.proc = subprocess.Popen(command, cwd=r.spec.get("cwd") or None, env=r.child_env(),
-                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                         text=True, encoding="utf-8", errors="replace", bufsize=1, start_new_session=True)
+            self.proc = host.spawn(command, cwd=r.spec.get("cwd") or None, env=r.child_env(), stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                   errors="replace", bufsize=1)
         except OSError as e:
             raise RuntimeError("Could not start Codex (" + command[0] + "): " + (e.strerror or str(e))
                                + ": set the provider's command to the Codex CLI")
@@ -448,6 +448,7 @@ class Codex:
 
 def run(r):
     codex = Codex(r)
+    r.on_stop = lambda: r.stop_child(codex.proc, codex.close)
     try:
         codex.initialize()
         r.session(codex.open_thread())

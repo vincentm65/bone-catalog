@@ -895,7 +895,7 @@
     "name": "native-agents",
     "title": "Native Agents",
     "kind": "plugin",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "description": "Run chats through Claude Code, Codex or any ACP agent with their own agent loop and tools, while Bone keeps the transcript, its tools, approvals and subagents",
     "min_bone_version": "3.0.16",
     "capabilities": [
@@ -907,40 +907,40 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "ec59c8fd9dc16048c3dd1838ae9e15dd604741bc67bead781d954628d8f50d7f"
+        "sha256": "3de66e15a3f85aea2181247507f4bf38672a86b67c44802158e90a623c331dbb"
       },
       {
         "path": "acp_backend.py",
-        "sha256": "b1fe1fea38a98ab7e43026212e66066f5a0888b7e7ae5e2c46f2b8f5c900e2a7"
+        "sha256": "fc220406534ed25aefa8d5fa626f6886e83769407ac542d11e53f3e35386e0a8"
       },
       {
         "path": "claude_backend.py",
-        "sha256": "61956551e19015109385459b241ff4fb5b6dd6bb6620f0478afc18dec1f78d36"
+        "sha256": "04335bf6f72cf3000c48e1102b2c0fbf0584968bcf262ab215138678dc64caed"
       },
       {
         "path": "codex_backend.py",
-        "sha256": "2e02c8ce14bf02e23fed79d7e0fd05c5b1aa503ef7fdf8399618ad5cdbf45ac6"
+        "sha256": "ca141a244d98923f21ce2bc422dc6a17812593c18700c374d2c28d508a69e542"
       },
       {
         "path": "core.lua",
-        "sha256": "f1252038cc2e028bedb6cf0034f0c18556a0a08c28d91c2f2a8615cc0bbaea28"
+        "sha256": "ff39c0f81e6d501cb5881fa65793ead77693c69c4c6ba0b556f6d4ff028b2a4d"
+      },
+      {
+        "path": "host.py",
+        "sha256": "cda34fc60ba89bfdf59d8934f354a1576098a5586d8933474371ba80f15d6f8a"
       },
       {
         "path": "manifest.json",
-        "sha256": "0d987bad8e1fe8f75fc5d38f39b22c7a357d168810cbe544c6f4c60656d3810a"
+        "sha256": "f1fdbd14d8f46a3c4bdf9381cd1f7c6f29dfcfba571d1a099d2c4a8f640572a8"
       },
       {
         "path": "runner.py",
-        "sha256": "3a6b87d13260374d6cb1970cf8b9e82ed8fdcbbaf7a30a36d3db70b86d28bcf7"
+        "sha256": "a8260ca6945ff45328b5465bec7dad1b7a13005fe06e365248eecb7e052473a0"
       },
       {
         "path": "ui.lua",
         "sha256": "2087dc18f19ebf83cca2008c9252deb5a1e9f2ba2f543931294feec451041033"
       }
-    ],
-    "os": [
-      "linux",
-      "macos"
     ]
   },
   {

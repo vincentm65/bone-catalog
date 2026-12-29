@@ -1,5 +1,9 @@
+local WINDOWS = bone.api_info().os == "windows"
+
 local function quote(s)
-  return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+  s = tostring(s)
+  if not WINDOWS then return "'" .. s:gsub("'", "'\\''") .. "'" end
+  return "'" .. s:gsub("'", "''"):gsub("\226\128[\152-\155]", "%0%0") .. "'"
 end
 
 local function digest(s)
@@ -12,7 +16,7 @@ local function digest(s)
   return string.format("%d:%08x%08x", #s, a, b)
 end
 
-local home = os.getenv("HOME") or ""
+local home = os.getenv("HOME") or os.getenv("USERPROFILE") or ""
 local RUNNER = bone.config_dir .. "/plugins/native-agents/runner.py"
 local MIRROR = "native"
 local SHELL_AND_FILES = { shell = true, read_file = true, write_file = true, edit_file = true }
@@ -52,6 +56,26 @@ local function setting(key, default)
   return default
 end
 
+local NO_PYTHON = "Python 3 is needed to run native agents"
+  .. (WINDOWS and ": install it from python.org (the Microsoft Store python3 alias does not run it)" or "")
+local FIND_PYTHON = "foreach ($c in Get-Command python3, python, py -All -CommandType Application -ErrorAction Ignore) { "
+  .. "$p = & $c.Source -c 'import json, sys; sys.version_info >= (3, 8) and print(json.dumps(sys.executable))' 2>$null; "
+  .. "if ($p) { $p; break } }"
+local python = not WINDOWS and "python3" or nil
+
+local function runner(args, timeout)
+  if not python then
+    local found = bone.system(FIND_PYTHON, { timeout = 30000 })
+    if not found then return nil end
+    local ok, path = pcall(bone.json.decode, found.stdout or "")
+    if not ok or type(path) ~= "string" then error(NO_PYTHON, 0) end
+    python = "& " .. quote(path)
+  end
+  local r = bone.system(python .. " -X utf8 -I " .. quote(RUNNER) .. " " .. args, { timeout = timeout })
+  if r and WINDOWS and r.stdout then r.stdout = r.stdout:gsub("\r", "") end
+  return r
+end
+
 local function write_json(path, value)
   local f = assert(io.open(path .. ".tmp", "w"))
   f:write(bone.json.encode(value))
@@ -69,7 +93,7 @@ local function canonical(value)
 end
 
 local function read_file(path)
-  local f = io.open(path)
+  local f = io.open(path, "rb")
   if not f then return "" end
   local text = f:read("*a")
   f:close()
@@ -182,6 +206,11 @@ local function stop(run)
       handle(run, ev)
     end
   end
+  if WINDOWS then
+    local f = io.open(run.dir .. "/stop", "w")
+    if f then f:close() end
+    return
+  end
   local pid = read_file(run.dir .. "/pid"):match("%d+")
   if pid then os.execute("kill -TERM -- -" .. pid .. " 2>/dev/null; kill -TERM " .. pid .. " 2>/dev/null") end
   if not setting("keep_runs", false) then os.execute("rm -rf -- " .. quote(run.dir)) end
@@ -219,11 +248,10 @@ local function start(kind, sid, req, system, history, old)
     end
   end
   if old then stop(old) end
-  local made = bone.system("d=$(mktemp -d /tmp/bone-native.XXXXXX) && mkdir \"$d/answers\" \"$d/inbox\" && printf %s \"$d\"",
-    { timeout = 5000 })
+  local made = runner("new", 30000)
   if not made then return nil end
-  if made.code ~= 0 then error("native-agents: could not make a run folder in /tmp: check that /tmp exists and has free space", 0) end
-  local dir = made.stdout
+  if made.code ~= 0 then error("native-agents: " .. (made.stderr or "the runner helper failed"), 0) end
+  local dir = bone.json.decode(made.stdout)
   spec.prompt, spec.images, spec.resume = prompt, images, resumed and st.session or nil
   write_json(dir .. "/spec.json", spec)
   write_json(dir .. "/tools.json", tools)
@@ -235,8 +263,7 @@ local function start(kind, sid, req, system, history, old)
       used_at = os.time() }
     save()
   end
-  local launched = bone.system("cd " .. quote(dir) .. " && { python3 -I " .. quote(RUNNER) .. " serve " .. quote(dir)
-    .. " $PPID > runner.log 2>&1 < /dev/null & } && echo started", { timeout = 10000 })
+  local launched = runner("launch " .. quote(dir) .. (WINDOWS and " $PID" or " $PPID"), 30000)
   if not launched then stop(run); return nil end
   return run
 end
@@ -417,8 +444,7 @@ local function pump(run, history, emit)
       end
       if ok and s then s:close() end
     end
-    local r = bone.system("python3 -I " .. quote(RUNNER) .. " wait " .. quote(run.dir) .. " " .. run.offset .. " 2000",
-      { timeout = 15000 })
+    local r = runner("wait " .. quote(run.dir) .. " " .. run.offset .. " 2000", 15000)
     if not r then
       if not run.sid then stop(run) end
       return nil
@@ -436,6 +462,7 @@ local function pump(run, history, emit)
     if alive == "0" and body == "" then
       local message = died(run)
       finish(run, history)
+      if WINDOWS then runner("sweep " .. quote(run.dir), 15000) end
       error(message, 0)
     end
   end
@@ -480,8 +507,7 @@ bone.tool.register {
     run.approved[ctx.call_id] = true
     write_json(run.dir .. "/answers/" .. ctx.call_id .. ".json", { allow = true })
     while true do
-      local r = bone.system("python3 -I " .. quote(RUNNER) .. " find " .. quote(run.dir) .. " " .. quote(native_id) .. " 5000",
-        { timeout = 15000 })
+      local r = runner("find " .. quote(run.dir) .. " " .. quote(native_id) .. " 5000", 15000)
       if not r then return nil, "Cancelled" end
       local ok, ev = pcall(bone.json.decode, r.stdout or "")
       if ok and type(ev) == "table" then
@@ -569,8 +595,8 @@ bone.timer.after(10000, function()
   if (tonumber(models.at) or 0) > os.time() - MODELS_TTL then return end
   models.at = os.time()
   for name, kind in pairs({ claude_native = "claude", codex_native = "codex" }) do
-    local r = bone.system("python3 -I " .. quote(RUNNER) .. " models " .. kind, { timeout = 60000 })
-    local ok, list = pcall(bone.json.decode, r and r.stdout or "")
+    local ran, r = pcall(runner, "models " .. kind, 60000)
+    local ok, list = pcall(bone.json.decode, ran and r and r.stdout or "")
     if ok and type(list) == "table" and #list > 0 then models[name] = list end
   end
   save()
@@ -580,12 +606,11 @@ for sid, st in pairs(sessions) do
 end
 
 bone.health("Native agents", function()
-  local r = bone.system("command -v python3 >/dev/null || echo 'python3 missing'; "
-    .. "for c in claude codex; do command -v $c >/dev/null || [ -x \"$HOME/.local/bin/$c\" ] || [ -x \"$HOME/.npm-global/bin/$c\" ] || echo \"$c not found\"; done",
-    { timeout = 10000 })
-  if not r then return "warn", "Cancelled" end
-  local missing = (r.stdout or ""):gsub("%s+$", ""):gsub("\n", ", ")
-  if missing:find("python3") then return "error", "python3 is needed to run native agents" end
-  if missing ~= "" then return "warn", missing end
+  if WINDOWS then python = nil end
+  local ran, r = pcall(runner, "check", 30000)
+  if ran and not r then return "warn", "Cancelled" end
+  local ok, missing = pcall(bone.json.decode, ran and r.stdout or "")
+  if not ok then return "error", NO_PYTHON end
+  if #missing > 0 then return "warn", table.concat(missing, " not found, ") .. " not found" end
   return "ok", "Claude Code and Codex found"
 end)
