@@ -7,11 +7,14 @@
 --   fe.rects()       { [id] = { x, y, width, height } } from the last frame
 --   fe.min           the least a resize leaves a window, in rects() units
 --   fe.step, fe.rows_step   a keyboard resize, across and down
+--   fe.can_split()   false when only one pane fits on the screen (a phone)
 --   fe.on_new(id), fe.on_forget(id, win)   mount / release frontend content
 --
--- A window holds a chat buffer or a shared panel (terminal, browser, …).
--- active is the pane with the keyboard; chatwin is the last visible chat.
--- Tree nodes: { win = id, w } or { dir = "cols" | "rows", w, kids }.
+-- A window holds a chat buffer or a shared panel (terminal, browser, …) and is
+-- one tab of a pane. active is the window with the keyboard; chatwin is the
+-- one with the chat on screen.
+-- Tree nodes: a pane { win = shown id, tabs = { ids }, pane = number, w } or a
+-- split { dir = "cols" | "rows", w, kids }.
 -- `w` is a share of the parent split.
 local M = {}
 
@@ -36,10 +39,6 @@ end
 
 function M.new(fe)
   local W = { wins = {}, root = nil, chatwin = nil, active = nil, zoomed = false, unread = {} }
-  -- Tabs: each a whole layout. The shown tab lives in W (root, wins, chatwin,
-  -- active, zoomed, last); the others keep theirs in their own table.
-  local tabs, cur = { {} }, 1
-  W.tabs = tabs
   local st = fe.state
   -- The layout the configuration before a Lua reload handed over (terminal
   -- windows too), else nil: kept in memory, never on disk.
@@ -103,35 +102,82 @@ function M.new(fe)
   end
   W.locate = locate
 
-  function W.leaf(id)
-    return locate(W.root, function(n) return n.win == id end)
+  local function index(list, value)
+    for i, v in ipairs(list) do if v == value then return i end end
   end
 
-  local function each_win(node, f)
-    if node.win then return f(node.win) end
-    for _, k in ipairs(node.kids) do each_win(k, f) end
+  function W.leaf(id)
+    return locate(W.root, function(n) return n.tabs and index(n.tabs, id) end)
   end
-  W.each_win = each_win
+
+  local function each_pane(node, f)
+    if node.tabs then return f(node) end
+    for _, k in ipairs(node.kids) do each_pane(k, f) end
+  end
+
+  function W.panes()
+    local n = 0
+    each_pane(W.root, function() n = n + 1 end)
+    return n
+  end
+
+  local panes = 0
+  local function new_pane(tabs, win, w)
+    panes = panes + 1
+    return { win = win or tabs[1], tabs = tabs, pane = panes, w = w or 1 }
+  end
+
+  W.can_split = fe.can_split or function() return true end
+
+  function W.strip(id)
+    if W.can_split() then return W.leaf(id).tabs end
+    local out = {}
+    each_pane(W.root, function(n)
+      for _, v in ipairs(n.tabs) do out[#out + 1] = v end
+    end)
+    return out
+  end
+
+  function W.visible(id)
+    local pane = W.leaf(id)
+    if not pane or pane.win ~= id then return false end
+    if W.zoomed then return W.zoomed == id end
+    return W.can_split() or id == W.here()
+  end
 
   local function first_win(node)
     local n = locate(node, function(n) return n.win end)
     return n and n.win
   end
 
+  local function some_chat()
+    local any
+    each_pane(W.root, function(n)
+      for _, id in ipairs(n.tabs) do
+        if not wins[id].panel and (not any or W.visible(id) and not W.visible(any)) then any = id end
+      end
+    end)
+    return any
+  end
+
   -- Terminals are not saved: their programs end with bone. A Lua reload
   -- hands them over in memory instead (with_panels), as the term plugin
   -- hands over its programs, and marks the window with the keyboard.
   local function encode(node, with_panels)
-    if node.win then
-      local win = wins[node.win]
-      local active = with_panels and node.win == W.active or nil
-      if win.panel then
-        if not with_panels then return nil end
-        return { panel = win.panel, w = node.w, active = active, zoom = node.win == W.zoomed or nil }
+    if node.tabs then
+      local stack, sel = {}, nil
+      for _, id in ipairs(node.tabs) do
+        local win = wins[id]
+        if with_panels or not win.panel then
+          local chat = not win.panel and bone.chat.session({ session = tostring(win.chat) })
+          stack[#stack + 1] = { panel = win.panel, sid = chat and chat.session_id or win.sid, chat = win.chat, w = 1,
+            focus = id == W.chatwin or nil, zoom = id == W.zoomed or nil, active = with_panels and id == W.active or nil }
+          if id == node.win then sel = #stack end
+        end
       end
-      local chat = bone.chat.session({ session = tostring(win.chat) })
-      return { sid = chat and chat.session_id or win.sid, chat = win.chat, w = node.w,
-        focus = node.win == W.chatwin or nil, zoom = node.win == W.zoomed or nil, active = active }
+      if #stack > 1 then return { stack = stack, sel = sel, w = node.w } end
+      if stack[1] then stack[1].w = node.w end
+      return stack[1]
     end
     local kids = {}
     for _, k in ipairs(node.kids) do kids[#kids + 1] = encode(k, with_panels) end
@@ -142,48 +188,32 @@ function M.new(fe)
     return { dir = node.dir, w = node.w, kids = kids }
   end
 
-  local stash, load -- below: a tab's layout in and out of W
-
   function W.save()
     if not W.root then return end
     sync()
-    if #tabs == 1 then
-      st.tree, st.tabs, st.tab = W.count() > 1 and encode(W.root) or nil, nil, nil
-      return
-    end
-    -- Every tab, each encoded while it is the one in W.
-    local out, at = {}, nil
-    local here = cur
-    for i = 1, #tabs do
-      if i ~= here then stash(tabs[here]) load(tabs[i]) end
-      local e = encode(W.root)
-      if e then out[#out + 1] = e if i == here then at = #out end end
-      if i ~= here then stash(tabs[i]) load(tabs[here]) end
-    end
-    st.tree, st.tabs, st.tab = nil, out, at or 1
+    st.tree, st.tabs, st.tab = W.count() > 1 and encode(W.root) or nil, nil, nil
   end
 
-  -- Every tab, for a Lua reload (bone.plugin.carry): terminal windows too.
+  -- The layout for a Lua reload (bone.plugin.carry): terminal windows too.
   -- Before it started, what it was handed itself.
   function W.snapshot()
     if not W.root then return carried end
     sync()
-    local out, at = {}, nil
-    local here = cur
-    for i = 1, #tabs do
-      if i ~= here then stash(tabs[here]) load(tabs[i]) end
-      local e = encode(W.root, true)
-      if e then out[#out + 1] = e if i == here then at = #out end end
-      if i ~= here then stash(tabs[i]) load(tabs[here]) end
-    end
-    return { tabs = out, tab = at or 1 }
+    return { tree = encode(W.root, true) }
+  end
+
+  local function keep_chat()
+    if W.chatwin then return end
+    W.chatwin = some_chat()
+    if W.chatwin then changing(function() bone.api.open_session(tostring(wins[W.chatwin].chat)) end) end
   end
 
   local function apply()
     if not W.root then return end
+    keep_chat()
     for id, w in pairs(wins) do
-      local hidden = W.zoomed and W.zoomed ~= id or false
-      if w.panel and bone.ui.panel.get(w.panel) and (w.hidden or false) ~= hidden then
+      local hidden = not W.visible(id)
+      if w.panel and bone.ui.panel.get(w.panel) and w.hidden ~= hidden then
         w.hidden = hidden
         bone.ui.panel.update(w.panel, { hidden = hidden })
       end
@@ -193,25 +223,12 @@ function M.new(fe)
   end
   W.apply = apply
 
-  -- Take the shown layout out of W into tab `t`, and put tab `t`'s in.
-  stash = function(t)
-    t.root, t.chatwin, t.active, t.zoomed, t.last = W.root, W.chatwin, W.active, W.zoomed, W.last
-    t.wins = {}
-    for id, w in pairs(wins) do t.wins[id] = w end
-    for id in pairs(t.wins) do wins[id] = nil end
-  end
-  load = function(t)
-    W.root, W.chatwin, W.active, W.zoomed, W.last = t.root, t.chatwin, t.active, t.zoomed or false, t.last
-    for id, w in pairs(t.wins or {}) do wins[id] = w end
-    t.root, t.wins, t.chatwin, t.active, t.zoomed, t.last = nil, nil, nil, nil, nil, nil
-  end
-
   -- ---- geometry ------------------------------------------------------------
 
   local function union(node, r)
     local x0, y0, x1, y1
-    each_win(node, function(id)
-      local o = r[id]
+    each_pane(node, function(n)
+      local o = r[n.win]
       if o then
         x0, y0 = math.min(x0 or o.x, o.x), math.min(y0 or o.y, o.y)
         x1, y1 = math.max(x1 or 0, o.x + o.width), math.max(y1 or 0, o.y + o.height)
@@ -281,7 +298,8 @@ function M.new(fe)
   local function new_win(sid, panel, chat)
     seq = seq + 1
     local id = seq
-    wins[id] = { id = id, sid = sid, panel = panel, chat = chat or not panel and bone.chat.open(sid) or nil }
+    wins[id] = { id = id, sid = sid, panel = panel, chat = chat or not panel and bone.chat.open(sid) or nil,
+      hidden = panel and (bone.ui.panel.get(panel):info().hidden or false) or nil }
     if fe.on_new then fe.on_new(id) end
     return id
   end
@@ -291,8 +309,15 @@ function M.new(fe)
     local w = wins[id]
     wins[id] = nil
     if W.chatwin == id then W.chatwin = nil end
+    if W.active == id then W.active = nil end
     if fe.on_forget then fe.on_forget(id, w) end
     if w.panel then bone.ui.panel.close(w.panel) end
+  end
+
+  local function bring(id)
+    local pane = W.leaf(id)
+    if W.zoomed then W.zoomed = W.leaf(W.zoomed) == pane and id end
+    pane.win = id
   end
 
   function W.focus(id)
@@ -301,15 +326,17 @@ function M.new(fe)
     sync()
     if id ~= W.here() then W.last = W.here() end
     W.active = id
-    if W.zoomed and W.zoomed ~= id then W.zoomed = false end
+    bring(id)
     changing(function()
       if w.panel then
+        keep_chat()
         local p = bone.ui.panel.get(w.panel)
         if p and p:info().hidden then bone.ui.panel.update(w.panel, { hidden = false }) end
         w.hidden = false
         bone.ui.panel.focus(w.panel)
       else
         W.chatwin = id
+        unread[w.sid or ""] = nil
         if W.panel_win(bone.ui.panel.focused()) then bone.ui.panel.focus(nil) end
         bone.api.open_session(tostring(w.chat))
       end
@@ -337,19 +364,30 @@ function M.new(fe)
     end
   end
 
-  -- Split window `at` (default: the one with the keyboard, and then the new
-  -- window takes focus) along `dir` with a new one showing `sid` (nil: a new
-  -- chat), or a shared panel. `chat` reuses an already-open chat buffer. A
-  -- `dir` of "tab" opens it in a new tab.
+  local function put(id, pane, at)
+    table.insert(pane.tabs, math.min(at or math.huge, #pane.tabs + 1), id)
+  end
+
+  -- A new window showing `sid` (nil: a new chat) or a shared panel, beside
+  -- ("cols"), under ("rows") or as a tab with ("tab") window `at`. Without `at`
+  -- that is the one with the keyboard, and the new window takes focus. `chat`
+  -- reuses an already-open chat buffer.
   function W.split(dir, sid, at, panel, chat)
     sync()
-    if sid and W.win_of(sid) then return at or focus(W.win_of(sid)) end
-    if dir == "tab" then return W.tab_new(sid, panel, chat) end
-    W.zoomed = false
-    local new = { win = new_win(sid, panel, chat), w = 1 }
-    graft(new, at or W.here(), dir == "cols" and "right" or "down")
-    if not at then return focus(new.win) end
-    apply()
+    if sid and W.win_of(sid) then
+      if not at then focus(W.win_of(sid)) end
+      return W.win_of(sid)
+    end
+    local id, by = new_win(sid, panel, chat), at or W.here()
+    if dir == "tab" or not W.can_split() then
+      local pane = W.leaf(by)
+      put(id, pane, index(pane.tabs, by) + 1)
+    else
+      W.zoomed = false
+      graft(new_pane({ id }), by, dir == "cols" and "right" or "down")
+    end
+    if at then apply() else focus(id) end
+    return id
   end
   local split = W.split
 
@@ -381,7 +419,7 @@ function M.new(fe)
   local closed = {}
 
   local function clone(node)
-    local out = { win = node.win, dir = node.dir, w = node.w }
+    local out = { win = node.win, dir = node.dir, w = node.w, pane = node.pane, tabs = node.tabs and { unpack(node.tabs) } }
     if node.kids then
       out.kids = {}
       for i, k in ipairs(node.kids) do out.kids[i] = clone(k) end
@@ -390,7 +428,7 @@ function M.new(fe)
   end
 
   local function shape(node)
-    if node.win then return tostring(node.win) end
+    if node.tabs then return "[" .. table.concat(node.tabs, ",") .. "]" end
     local kids = {}
     for i, k in ipairs(node.kids) do kids[i] = shape(k) end
     return node.dir .. "(" .. table.concat(kids, ",") .. ")"
@@ -406,7 +444,7 @@ function M.new(fe)
       end
     end
     if not next(gone) then return end
-    local entry = { tab = tabs[cur], index = cur, tree = clone(W.root), gone = gone }
+    local entry = { tree = clone(W.root), gone = gone }
     closed[#closed + 1] = entry
     if #closed > 20 then table.remove(closed, 1) end
     return entry
@@ -427,56 +465,62 @@ function M.new(fe)
     return false
   end
 
+  -- Take window `id` out of its pane; what the pane shows then, unless it went.
+  local function take(id)
+    local pane, parent, i = W.leaf(id)
+    if #pane.tabs == 1 then
+      if W.zoomed == id then W.zoomed = false end
+      lift(parent, i)
+      return nil
+    end
+    local j = index(pane.tabs, id)
+    table.remove(pane.tabs, j)
+    if pane.win == id then
+      pane.win = index(pane.tabs, W.last) and W.last or pane.tabs[math.min(j, #pane.tabs)]
+      if W.zoomed == id then W.zoomed = pane.win end
+    end
+    return pane.win
+  end
+
   function W.close(id)
     id = id or W.here()
-    if not wins[id] then return end
-    local _, parent, i = W.leaf(id)
-    -- The last window of a tab closes the tab (when there is another).
-    if not parent and #tabs > 1 then return W.tab_close() end
-    if not parent and not wins[id].panel then return end
+    local w, alone = wins[id], W.count() == 1
+    if not w or alone and not w.panel then return end
     sync()
-    local was = id == W.here()
-    local undo = remember({ id })
-    if W.zoomed == id then W.zoomed = false end
-    if parent then
-      lift(parent, i)
+    local was, undo, beside = id == W.here(), remember({ id }), nil
+    if alone then
+      W.root, W.zoomed = new_pane({ new_win(current_sid(), nil, bone.chat.session().chat) }), false
     else
-      W.root = { win = new_win(current_sid(), nil, bone.chat.session().chat), w = 1 }
+      beside = take(id)
     end
     if undo then undo.after = shape(W.root) end
     changing(function() forget(id) end)
-    if was then focus(W.chatwin or first_win(W.root)) else apply() end
+    if not was then return apply() end
+    focus(beside or W.chatwin or wins[W.last] and W.last or first_win(W.root))
   end
 
-  function W.only()
+  local function only()
     sync()
     local keep, others = W.here(), {}
     for id in pairs(wins) do if id ~= keep then others[#others + 1] = id end end
     local undo = remember(others)
     changing(function() for _, id in ipairs(others) do forget(id) end end)
-    W.root, W.zoomed = { win = keep, w = 1 }, false
+    W.root, W.zoomed = new_pane({ keep }), false
     if undo then undo.after = shape(W.root) end
     apply()
   end
 
-  -- Swap two windows; the focused id stays, so focus follows that chat.
-  function W.exchange(a, b)
-    if not a or not b or a == b then return end
-    local na, nb = W.leaf(a), W.leaf(b)
-    if not na or not nb then return end
-    na.win, nb.win = nb.win, na.win
-    apply()
-  end
-
-  -- Move `id` onto `target`: no side swaps them, a side splits `target` in half.
-  function W.move_to(id, target, side)
-    if not side then return W.exchange(id, target) end
-    if id == target or not wins[id] or not wins[target] then return end
-    local _, parent, i = W.leaf(id)
-    if not parent then return end
-    local node = lift(parent, i)
-    graft(node, target, side)
-    apply()
+  -- Move window `id` to the pane of `target`: onto a `side` of it as a pane of
+  -- its own, or into its tabs (before the one at `at`, default last).
+  function W.move_to(id, target, side, at)
+    local from, to = W.leaf(id), W.leaf(target)
+    if not from or not to or from == to and #from.tabs == 1 or side and not W.can_split() then return end
+    sync()
+    if at and from == to and index(from.tabs, id) < at then at = at - 1 end
+    take(id)
+    W.zoomed = false
+    if side then graft(new_pane({ id }), to.win, side) else put(id, to, at) end
+    focus(id)
   end
 
   local function equalize(node)
@@ -492,13 +536,15 @@ function M.new(fe)
     apply()
   end
 
-  -- Every window moves one place along; focus stays with its chat.
+  -- Every pane moves one place along; focus stays with its window.
   function W.rotate()
     local nodes = {}
-    locate(W.root, function(n) nodes[#nodes + 1] = n.win and n or nil end)
-    local first = nodes[1].win
-    for i = 1, #nodes - 1 do nodes[i].win = nodes[i + 1].win end
-    nodes[#nodes].win = first
+    each_pane(W.root, function(n) nodes[#nodes + 1] = n end)
+    local first = clone(nodes[1])
+    for i, n in ipairs(nodes) do
+      local from = nodes[i + 1] or first
+      n.win, n.tabs, n.pane = from.win, from.tabs, from.pane
+    end
     apply()
   end
 
@@ -507,32 +553,37 @@ function M.new(fe)
   function W.arrange(kind)
     local least = W.layouts[kind]
     if not W.root or not least then return end
+    if not W.can_split() then return bone.notify("windows: this screen has room for one pane") end
     sync()
     W.zoomed = false
-    local ids, here = {}, W.here()
-    each_win(W.root, function(id) ids[#ids + 1] = id end)
-    if kind == "main" then
-      for i, id in ipairs(ids) do
-        if id == here then table.insert(ids, 1, table.remove(ids, i)) break end
+    local list, here = {}, W.leaf(W.here())
+    each_pane(W.root, function(n) list[#list + 1] = n end)
+    for _, n in ipairs({ unpack(list) }) do
+      while #n.tabs > 1 and #list < least do
+        local before = n.tabs[#n.tabs] == n.win
+        local id = table.remove(n.tabs, before and 1 or #n.tabs)
+        table.insert(list, index(list, n) + (before and 0 or 1), new_pane({ id }))
       end
     end
-    while #ids < least do ids[#ids + 1] = new_win() end
+    if kind == "main" then table.insert(list, 1, table.remove(list, index(list, here))) end
+    while #list < least do list[#list + 1] = new_pane({ new_win() }) end
+    for _, n in ipairs(list) do n.w = 1 end
     local function group(from, to, dir)
-      local kids = {}
-      for i = from, to do kids[#kids + 1] = { win = ids[i], w = 1 } end
-      return #kids == 1 and kids[1] or { dir = dir, w = 1, kids = kids }
+      if from == to then return list[from] end
+      return { dir = dir, w = 1, kids = { unpack(list, from, to) } }
     end
     if kind == "side" then
-      W.root = group(1, #ids, "cols")
+      W.root = group(1, #list, "cols")
     elseif kind == "stack" then
-      W.root = group(1, #ids, "rows")
+      W.root = group(1, #list, "rows")
     elseif kind == "main" then
-      W.root = { dir = "cols", w = 1, kids = { { win = ids[1], w = 1.5 }, group(2, #ids, "rows") } }
+      list[1].w = 1.5
+      W.root = { dir = "cols", w = 1, kids = { list[1], group(2, #list, "rows") } }
     else
-      local columns = math.ceil(math.sqrt(#ids))
+      local columns = math.ceil(math.sqrt(#list))
       local kids, from = {}, 1
       for c = 1, columns do
-        local to = from + math.floor(#ids / columns) - 1 + (c <= #ids % columns and 1 or 0)
+        local to = from + math.floor(#list / columns) - 1 + (c <= #list % columns and 1 or 0)
         kids[c] = group(from, to, "rows")
         from = to + 1
       end
@@ -590,201 +641,31 @@ function M.new(fe)
       unread = sid and unread[sid] or false }
   end
 
-  -- ---- tabs ----------------------------------------------------------------
+  -- ---- closing with programs running, and undo -----------------------------
 
-  function W.tab_index() return cur end
-
-  function W.named_by_tab() return #tabs > 1 and W.count() == 1 end
-
-  -- Hide the shown tab's panels (a terminal in a tab not shown is out of sight).
-  local function hide_panels()
-    changing(function()
-      for _, w in pairs(wins) do
-        if w.panel and bone.ui.panel.get(w.panel) and not w.hidden then
-          w.hidden = true
-          pcall(bone.ui.panel.update, w.panel, { hidden = true })
-        end
-      end
-      if W.panel_win(bone.ui.panel.focused()) then bone.ui.panel.focus(nil) end
-    end)
-  end
-
-  -- focus() first copies the chat on screen into W.chatwin's window: that is
-  -- still the tab left behind's chat, so the tab's own mark waits until after.
-  local function show_tab(i)
-    local cw = W.chatwin
-    local id = W.active and wins[W.active] and W.active or cw or first_win(W.root)
-    W.active, W.chatwin = nil, nil
-    if id then focus(id) else apply() end
-    if not W.chatwin then W.chatwin = cw end
-  end
-
-  --- Show tab `i`.
-  function W.tab_go(i, shown)
-    if not W.root or not tabs[i] or i == cur then return end
-    if not shown then sync() end
-    hide_panels()
-    stash(tabs[cur])
-    cur = i
-    load(tabs[cur])
-    show_tab(i)
-  end
-
-  --- A new tab after the shown one, with session `sid` (nil: a new chat) or
-  --- shared panel `panel`.
-  function W.tab_new(sid, panel, chat)
-    if not W.root then return end
-    sync()
-    hide_panels()
-    stash(tabs[cur])
-    table.insert(tabs, cur + 1, {})
-    cur = cur + 1
-    W.zoomed, W.last = false, nil
-    local id = new_win(sid, panel, chat)
-    W.root = { win = id, w = 1 }
-    W.chatwin, W.active = nil, nil -- see show_tab
-    focus(id)
-  end
-
-  --- Close the shown tab and every window in it (its terminals stop).
-  function W.tab_close()
-    if not W.root or #tabs < 2 then return end
-    sync()
-    local gone = {}
-    for id in pairs(wins) do gone[#gone + 1] = id end
-    remember(gone)
-    W.root = nil -- closing content must not rebuild this tab
-    changing(function() for _, id in ipairs(gone) do forget(id) end end)
-    table.remove(tabs, cur)
-    if cur > #tabs then cur = #tabs end
-    load(tabs[cur])
-    show_tab(cur)
-  end
-
-  function W.tab_next(by)
-    if #tabs > 1 then W.tab_go((cur - 1 + (by or 1)) % #tabs + 1) end
-  end
-
-  --- The tab holding window-field `key` == `value` when it is not the shown
-  --- one: its index and the window's id.
-  local function elsewhere(key, value)
-    if value == nil then return end
-    for i, t in ipairs(tabs) do
-      if i ~= cur then
-        for id, w in pairs(t.wins or {}) do
-          if w[key] == value then return i, id end
-        end
-      end
+  local function ask(ids, at, what, close)
+    local mux, names = terminals(), {}
+    for _, id in ipairs(ids) do
+      local panel = wins[id].panel
+      for _, name in ipairs(panel and mux and mux.programs and mux.programs(panel) or {}) do names[#names + 1] = name end
     end
+    if #names == 0 then return close() end
+    local it = #names == 1 and "it" or "them"
+    W.menu(at, {
+      { group = 1, key = "y", label = "Stop " .. it .. " and close " .. what, run = close },
+      { group = 1, key = "n", label = "Keep " .. it, run = function() end },
+    }, table.concat(names, ", ") .. (#names == 1 and " is" or " are") .. " still running")
   end
 
-  --- Show the tab holding panel `pid` (when another one does); its window's id.
-  function W.reveal_panel(pid)
-    local i, id = elsewhere("panel", pid)
-    if not i then return nil end
-    W.tab_go(i)
-    return id
+  function W.ask_close(id, at)
+    id = id or W.here()
+    ask({ id }, at, "the tab", function() W.close(id) end)
   end
 
-  -- Take window `id` out of a tab that is not shown (its panel closed, its
-  -- session went). A tab left empty goes.
-  local function prune_tab(i, id)
-    local t = tabs[i]
-    local function prune(node)
-      if node.win then return node.win ~= id and node or nil end
-      local kids = {}
-      for _, k in ipairs(node.kids) do
-        local kept = prune(k)
-        if kept then kids[#kids + 1] = kept end
-      end
-      if #kids == 0 then return nil end
-      if #kids == 1 then kids[1].w = node.w return kids[1] end
-      node.kids = kids
-      return node
-    end
-    local w = t.wins[id]
-    t.wins[id] = nil
-    t.root = t.root and prune(t.root)
-    if w and fe.on_forget then fe.on_forget(id, w) end
-    if not t.root then
-      table.remove(tabs, i)
-      if cur > i then cur = cur - 1 end
-    else
-      for _, f in ipairs({ "chatwin", "active", "last" }) do
-        if t[f] == id then t[f] = nil end
-      end
-      if t.zoomed == id then t.zoomed = false end
-      if not t.chatwin then
-        local chat = locate(t.root, function(n) return n.win and t.wins[n.win] and not t.wins[n.win].panel end)
-        t.chatwin = chat and chat.win
-      end
-    end
-    apply()
-  end
-
-  --- What tab `i` shows: its focused window's name, and how many windows.
-  function W.tab_label(i)
-    local t = tabs[i]
-    if not t then return nil end
-    local function count(node) local n = 0 each_win(node, function() n = n + 1 end) return n end
-    if i == cur then
-      local l = W.label(W.here()) or { name = "" }
-      return { name = l.name, count = W.root and count(W.root) or 0, running = l.running, here = true }
-    end
-    local id = t.active or t.chatwin or (t.root and first_win(t.root))
-    local w = id and t.wins and t.wins[id]
-    local name, running = "", false
-    if w and w.panel then
-      name = panel_name(w.panel)
-    elseif w then
-      local sess = w.chat and bone.chat.session({ session = tostring(w.chat) })
-      name = sess and sess.session_id and (sess.title or "[untitled]") or "new chat"
-      running = sess and sess.running
-    end
-    -- A turn that ended unseen in any of its windows.
-    local unread_any = false
-    for _, ww in pairs(t.wins or {}) do
-      if ww.sid and unread[ww.sid] then unread_any = true end
-    end
-    return { name = name, count = t.root and count(t.root) or 0, running = running, unread = unread_any }
-  end
-
-  function W.to_tab(id, i)
-    id, i = id or W.here(), i or #tabs + 1
-    local w = wins[id]
-    if not W.root or not w or i == cur or i < 1 or i > #tabs + 1 then return end
-    local _, parent, at = W.leaf(id)
-    if not parent and i > #tabs then return end
-    sync()
-    W.zoomed = false
-    if parent then lift(parent, at) else W.root = nil end
-    wins[id] = nil
-    if W.last == id then W.last = nil end
-    if W.active == id then W.active = nil end
-    if W.chatwin == id then
-      local chat = locate(W.root, function(n) return n.win and not wins[n.win].panel end)
-      W.chatwin = chat and chat.win
-    end
-    hide_panels()
-    local target = tabs[i] or {}
-    if parent then
-      stash(tabs[cur])
-      tabs[i] = target
-    else
-      table.remove(tabs, cur)
-    end
-    for j, t in ipairs(tabs) do if t == target then cur = j end end
-    load(target)
-    W.zoomed = false
-    wins[id] = w
-    local node = { win = id, w = 1 }
-    if W.root then
-      graft(node, W.active or W.chatwin or first_win(W.root), "right")
-    else
-      W.root = node
-    end
-    W.active = id
-    show_tab(cur)
+  function W.only(at)
+    local others = {}
+    for id in pairs(wins) do if id ~= W.here() then others[#others + 1] = id end end
+    ask(others, at, "every other tab", only)
   end
 
   function W.reopen()
@@ -794,7 +675,7 @@ function M.new(fe)
     local gone, order = {}, {}
     for id, g in pairs(entry.gone) do
       local alive = bone.chat.session({ session = tostring(g.chat) })
-      if (alive or g.sid) and not W.win_of(g.chat, "chat") and not elsewhere("chat", g.chat) then
+      if (alive or g.sid) and not W.win_of(g.chat, "chat") then
         gone[id] = { sid = g.sid, chat = alive and g.chat or nil }
         order[#order + 1] = id
       end
@@ -803,12 +684,18 @@ function M.new(fe)
     table.sort(order)
     local first
     local function rebuild(node)
-      if node.win then
-        local g = gone[node.win]
-        if not g then return wins[node.win] and { win = node.win, w = node.w } or nil end
-        local id = new_win(g.sid, nil, g.chat)
-        first = first or id
-        return { win = id, w = node.w }
+      if node.tabs then
+        local ids, win = {}, nil
+        for _, old in ipairs(node.tabs) do
+          local g, id = gone[old], wins[old] and old
+          if g then
+            id = new_win(g.sid, nil, g.chat)
+            first = first or id
+          end
+          ids[#ids + 1] = id or nil
+          if old == node.win then win = id or nil end
+        end
+        return #ids > 0 and { win = win or ids[1], tabs = ids, pane = node.pane, w = node.w } or nil
       end
       local kids = {}
       for _, k in ipairs(node.kids) do kids[#kids + 1] = rebuild(k) end
@@ -818,70 +705,63 @@ function M.new(fe)
       end
       return { dir = node.dir, w = node.w, kids = kids }
     end
-    local at
-    for i, t in ipairs(tabs) do if t == entry.tab then at = i end end
-    if not at then
-      sync()
-      hide_panels()
-      stash(tabs[cur])
-      cur = math.min(entry.index, #tabs + 1)
-      table.insert(tabs, cur, entry.tab)
-      W.zoomed, W.last = false, nil
-      W.root = rebuild(entry.tree)
-      W.chatwin, W.active = nil, nil
-      return focus(first)
-    end
-    W.tab_go(at)
     if shape(W.root) == entry.after then
       sync()
       W.zoomed = false
       W.root = rebuild(entry.tree)
       return focus(first)
     end
-    for _, id in ipairs(order) do split("cols", gone[id].sid, nil, nil, gone[id].chat) end
+    for _, id in ipairs(order) do
+      local was = locate(entry.tree, function(n) return n.tabs and index(n.tabs, id) end)
+      local pane = locate(W.root, function(n) return n.pane == was.pane end)
+      focus(split(pane and "tab" or "cols", gone[id].sid, pane and pane.win or W.here(), nil, gone[id].chat))
+    end
   end
 
   -- ---- startup and following the chat on screen ----------------------------
 
-  local function restore(t, reloading, shown)
-    if shown == nil then shown = true end
+  local function restore(t, reloading)
     local active
+    local function window(n)
+      local id
+      if n.panel then
+        -- A terminal the reloaded configuration opened again; one that did
+        -- not come back takes its window with it.
+        if not bone.ui.panel.get(n.panel) then return nil end
+        id = new_win(nil, n.panel)
+      else
+        -- Buffer numbers survive a Lua reload, including chats with no session
+        -- yet. They are process-local, so never trust them on a fresh start.
+        local existing = reloading and n.chat ~= nil and bone.chat.session({ session = tostring(n.chat) })
+        id = new_win(n.sid, nil, existing and existing.chat or n.focus and bone.chat.session().chat or nil)
+        if n.focus then W.chatwin = id end
+      end
+      if n.active then active = id end
+      if n.zoom then W.zoomed = id end
+      return id
+    end
     local function walk(n)
       if n.kids then
         local kids = {}
         for _, k in ipairs(n.kids) do kids[#kids + 1] = walk(k) end
-        -- A split left with one window (its terminal did not come back)
+        -- A split left with one pane (its terminal did not come back)
         -- gives way to it.
         if #kids == 0 then return nil end
         if #kids == 1 then kids[1].w = n.w or 1 return kids[1] end
         return { dir = n.dir, w = n.w or 1, kids = kids }
       end
-      if n.panel then
-        -- A terminal the reloaded configuration opened again; one that did
-        -- not come back takes its window with it.
-        if not bone.ui.panel.get(n.panel) then return nil end
-        local id = new_win(nil, n.panel)
-        if n.active then active = id end
-        if n.zoom then W.zoomed = id end
-        return { win = id, w = n.w or 1 }
+      local ids, win = {}, nil
+      for i, k in ipairs(n.stack or { n }) do
+        local id = window(k)
+        ids[#ids + 1] = id
+        if i == n.sel then win = id end
       end
-      -- Buffer numbers survive a Lua reload, including chats with no session
-      -- yet. They are process-local, so never trust them on a fresh start.
-      local existing = reloading and n.chat ~= nil and bone.chat.session({ session = tostring(n.chat) })
-      local chat = existing and existing.chat or (shown and n.focus and bone.chat.session().chat) or nil
-      local id = new_win(n.sid, nil, chat)
-      if n.focus then W.chatwin = id end
-      if n.zoom then W.zoomed = id end
-      if n.active then active = id end
-      return { win = id, w = n.w or 1 }
+      return #ids > 0 and new_pane(ids, win, n.w) or nil
     end
-    W.root = walk(t) or { win = new_win(current_sid(), nil, shown and bone.chat.session().chat or nil), w = 1 }
-    if not W.chatwin then
-      local n = locate(W.root, function(x) return x.win and not wins[x.win].panel end)
-      W.chatwin = n and n.win
-    end
+    W.root = walk(t) or new_pane({ new_win(current_sid(), nil, bone.chat.session().chat) })
+    W.chatwin = W.chatwin or some_chat()
     W.active = active or W.chatwin or first_win(W.root)
-    if not shown then return end
+    W.leaf(W.active).win = W.active
     -- Show the focused window's session unless a chat was already chosen.
     local want, s = W.chatwin and wins[W.chatwin].sid, bone.chat.session()
     if not reloading and want and s and s.new and s.items == 0 then
@@ -890,21 +770,48 @@ function M.new(fe)
     sync()
   end
 
-  local function adopt(saved)
-    local mux, focused = terminals(), bone.ui.panel.focused()
-    local out = { tab = saved.tab, tabs = {} }
-    for i, t in ipairs(type(saved.tabs) == "table" and saved.tabs or {}) do out.tabs[i] = t end
-    if #out.tabs == 0 then
-      out.tabs[1] = type(saved.tree) == "table" and saved.tree
-        or { sid = current_sid(), chat = bone.chat.session().chat, focus = true }
-    end
+  local function docked()
+    local mux, out = terminals(), {}
     for _, p in ipairs(mux and mux.title and bone.ui.panel.list() or {}) do
-      if mux.title(p.id) and not p.title then
-        out.tabs[#out.tabs + 1] = { panel = p.id }
-        if p.id == focused then out.tab = #out.tabs end
-      end
+      if mux.title(p.id) and not p.title then out[#out + 1] = { panel = p.id, active = p.id == bone.ui.panel.focused() or nil } end
     end
     return out
+  end
+
+  -- One tree from what was saved. Up to 1.12 a tab was a whole layout: the one
+  -- shown stays, and the windows of the others (and `extra` ones) become tabs of
+  -- its focused pane.
+  local function one_tree(saved, extra)
+    local trees = type(saved.tabs) == "table" and #saved.tabs > 0 and saved.tabs
+      or { type(saved.tree) == "table" and saved.tree or { sid = current_sid(), chat = bone.chat.session().chat, focus = true } }
+    local at = math.max(1, math.min(#trees, tonumber(saved.tab) or 1))
+    local root = trees[at]
+    if #trees == 1 and #extra == 0 then return root end
+    local function pane_with(flag)
+      return (locate(root, function(n)
+        if n.kids then return false end
+        for _, leaf in ipairs(n.stack or { n }) do if not flag or leaf[flag] then return true end end
+      end))
+    end
+    local pane = pane_with("active") or pane_with("focus") or pane_with()
+    local stack, sel = {}, nil
+    local function add(n, flags)
+      for _, k in ipairs(n.stack or n.kids or {}) do add(k, flags) end
+      if n.stack or n.kids then return end
+      stack[#stack + 1] = { sid = n.sid, chat = n.chat, panel = n.panel, w = 1, focus = flags and n.focus,
+        zoom = flags and n.zoom, active = flags and n.active }
+    end
+    for i, t in ipairs(trees) do
+      if i == at then sel = #stack + (pane.sel or 1) end
+      add(i == at and pane or t, i == at)
+    end
+    for _, n in ipairs(extra) do
+      add(n, true)
+      if n.active then sel = #stack end
+    end
+    for _, key in ipairs({ "sid", "chat", "panel", "focus", "zoom", "active" }) do pane[key] = nil end
+    pane.stack, pane.sel = stack, sel
+    return root
   end
 
   local function start(ev)
@@ -916,36 +823,9 @@ function M.new(fe)
       if fe.start then fe.start() end
       -- After a Lua reload, the layout handed over in memory (terminals
       -- included); else the one saved on disk.
-      local saved, reloading = carried, true
-      if type(carried) ~= "table" then saved, reloading = adopt(st), ev and ev.reload end
+      local handed = type(carried) == "table" and carried or nil
       carried = nil
-      if #saved.tabs > 1 then
-        -- Each saved tab: built in W, then put away; the saved shown one last.
-        local want = math.max(1, math.min(#saved.tabs, tonumber(saved.tab) or 1))
-        tabs[1] = {}
-        for i = 1, #saved.tabs do
-          if i > 1 then tabs[i] = {} end
-        end
-        for i, t in ipairs(saved.tabs) do
-          if i ~= want then
-            W.chatwin, W.zoomed = nil, false
-            restore(t, reloading, false)
-            -- A terminal in a tab not shown is out of sight.
-            for _, w in pairs(wins) do
-              if w.panel and not w.hidden then
-                w.hidden = true
-                pcall(bone.ui.panel.update, w.panel, { hidden = true })
-              end
-            end
-            stash(tabs[i])
-          end
-        end
-        cur = want
-        W.chatwin, W.zoomed = nil, false
-        restore(saved.tabs[want], reloading, true)
-      else
-        restore(saved.tabs[1], reloading)
-      end
+      restore(one_tree(handed or st, handed and {} or docked()), handed ~= nil or ev and ev.reload)
       apply()
     end)
   end
@@ -955,17 +835,12 @@ function M.new(fe)
   bone.on("chat/shown", function(ev)
     unread[ev.session_id or ""] = nil
     if switching or not W.root then return end
-    if not W.win_of(ev.chat, "chat") then
-      local i = elsewhere("chat", ev.chat)
-      if i then
-        changing(function() W.tab_go(i, true) end)
-      end
-    end
-    W.chatwin = W.win_of(ev.chat, "chat") or W.chatwin
-    if not W.chatwin then return W.split(W.where(), ev.session_id, nil, nil, ev.chat) end
-    wins[W.chatwin].sid, wins[W.chatwin].chat = ev.session_id, ev.chat
-    W.active = W.chatwin
-    if W.zoomed then W.zoomed = W.active end
+    local id = W.win_of(ev.chat, "chat") or W.chatwin
+    if not id then return split("tab", ev.session_id, nil, nil, ev.chat) end
+    wins[id].sid, wins[id].chat = ev.session_id, ev.chat
+    if id ~= W.here() then W.last = W.here() end
+    W.active, W.chatwin = id, id
+    bring(id)
     changing(function()
       if W.panel_win(bone.ui.panel.focused()) then bone.ui.panel.focus(nil) end
     end)
@@ -986,21 +861,9 @@ function M.new(fe)
   bone.on("focus/changed", function(ev)
     if switching or not W.root or ev.popup then return end
     local id = W.panel_win(ev.panel)
-    if ev.panel and not id then
-      local i = elsewhere("panel", ev.panel)
-      if not i then return end
-      W.tab_go(i)
-      id = W.panel_win(ev.panel)
-      if not id then return end
-    end
+    if ev.panel and not id then return end
     id = id or W.chatwin
-    if not id then
-      local chat = bone.chat.session().chat
-      local i, other = elsewhere("chat", chat)
-      if not i then return W.split(W.where(), current_sid(), nil, nil, chat) end
-      tabs[i].active = other
-      return W.tab_go(i)
-    end
+    if not id then return split("tab", current_sid(), nil, nil, bone.chat.session().chat) end
     focus(id)
   end)
 
@@ -1013,7 +876,7 @@ function M.new(fe)
   end)
 
   bone.on("turn/finished", function(ev)
-    if ev.session_id ~= current_sid() then unread[ev.session_id] = true end
+    if ev.session_id ~= current_sid() or W.chatwin and W.root and not W.visible(W.chatwin) then unread[ev.session_id] = true end
   end)
 
   -- A chat in a window you are not in asks you something (any bone.ask: a
@@ -1027,18 +890,10 @@ function M.new(fe)
     end
     return false
   end
-  -- Focus the window showing session `sid`, in another tab too. False when
-  -- no window shows it.
+  -- Focus the window showing session `sid`. False when no window shows it.
   local function show_chat(sid)
-    if switching or not W.root or sid == nil then return false end
-    local id = W.win_of(sid)
-    if not id then
-      local i = elsewhere("sid", sid)
-      if not i then return false end
-      W.tab_go(i)
-      id = W.win_of(sid)
-      if not id then return false end
-    end
+    local id = sid and W.win_of(sid)
+    if switching or not W.root or not id then return false end
     if id ~= W.here() then focus(id) end
     return true
   end
@@ -1067,21 +922,14 @@ function M.new(fe)
   bone.on("session/deleted", function(ev)
     if not W.root then return end
     local id = W.win_of(ev.session_id)
-    if id then
-      W.close(id)
-    else
-      local i, other = elsewhere("sid", ev.session_id)
-      if i then prune_tab(i, other) end
-    end
+    if id then W.close(id) end
     drop_closed(ev.session_id)
   end)
 
   bone.on("panel/closed", function(ev)
     if not W.root then return end
     local id = W.panel_win(ev.id)
-    if id then return W.close(id) end
-    local i, other = elsewhere("panel", ev.id)
-    if i then prune_tab(i, other) end
+    if id then W.close(id) end
   end)
 
   -- Optionally watch each sub-agent in a window under its owner's.
@@ -1092,11 +940,12 @@ function M.new(fe)
     end
   end)
 
-  -- Broadcast: a message sent in the focused window also goes to every other.
+  -- Broadcast: a message sent in the focused window also goes to every other
+  -- chat on screen.
   bone.on("submit", function(ev)
     if not broadcast or not W.root then return end
     for id, w in pairs(wins) do
-      if id ~= W.chatwin and w.sid then
+      if id ~= W.chatwin and w.sid and W.visible(id) then
         bone.request("queue/add", { session_id = w.sid, text = ev.text, mode = "next" }, function() end)
       end
     end
@@ -1112,9 +961,6 @@ function M.new(fe)
     W.save()
     if fe.shutdown then fe.shutdown() end
     W.root = nil -- Closing content must not recreate panes during teardown.
-    for i, t in ipairs(tabs) do
-      if i ~= cur then for id, w in pairs(t.wins or {}) do wins[id] = w end end
-    end
     for id in pairs(wins) do forget(id) end
   end)
 
@@ -1126,8 +972,7 @@ function M.new(fe)
       width = 64,
       format = function(s)
         if s.label then return s.label end
-        local open = W.win_of(s.session_id) or elsewhere("sid", s.session_id)
-        return (s.title or "[untitled]") .. (open and "  · open" or "")
+        return (s.title or "[untitled]") .. (W.win_of(s.session_id) and "  · open" or "")
       end,
       on_choice = pick,
     })
@@ -1147,17 +992,18 @@ function M.new(fe)
   end
 
   function W.pick()
-    choose("Show in this window", { { label = "+ new chat", new = true } }, function(s)
+    if wins[W.here()].panel then return W.new_window("tab") end
+    choose("Show in this tab", { { label = "+ new chat", new = true } }, function(s)
       if not s then return end
       if not s.new then return bone.api.open_session(s.session_id) end
       bone.action("new_session")
-      if W.here() ~= W.chatwin then bone.api.open_session(tostring(bone.chat.session().chat)) end
     end)
   end
 
-  local NEW = { cols = "New window on the right", rows = "New window below", tab = "New tab" }
+  local NEW = { cols = "Open on the right", rows = "Open below", tab = "Open in a new tab" }
 
   function W.new_window(dir)
+    if not W.can_split() then dir = "tab" end
     local first, open = { { label = "+ new chat", run = function() split(dir) end } }, terminal_opener()
     if open then
       first[2] = { label = "+ terminal", run = function()
@@ -1182,7 +1028,7 @@ function M.new(fe)
       { group = 1, key = "3", label = "One big, the rest beside it", run = arrange("main") },
       { group = 1, key = "4", label = "Grid", run = arrange("grid") },
     }
-    if W.count() > 1 then
+    if W.panes() > 1 then
       items[5] = { group = 2, key = "=", label = "Make them the same size", run = function() equalize() end }
     end
     return items
@@ -1193,15 +1039,26 @@ function M.new(fe)
   end
 
   local function move(dir)
-    return function() W.exchange(W.here(), W.neighbor(dir)) end
+    local side = ({ h = "left", j = "down", k = "up", l = "right" })[dir]
+    return function()
+      local to = W.neighbor(dir)
+      W.move_to(W.here(), to or W.here(), not to and side or nil)
+    end
+  end
+
+  local function next_in(list, by)
+    focus(list[(index(list, W.here()) - 1 + by) % #list + 1])
+  end
+
+  local function next_tab(by)
+    return function() next_in(W.strip(W.here()), by) end
   end
 
   local function cycle()
     local ids = {}
-    each_win(W.root, function(id) ids[#ids + 1] = id end)
-    for i, id in ipairs(ids) do
-      if id == W.here() then return focus(ids[i % #ids + 1]) end
-    end
+    each_pane(W.root, function(n) ids[#ids + 1] = n.win end)
+    if #ids == 1 or not W.can_split() then ids = W.strip(W.here()) end
+    next_in(ids, 1)
   end
 
   local keys = {
@@ -1214,7 +1071,7 @@ function M.new(fe)
     end,
     a = function(at) W.menu(at, arrange_items()) end,
     p = W.pick,
-    q = function() W.close() end,
+    q = function(at) W.ask_close(nil, at) end,
     o = W.only,
     w = cycle,
     h = step("h"), j = step("j"), k = step("k"), l = step("l"),
@@ -1229,51 +1086,52 @@ function M.new(fe)
     r = W.rotate,
     [";"] = function() focus(W.last) end,
     c = function() W.new_window("tab") end,
-    n = function() W.tab_next(1) end,
-    N = function() W.tab_next(-1) end,
-    x = function() W.tab_close() end,
+    n = next_tab(1),
+    N = next_tab(-1),
+    x = function(at) W.ask_close(nil, at) end,
     u = W.reopen,
-    m = function() W.to_tab() end,
+    m = function() W.move_to(W.here(), W.here(), "right") end,
     b = function()
       broadcast = not broadcast
-      bone.notify(broadcast and "windows: sending to every window" or "windows: sending to the focused window")
+      bone.notify(broadcast and "windows: sending to every chat on screen" or "windows: sending to this chat only")
     end,
   }
   W.keys = keys
   local DESC = {
-    t = "open a terminal in a new window", v = "a new window on the right", s = "a new window below", a = "arrange the windows", p = "pick what this window shows", q = "close the window",
-    o = "close every other window", w = "focus the next window", [";"] = "focus the previous window",
+    t = "open a terminal", v = "split right", s = "split down", a = "arrange the panes", p = "pick the chat this tab shows",
+    q = "close the tab", x = "close the tab", o = "close every other tab", w = "focus the next pane",
+    [";"] = "focus the tab you were in before",
     h = "focus left", j = "focus down", k = "focus up", l = "focus right",
     left = "focus left", down = "focus down", up = "focus up", right = "focus right",
-    H = "swap with the window left", J = "swap with the window below",
-    K = "swap with the window above", L = "swap with the window right",
+    H = "move the tab left", J = "move the tab down", K = "move the tab up", L = "move the tab right",
     ["<"] = "narrower (repeat without the prefix)", [">"] = "wider (repeat without the prefix)",
     ["-"] = "shorter (repeat without the prefix)", ["+"] = "taller (repeat without the prefix)",
-    ["="] = "make every window the same size", z = "zoom the window, and back",
-    r = "rotate the windows", b = "send messages to every window, or not",
-    c = "a new tab", n = "the next tab", N = "the tab before", x = "close the tab and its windows",
-    u = "bring back the closed chat", m = "move the window to a new tab",
+    ["="] = "make every pane the same size", z = "fill the window with this pane, and back",
+    r = "rotate the panes", b = "send messages to every chat on screen, or not",
+    c = "a new tab", n = "the next tab", N = "the tab before",
+    u = "reopen the closed chat", m = "move the tab to its own pane",
   }
   for i = 1, 9 do
-    keys[tostring(i)] = function() W.tab_go(i) end
-    DESC[tostring(i)] = "tab " .. i
+    keys[tostring(i)] = function() focus(W.strip(W.here())[i]) end
+    DESC[tostring(i)] = "tab " .. i .. " of the pane"
   end
 
   local menu, waiting_prefix
 
   local function menu_items()
-    local here, many, items = wins[W.here()] or {}, W.count() > 1, {}
+    local here, items = wins[W.here()], {}
+    local splits, many = W.can_split(), W.count() > 1
     for _, r in ipairs({
-      { 1, "v", "New window on the right" },
-      { 1, "s", "New window below" },
+      { 1, "c", "New tab…" },
       { 1, "t", "New terminal", terminal_opener() ~= nil },
-      { 1, "c", "New tab" },
-      { 2, "p", "Show another chat here", not here.panel },
-      { 2, "z", W.zoomed and "Show every window" or "Fill the screen", many },
-      { 2, "a", "Arrange windows…" },
-      { 2, "m", "Move to a new tab", many },
-      { 3, "u", "Bring back the closed chat", W.can_reopen() },
-      { 3, "q", "Close this window", many or #tabs > 1 or here.panel ~= nil },
+      { 1, "v", "Split right…", splits },
+      { 1, "s", "Split down…", splits },
+      { 2, "p", "Show another chat in this tab…", not here.panel },
+      { 2, "m", "Move this tab to its own pane", splits and #W.leaf(here.id).tabs > 1 },
+      { 2, "z", W.zoomed and "Show every pane" or "Fill the window with this pane", splits and W.panes() > 1 },
+      { 2, "a", "Arrange panes…", splits },
+      { 3, "u", "Reopen the closed chat", W.can_reopen() },
+      { 3, "q", "Close “" .. bone.text.truncate(W.label(here.id).name, 22) .. "”", many or here.panel ~= nil },
     }) do
       if r[4] ~= false then
         items[#items + 1] = { group = r[1], key = r[2], label = r[3], hint = PREFIX .. " " .. r[2], run = keys[r[2]] }
@@ -1282,10 +1140,10 @@ function M.new(fe)
     return items
   end
 
-  function W.menu(at, items)
+  function W.menu(at, items, question)
     if not W.root then return end
-    menu = { at = at, items = items or menu_items(), sel = 1,
-      note = not items and W.count() > 1 and "ctrl+alt+arrows switch window" or nil }
+    menu = { at = at, items = items or menu_items(), sel = 1, question = question,
+      note = not items and W.can_split() and W.panes() > 1 and "ctrl+alt+arrows switch pane" or nil }
     fe.show_menu(menu)
   end
 
@@ -1343,8 +1201,8 @@ function M.new(fe)
     vsplit = function() split("cols") end, split = function() split("rows") end, term = keys.t,
     menu = function() W.menu() end, pick = W.pick, close = keys.q, only = W.only,
     next = cycle, equal = keys["="], zoom = W.zoom, rotate = W.rotate, broadcast = keys.b,
-    tab = function() W.tab_new() end, tabnext = keys.n, tabprev = keys.N, tabclose = keys.x,
-    undo = keys.u, totab = keys.m,
+    tab = function() split("tab") end, tabnext = keys.n, tabprev = keys.N, tabclose = keys.x,
+    undo = keys.u, pane = keys.m,
   }
   for kind in pairs(W.layouts) do SUB[kind] = function() W.arrange(kind) end end
   W.sub = SUB
@@ -1390,7 +1248,7 @@ function M.new(fe)
           .. table.concat(letters, " ") .. ")")
       end
       if W.root then f() end
-    end, { desc = "Tiled chat windows: split, close, focus, zoom" })
+    end, { desc = "Panes and tabs of chats and terminals: split, move, close, focus" })
   end
 
   return W

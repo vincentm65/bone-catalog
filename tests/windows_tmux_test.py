@@ -101,6 +101,7 @@ local function report(tag)
     r.drafts[tostring(i)] = bone.prompt.get()
   end
   bone.api.open_session(tostring(r.current))
+  if bone.json.encode(r.state):find('"zoom":true', 1, true) then bone.cmd("win zoom") end
   local f = assert(io.open(REPORT, "w"))
   f:write(bone.json.encode(r))
   f:close()

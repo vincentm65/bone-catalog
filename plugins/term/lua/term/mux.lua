@@ -70,6 +70,14 @@ function M.title(id)
   return t and pane_name(t.focus) .. (t.zoom and (GUI and " · zoomed" or " ⤢") or "") or nil
 end
 
+function M.programs(id)
+  local t, out = term_at(id), {}
+  for _, p in ipairs(t and leaves(t.root) or {}) do
+    if not p.exited then out[#out + 1] = p.host:foreground() or p.command and p.label or nil end
+  end
+  return out
+end
+
 local close_pane
 
 local function events(p)

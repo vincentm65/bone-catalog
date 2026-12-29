@@ -2,9 +2,9 @@
 -- layout leaves. A window can show a terminal instead (bone.ui.terminal): a
 -- `panel:<id>` leaf in its place.
 --
--- The layout's "chat" leaf becomes a tree of windows, each with its own copy
--- of the rows under the chat (prompt, statusline…). The focused window has
--- the bare leaves (the chat on screen); others have `prompt:<session id>` and
+-- The layout's "chat" leaf becomes a tree of panes, each a strip of tabs over
+-- the window it shows, with its own copy of the rows under the chat (prompt,
+-- statusline…). The focused window has the bare leaves (the chat on screen); others have `prompt:<session id>` and
 -- so on. Focusing a window shows its session, so only leaf names change.
 
 local drop = require("windows.drop")
@@ -13,8 +13,6 @@ local DEFAULT = { "top", { cols = { "left", "chat", "right" }, sep = "│" }, "d
 
 -- Under the colorscheme: a scheme or config that sets them wins. A drop
 -- zone is blank cells in the accent's color.
--- A title is a rule with the name in it: the focused window's in the accent.
-bone.hl.set("WinBarActive", { link = "Accent", default = true })
 bone.hl.set("WinBarRule", { link = "WinSeparator", default = true })
 bone.hl.set("WinDrop", { link = "Accent", reverse = true, default = true })
 bone.hl.set("WinTab", { link = "Dim", default = true })
@@ -26,7 +24,7 @@ local connected
 -- path in the assigned layout (for separators from bone.ui.geometry). The
 -- rows under the base's chat start after its row `below_at`.
 local base, applied, splits, below, below_at = nil, nil, {}, {}, 0
-local name_width = {}
+local strips = {} -- by shown window: the cells of each tab drawn, and of the +
 local drag -- { kind = "cols" | "rows" | "move", ... } while the mouse holds something
 local drop_ids, drop_key = {}, nil -- the outline shown while a window is dragged
 local clicked -- the last title click
@@ -34,7 +32,7 @@ local clicked -- the last title click
 local W, bar
 local fe = { state = bone.plugin.state(), min = MIN, step = 4, rows_step = 2 }
 
--- A window's rows: its title bar, then a terminal, or a chat with the rows
+-- A window's rows: its pane's tabs, then a terminal, or a chat with the rows
 -- from under the base layout's chat (another keeps the built-ins and gap).
 local function rows_of(id)
   local w, name = W.wins[id], "wm_bar:" .. id
@@ -77,12 +75,7 @@ local shown -- the tree drawn: the root, or a zoomed window alone
 local function subst(node, path)
   local name = type(node) == "table" and node[1] or node
   if name == "chat" then
-    local size = type(node) == "table" and node.size or nil
-    if #W.tabs < 2 then return build(shown, size, path) end
-    -- The tabs over the windows: a row of them, then the tree.
-    local p = { unpack(path) }
-    p[#p + 1] = 2
-    return { rows = { "wm_tabs", build(shown, "fill", p) }, size = size }
+    return build(shown, type(node) == "table" and node.size or nil, path)
   end
   if type(node) ~= "table" then return node end
   local copy = {}
@@ -112,7 +105,7 @@ local function leaf_name(e)
   return e
 end
 
--- The focused chat's window in a layout we built: its title, the bare
+-- The focused chat's window in a layout we built: its tabs, the bare
 -- "chat", then the rows from under the base's chat.
 local function focused_rows(n)
   if type(n) ~= "table" then return nil end
@@ -154,7 +147,7 @@ function fe.apply()
     if not has(bone.ui.layout or {}, "^wm_bar:") then base = bone.ui.layout else fold(bone.ui.layout) end
   end
   splits = {}
-  if #W.tabs == 1 and W.count() == 1 and not W.wins[W.root.win].panel then
+  if W.count() == 1 and not W.wins[W.root.win].panel then
     applied = base
   else
     shown = W.zoomed and W.leaf(W.zoomed) or W.root
@@ -177,11 +170,10 @@ function fe.on_new(id)
 end
 
 function fe.on_forget(id)
-  bone.ui.regions["wm_bar:" .. id] = nil
-  name_width[id] = nil
+  bone.ui.regions["wm_bar:" .. id], strips[id] = nil, nil
 end
 
--- Each window's rectangle from the last frame, by id, in cells.
+-- Each pane's rectangle from the last frame, by the window it shows, in cells.
 function fe.rects()
   local by = {}
   for _, l in ipairs(bone.ui.geometry().leaves) do by[l.name] = l end
@@ -192,7 +184,7 @@ function fe.rects()
       local l = by[leaf_name(e)]
       if l then top, bottom = top or l, math.max(bottom, l.y + l.height) end
     end
-    if top then out[id] = { x = top.x, y = top.y, width = top.width, height = bottom - top.y } end
+    if top and W.visible(id) then out[id] = { x = top.x, y = top.y, width = top.width, height = bottom - top.y } end
   end
   return out
 end
@@ -228,7 +220,6 @@ local function connect()
 end
 
 function fe.shutdown()
-  bone.ui.regions["wm_tabs"] = nil
   disconnect()
   if W.root then
     local now = bone.ui.layout
@@ -259,79 +250,49 @@ end)
 bone.on("plugin/unloaded", function(ev) if ev.name == "term" then disconnect() end end)
 connect()
 
--- ---- the bar on each window ----------------------------------------------
+-- ---- the tabs of each pane ------------------------------------------------
 
 bar = function(id, ctx)
-  if W.named_by_tab() then return nil end
-  local l = W.label(id)
-  if not l then return {} end
-  local mine = id == W.here()
-  local hl = mine and "WinBarActive" or "Dim"
-  local rule = mine and "WinBarRule" or "WinSeparator"
-  local mark = l.running and ctx.spinner .. " " or l.unread and "• " or ""
-  local title = bone.text.truncate(mark .. l.name, math.max(ctx.width - 12, 1))
-  name_width[id] = bone.text.width(title)
-  return { {
-    { "─ ", rule }, { title, hl }, { " ", hl },
-    { fill = "─", hl = rule }, { " ⋯ ✕ ", mine and "Normal" or "Dim" },
-  } }
-end
-
--- ---- the tabs --------------------------------------------------------------
-
-local tab_spans = {} -- { from, to, tab } cells of the last drawn tab row, and the +
-bone.ui.regions["wm_tabs"] = { size = 1, render = function(ctx)
-  local labels, here = {}, W.tab_index()
-  local first, wide = 1, here == #W.tabs and 3 or 0
-  for i = 1, #W.tabs do
-    local l = W.tab_label(i) or { name = "" }
+  if not W.leaf(id) then return {} end
+  local ids, tabs = W.strip(id), {}
+  local mine, at, wide = false, 1, 0
+  local cap = math.max(8, math.min(30, math.floor((ctx.width - 7) / #ids) - 5))
+  for i, v in ipairs(ids) do
+    local l = W.label(v)
     local mark = l.running and (ctx.spinner or "•") .. " " or l.unread and "• " or ""
-    labels[i] = " " .. i .. " " .. mark .. bone.text.truncate(l.name ~= "" and l.name or "new chat", 24)
-      .. (l.count > 1 and (" ·" .. l.count) or "") .. " "
-    if i <= here then wide = wide + bone.text.width(labels[i]) + 1 end
+    local text = " " .. bone.text.truncate(mark .. l.name, cap) .. " "
+    tabs[i] = { win = v, at = i, text = text, width = bone.text.width(text) + 3 }
+    mine = mine or v == W.here()
+    if v == id then at = i end
   end
-  while first < here and wide > (ctx.width or math.huge) do
-    wide = wide - bone.text.width(labels[first]) - 1
-    first = first + 1
+  local room, first, last = ctx.width - 7, at, at
+  wide = tabs[at].width
+  while tabs[last + 1] and wide + tabs[last + 1].width <= room do last = last + 1 wide = wide + tabs[last].width end
+  while tabs[first - 1] and wide + tabs[first - 1].width <= room do first = first - 1 wide = wide + tabs[first].width end
+  local rule, bright = mine and "WinBarRule" or "WinSeparator", mine and "Normal" or "Dim"
+  local line, x, hits = { { first > 1 and "‹" or "─", rule } }, 1, {}
+  for i = first, last do
+    local tab = tabs[i]
+    local hl = i ~= at and "WinTab" or mine and "WinTabActive" or "Normal"
+    line[#line + 1] = { tab.text, hl }
+    line[#line + 1] = { "✕ ", hl }
+    line[#line + 1] = { i == last and last < #tabs and "›" or " ", rule }
+    tab.from, tab.to = x + 1, x + tab.width - 1
+    x = x + tab.width
+    hits[#hits + 1] = tab
   end
-  local line, x = {}, 0
-  tab_spans = {}
-  for i = first, #labels do
-    local w = bone.text.width(labels[i])
-    line[#line + 1] = { labels[i], drag and drag.tab == i and "WinDrop" or i == here and "WinTabActive" or "WinTab" }
-    tab_spans[#tab_spans + 1] = { from = x, to = x + w - 1, tab = i }
-    x = x + w
-    line[#line + 1] = { " " }
-    x = x + 1
-  end
-  line[#line + 1] = { " + ", drag and drag.tab == #W.tabs + 1 and "WinDrop" or "WinTab" }
-  tab_spans[#tab_spans + 1] = { from = x, to = x + 2, plus = true, tab = #W.tabs + 1 }
+  hits.plus = { from = x + 1, to = x + 2 }
+  strips[id] = hits
+  line[#line + 1] = { "+ ", bright }
+  line[#line + 1] = { fill = "─", hl = rule }
+  line[#line + 1] = { " ⋯ ", bright }
   return { line }
-end }
-
-local function tab_at(ev)
-  if ev.region ~= "wm_tabs" or not ev.col then return end
-  for _, r in ipairs(tab_spans) do
-    if ev.col > r.from and ev.col <= r.to + 1 then return r end
-  end
 end
 
-local function tab_target(ev)
-  local r = tab_at(ev)
-  return r and r.tab ~= W.tab_index() and r.tab or nil
-end
-
-local function tab_click(ev)
-  if ev.region ~= "wm_tabs" or ev.action ~= "down" then return false end
-  local r = tab_at(ev)
-  if not r then return true end
-  if r.plus then W.new_window("tab")
-  elseif ev.button == "middle" then W.tab_go(r.tab) W.tab_close()
-  else
-    W.tab_go(r.tab)
-    if ev.button == "right" then W.menu({ x = ev.x, y = ev.y + 1 }) end
+local function tab_at(id, col)
+  for _, tab in ipairs(strips[id] or {}) do
+    if col >= tab.from and col <= tab.to then return tab end
   end
-  return true
 end
 
 local menu_id, menu_shown, menu_rows
@@ -367,9 +328,13 @@ function fe.show_menu(m)
     names = math.max(names, bone.text.width(item.label))
     hints = math.max(hints, bone.text.width(item.hint or item.key))
   end
-  names = math.max(names, bone.text.width(m.note or "") - hints - 2)
+  names = math.max(names, bone.text.width(m.question or m.note or "") - hints - 2)
   local inner, lines, group = names + hints + 4, {}, nil
   local function between() lines[#lines + 1] = { { ("─"):rep(inner), "PopupBorder" } } end
+  if m.question then
+    lines[1] = { { " " .. m.question .. (" "):rep(inner - bone.text.width(m.question) - 1), "Normal" } }
+    between()
+  end
   for i, item in ipairs(m.items) do
     if group and item.group ~= group then between() end
     group = item.group
@@ -415,7 +380,19 @@ end
 -- ---- drop preview ---------------------------------------------------------
 
 local function drop_zone(id, x, y)
-  return drop.zone(id, fe.rects()[id], x, y, MIN)
+  local r, own = fe.rects()[id], id == W.leaf(drag.id).win
+  if y == r.y and strips[id] then
+    local tabs, col = strips[id], x - r.x + 1
+    local last = tabs[#tabs]
+    local at, edge = last.at + 1, last.to
+    for i = #tabs, 1, -1 do
+      if col <= (tabs[i].from + tabs[i].to) / 2 then at, edge = tabs[i].at, tabs[i].from - 2 end
+    end
+    return { id = id, at = at, rect = { x = r.x + edge, y = r.y, width = 1, height = 1 } }
+  end
+  if own and #W.strip(id) == 1 then return end
+  local z = drop.zone(id, r, x, y, MIN)
+  return not (own and z and not z.side) and z or nil
 end
 
 local function drop_hide()
@@ -426,7 +403,7 @@ end
 
 -- A 1-cell outline. A filled window would clear the transcript under it.
 local function drop_show(z)
-  local key = z and (z.id .. ":" .. (z.side or "swap"))
+  local key = z and table.concat({ z.id, z.side or "tab", z.at or "" }, ":")
   if key == drop_key then return end
   drop_hide()
   drop_key = key
@@ -446,18 +423,28 @@ local function drop_show(z)
     strip(r.x, r.y + 1, 1, r.height - 2)
     if r.width > 1 then strip(r.x + r.width - 1, r.y + 1, 1, r.height - 2) end
   end
+  if z.label and r.height > 4 then
+    local text = "  " .. z.label .. "  "
+    local width = bone.text.width(text)
+    drop_ids[#drop_ids + 1] = bone.ui.win({
+      anchor = "screen", row = r.y + math.floor(r.height / 2), col = r.x + math.floor((r.width - width) / 2),
+      width = width, height = 1, z = 31, lines = { { { text, "WinDrop" } } },
+    })
+  end
 end
 
 -- ---- mouse ---------------------------------------------------------------
 
 local function on_mouse(ev)
   if menu_mouse(ev) then return true end
-  if not drag and tab_click(ev) then return true end
+  if drag and drag.kind == "move" and not W.wins[drag.id] then
+    drag = nil
+    drop_hide()
+  end
   if drag and ev.action == "drag" then
     if drag.kind == "move" then
       local id = W.win_at(ev.x, ev.y)
-      drag.tab = tab_target(ev)
-      drag.zone = id and id ~= drag.id and drop_zone(id, ev.x, ev.y) or nil
+      drag.zone = id and drop_zone(id, ev.x, ev.y) or nil
       drop_show(drag.zone)
     else
       local at = drag.kind == "cols" and ev.x or ev.y
@@ -471,34 +458,27 @@ local function on_mouse(ev)
   if drag and ev.action == "up" then
     local kind, id = drag.kind, drag.id
     -- Release is the landing spot. A drag event usually already outlined it.
-    local zone, tab = drag.zone, drag.tab
+    local zone = drag.zone
     if kind == "move" and ev.x then
       local over = W.win_at(ev.x, ev.y)
-      tab = tab_target(ev)
-      zone = over and over ~= id and drop_zone(over, ev.x, ev.y) or nil
+      zone = over and drop_zone(over, ev.x, ev.y) or nil
     end
     drag = nil
     drop_hide()
-    if kind == "move" then
-      if tab then
-        W.to_tab(id, tab)
-      elseif zone and zone.side then
-        W.move_to(id, zone.id, zone.side)
-      elseif zone then
-        W.exchange(id, zone.id)
-      end
-    end
+    if kind == "move" and zone then W.move_to(id, zone.id, zone.side, zone.at) end
     return true
   end
   if ev.popup then return end
   local id = tonumber((ev.region or ""):match("^wm_bar:(%d+)$"))
+  local tab = id and ev.col and tab_at(id, ev.col)
+  local under = { x = ev.x, y = ev.y and ev.y + 1 }
   if id and ev.action == "down" and ev.button == "middle" then
-    W.close(id)
+    if tab then W.ask_close(tab.win, under) end
     return true
   end
   if id and ev.action == "down" and ev.button == "right" then
-    W.focus(id)
-    W.menu({ x = ev.x, y = ev.y + 1 })
+    W.focus(tab and tab.win or id)
+    W.menu(under)
     return true
   end
   if ev.action ~= "down" or ev.button ~= "left" then return end
@@ -515,16 +495,23 @@ local function on_mouse(ev)
   end
   if id then
     local r = fe.rects()[id]
-    local from_right = r and r.width - ev.col or math.huge
-    if from_right < 2 then
-      W.close(id)
-      return true
-    end
-    if from_right < 5 then
+    if r and r.width - ev.col < 3 then
       W.focus(id)
-      W.menu({ x = ev.x, y = ev.y + 1 })
+      W.menu(under)
       return true
     end
+    if tab and ev.col >= tab.to - 1 then
+      W.ask_close(tab.win, under)
+      return true
+    end
+    local plus = (strips[id] or {}).plus
+    if plus and ev.col >= plus.from and ev.col <= plus.to then
+      W.focus(id)
+      W.new_window("tab")
+      return true
+    end
+    local bare = not tab and W.above(id)
+    id = tab and tab.win or id
     local now = bone.now()
     if clicked and clicked.id == id and now - clicked.at < 350 then
       clicked = nil
@@ -532,10 +519,10 @@ local function on_mouse(ev)
       return true
     end
     clicked = { id = id, at = now }
-    local split, i = W.above(id)
-    if split and ev.col > (name_width[id] or 0) + 3 then
+    if bare then
+      local split, i = W.above(id)
       drag = { kind = "rows", split = split, i = i, last = ev.y }
-    elseif not W.zoomed and (W.count() > 1 or #W.tabs > 1) then
+    elseif tab and not W.zoomed and W.count() > 1 then
       drag = { kind = "move", id = id }
     end
     W.focus(id)

@@ -1,4 +1,4 @@
-"""ask_user beside a terminal: a chat and a term terminal in two windows. Each
+"""ask_user beside a terminal: a chat and a term terminal in two panes. Each
 question shows once, in the chat that asks, and the terminal stays on screen:
 with the chat on the left, with it on the right, and when the question comes
 while the terminal has the keyboard."""
@@ -36,7 +36,7 @@ def play(u):
     asked(u, "teal", "the chat on the left asks")
     u.keys("Escape")
     u.wait("asked 1 so far")
-    u.keys("M-w", "L")
+    u.keys("M-w", "r")
     u.type("ask shape")
     asked(u, "oblong", "the chat on the right asks")
     u.keys("Escape")

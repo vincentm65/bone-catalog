@@ -16,10 +16,11 @@ changes size and no text is cut off. Nothing in it is sent to a model.
 In the desktop app these replace Bone's own `/term` and `ctrl+]`, which come back
 when you remove the plugin and restart Bone.
 
-With the **windows** plugin each terminal is a window of its own, named after its
-program or folder. It opens beside the chat, or in a new tab when the screen is
-narrower than 80 columns. The tabs are that plugin's: `alt+w c` opens one,
-`alt+w 1`…`9` goes to one.
+With the **windows** plugin each terminal is a tab, named after its program or
+folder. It opens in a pane beside the chat, or as a tab in the same pane when the
+screen is narrower than 80 columns. The keys are that plugin's: `alt+w t` opens
+one, `alt+w 1`…`9` goes to a tab of the pane. Closing one in which a program is
+running asks first.
 
 Without it, one terminal docks at the bottom, and the next `/term` opens as a
 split in it.

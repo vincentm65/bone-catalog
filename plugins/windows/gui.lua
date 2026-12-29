@@ -1,7 +1,7 @@
 -- Tiled chat windows in the desktop app: the tree (lua/windows/tree.lua)
 -- drawn as nodes in place of the window's one chat (the library window's
--- `area`). Each window has a title bar and its own chat; the focused one has
--- the composer, the others their unsent text, a click away from typing.
+-- `area`). Each pane has a strip of tabs over the chat or panel it shows; the
+-- focused chat has the composer, the others their unsent text, a click away from typing.
 
 local ok, window = pcall(require, "bone.nodes.window")
 if not ok or type(window.area) ~= "function" or type(window.column) ~= "function" then
@@ -16,7 +16,7 @@ if not has_terminal then terminal = nil end
 
 local MIN = 180 -- the fewest pixels a resize leaves a window, either way
 local PHONE = window.side_by_side ~= nil
-local LINE = PHONE and 36 or 22
+local LINE = PHONE and 44 or 30
 local SEP = 7 -- the handle between two windows side by side
 
 local W
@@ -33,13 +33,19 @@ function fe.on_forget(_, w) if w.release then w.release() end end
 function fe.rects()
   local out = {}
   for id in pairs(W.wins) do
-    local r = bone.gui.rect("wm:" .. id)
+    local r = W.visible(id) and bone.gui.rect("wm:pane:" .. W.leaf(id).pane)
     if r then out[id] = { x = r.x, y = r.y, width = r.w, height = r.h } end
   end
   return out
 end
 
-function fe.columns() return PHONE and 0 or (bone.gui.window_info() or {}).columns or 80 end
+function fe.can_split()
+  return not PHONE or ((bone.gui.window_info() or {}).width or 0) >= window.side_by_side
+end
+function fe.columns()
+  if PHONE then return fe.can_split() and 80 or 0 end
+  return (bone.gui.window_info() or {}).columns or 80
+end
 
 local tree = require("windows.tree")
 W = tree.new(fe)
@@ -94,31 +100,34 @@ local function mark(l)
   if l.unread then return { text = "•", hl = (bone.hl.get("SessionUnread") or {}).fg and "SessionUnread" or "Accent", size = style.size.caption } end
 end
 
+local function tab_rect(id) return bone.gui.rect("wm:tab:" .. id) end
+
 -- Use painted rectangles, not the estimated flex boxes: a sidebar or a
 -- docked panel can shift/shrink the chat area. Pointer drags are in window
--- coordinates, whereas press/release positions are relative to the title.
+-- coordinates, whereas press/release positions are relative to the node.
 local function drop_at(id, x, y)
-  if W.zoomed then return end
-  for other in pairs(W.wins) do
-    if other ~= id then
-      local r = bone.gui.rect("wm:" .. other)
-      local z = r and drop.zone(other, { x = r.x, y = r.y, width = r.w, height = r.h }, x, y, MIN, SEP)
-      if z then return z end
+  if W.zoomed or not W.can_split() then return end
+  local over = W.win_at(x, y)
+  if not over then return end
+  local r, own = fe.rects()[over], over == W.leaf(id).win
+  if y < r.y + LINE then
+    local ids = W.strip(over)
+    local at, edge = #ids + 1, r.x
+    for i = #ids, 1, -1 do
+      local t = tab_rect(ids[i])
+      if t and i == #ids then edge = t.x + t.w end
+      if t and x < t.x + t.w / 2 then at, edge = i, t.x end
     end
+    return { id = over, at = at, rect = { x = edge - 1, y = r.y + 5, width = 3, height = LINE - 9 } }
   end
-end
-
-local function tab_at(x, y)
-  if #W.tabs < 2 or W.zoomed then return end
-  for i = 1, #W.tabs + 1 do
-    local r = i ~= W.tab_index() and bone.gui.rect("wm:tab:" .. i)
-    if r and x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h then return i end
-  end
+  if own and #W.strip(id) == 1 then return end
+  local z = drop.zone(over, r, x, y, MIN, SEP)
+  return not (own and z and not z.side) and z or nil
 end
 
 local function corner(id)
-  local r = bone.gui.rect("wm:" .. id)
-  return r and { x = r.x + r.w - 4, y = r.y + (W.named_by_tab() and 0 or LINE), right = true } or nil
+  local r = fe.rects()[id]
+  return r and { x = r.x + r.width - 4, y = r.y + LINE, right = true } or nil
 end
 
 local function press(node, click)
@@ -143,62 +152,119 @@ local function drag_line(id, y)
   if r then W.resize(split, i - 1, i, y - held.y - r.y) end
 end
 
-local function bar(id, width)
-  local l = W.label(id) or { name = "" }
-  local mine = id == W.here()
-  local color = line_color(mine)
-  local name = {
-    id = "wm:name:" .. id, direction = "row", align = "center", gap = 6, height = LINE, shrink = 0,
-    max_width = math.max(40, width - 2 * LINE - 40), padding = { 0, 8, 0, 8 },
-  }
+local function menu_from(id, node)
+  return function(pos)
+    local r = bone.gui.rect(node)
+    W.focus(id)
+    W.menu(r and pos and { x = r.x + pos.x, y = r.y + pos.y } or corner(id))
+  end
+end
+
+local function close_tab(id)
+  local r = tab_rect(id)
+  W.ask_close(id, r and { x = r.x, y = r.y + r.h })
+end
+
+local function slide(id, x, y)
+  local strip = "wm:strip:" .. W.leaf(id).pane
+  local r, at = bone.gui.rect(strip), bone.gui.scroll_info(strip)
+  if not PHONE or held.free or not r or not at or at.max <= 0 or y > r.y + r.h then
+    held.free = true
+    return false
+  end
+  held.from, held.x = held.from or at.offset, held.x or x
+  bone.gui.scroll(strip, math.max(0, math.min(at.max, held.from + held.x - x)))
+  return true
+end
+
+local function tab_node(id, on, mine, widest)
+  local l, held_here = W.label(id), drag and drag.id == id
+  local side = PHONE and 14 or 10
+  local name = { direction = "row", align = "center", gap = 6, height = LINE - 2, padding = { 0, on and 4 or side, 0, side } }
   name[1] = mark(l)
   name[#name + 1] = {
-    text = l.name, hl = mine and "Accent" or ((bone.hl.get("Muted") or {}).fg and "Muted" or "Dim"), medium = mine,
-    size = style.size.small, shrink = 1, wrap = false, overflow = "hidden", text_overflow = "ellipsis",
+    text = l.name, hl = on and "Normal" or "Dim", medium = on and mine, shrink = 1, min_width = 0,
+    size = PHONE and style.size.small or style.size.caption, wrap = false, overflow = "hidden", text_overflow = "ellipsis",
   }
-  return {
-    id = "wm:bar:" .. id, direction = "row", align = "center", height = LINE, shrink = 0,
-    cursor = drag and drag.id == id and "grabbing" or "grab",
-    on_press = function(pos)
-      local line, label = bone.gui.rect("wm:bar:" .. id), bone.gui.rect("wm:name:" .. id)
-      local past = pos and line and label and line.x + pos.x >= label.x + label.w
-      held, drag = { id = id, y = pos and pos.y or 0, line = past and W.above(id) ~= nil }, nil
-      W.focus(id)
-    end,
-    on_drag = function(pos)
-      if not held or held.id ~= id or W.zoomed or not W.wins[id] then return end
-      if held.line then return drag_line(id, pos.y) end
-      drag = { id = id, tab = tab_at(pos.x, pos.y), zone = drop_at(id, pos.x, pos.y) }
-      bone.gui.invalidate()
-    end,
-    on_release = function(pos)
-      if not held or held.id ~= id then return end
-      held = nil
-      if not drag or drag.id ~= id then return end
-      local r = bone.gui.rect("wm:bar:" .. id)
-      local tab = r and tab_at(r.x + pos.x, r.y + pos.y)
-      local z = r and drop_at(id, r.x + pos.x, r.y + pos.y)
-      drag = nil
-      if tab then W.to_tab(id, tab) elseif z then W.move_to(id, z.id, z.side) end
-      bone.gui.invalidate()
-    end,
-    on_double_click = W.zoom,
-    on_secondary = function(pos)
-      W.focus(id)
-      local r = bone.gui.rect("wm:bar:" .. id)
-      W.menu(r and pos and { x = r.x + pos.x, y = r.y + pos.y })
-    end,
-    on_middle = function() W.close(id) end,
-    { width = 12, height = 1, shrink = 0, bg = color },
+  if on or not PHONE then
+    name[#name + 1] = { opacity = on and 1 or 0.6, hover = { opacity = 1 }, shrink = 0,
+      button("close", "✕", "Close " .. l.name .. " (" .. tree.PREFIX .. " q)", function() close_tab(id) end) }
+  end
+  local node = {
+    id = "wm:tab:" .. id, direction = "column", shrink = 0, max_width = widest, height = LINE,
+    cursor = held_here and "grabbing" or "pointer", opacity = held_here and 0.5 or nil,
+    role = "option", selected = on, label = l.name, hover = not on and { bg = style.hover() } or nil,
+    on_middle = function() close_tab(id) end,
+    on_secondary = menu_from(id, "wm:tab:" .. id),
     name,
-    { grow = 1, height = LINE, direction = "column", justify = "center",
-      cursor = W.above(id) and "row-resize" or nil, { height = 1, bg = color } },
-    {
-      direction = "row", align = "center", shrink = 0, padding = { 0, 2, 0, 4 }, opacity = mine and 1 or 0.6,
-      hover = { opacity = 1 }, transition = 90,
-      button("more", "⋯", "Window menu (" .. tree.PREFIX .. ")", function() W.focus(id) W.menu(corner(id)) end),
-      button("close", "✕", "Close the window (" .. tree.PREFIX .. " q)", function() W.close(id) end),
+    { height = 2, margin = { 0, 8, 0, 8 }, bg = on and (mine and style.alpha("Accent", "ff") or line_color(false)) or nil },
+  }
+  if not W.can_split() then
+    node.on_click = function() W.focus(id) end
+    return node
+  end
+  node.on_press = function()
+    held, drag = { id = id, tap = PHONE }, nil
+    if not PHONE then W.focus(id) end
+  end
+  node.on_drag = function(pos)
+    if not held or held.id ~= id or not W.wins[id] then return end
+    held.tap = false
+    if slide(id, pos.x, pos.y) or W.zoomed or W.count() == 1 then return end
+    drag = { id = id, zone = drop_at(id, pos.x, pos.y) }
+    bone.gui.invalidate()
+  end
+  node.on_release = function(pos)
+    if not held or held.id ~= id then return end
+    local r = drag and drag.id == id and tab_rect(id)
+    local z = r and drop_at(id, r.x + pos.x, r.y + pos.y)
+    local tap = held.tap
+    held, drag = nil, nil
+    if z then W.move_to(id, z.id, z.side, z.at) elseif tap then W.focus(id) end
+    bone.gui.invalidate()
+  end
+  return node
+end
+
+local revealed = {}
+local function reveal(pane, id)
+  local strip = "wm:strip:" .. pane
+  local row, tab, at = bone.gui.rect(strip), tab_rect(id), bone.gui.scroll_info(strip)
+  if not row or not tab or not at then return end
+  local left, right = tab.x - row.x, tab.x + tab.w - row.x - row.w
+  if left < 0 or right > 0 then bone.gui.scroll(strip, math.max(0, at.offset + (left < 0 and left or right))) end
+end
+
+local function bar(node, width)
+  local id, pane = node.win, node.pane
+  local ids, mine = W.strip(id), id == W.here()
+  local now = id .. "/" .. #ids .. "/" .. math.floor(width)
+  if revealed[pane] ~= now then
+    revealed[pane] = now
+    bone.defer(50, function() reveal(pane, id) end)
+  end
+  local widest = math.max(PHONE and 130 or 90, math.min(220, (width - 2 * LINE - 20) / #ids))
+  local strip = { id = "wm:strip:" .. pane, direction = "row", shrink = 1, min_width = 0, height = LINE,
+    overflow = "scroll", scrollbar = { show = "hidden" } }
+  for i, v in ipairs(ids) do strip[i] = tab_node(v, v == id, mine, widest) end
+  local bare = "wm:bar:" .. pane
+  return {
+    direction = "column", shrink = 0, height = LINE + 1,
+    { direction = "row", align = "center", height = LINE,
+      strip,
+      button("plus", "+", "New tab (" .. tree.PREFIX .. " c)", function() W.focus(id) W.new_window("tab") end),
+      { id = bare, grow = 1, height = LINE, cursor = W.above(id) and "row-resize" or nil,
+        on_press = function(pos)
+          held = { id = id, y = pos and pos.y or 0 }
+          W.focus(id)
+        end,
+        on_drag = function(pos) if held and held.y and W.above(id) then drag_line(id, pos.y) end end,
+        on_release = function() held = nil end,
+        on_double_click = W.zoom,
+        on_secondary = menu_from(id, bare) },
+      button("more", "⋯", "Pane menu (" .. tree.PREFIX .. ")", function() W.focus(id) W.menu(corner(id)) end),
     },
+    { height = 1, bg = line_color(false) },
   }
 end
 
@@ -227,6 +293,12 @@ local function menu_node(ctx)
   local function between()
     menu[#menu + 1] = { height = 1, margin = { 4, 6, 4, 6 }, bg = line_color(false) }
     height = height + 9
+  end
+  if m.question then
+    menu[1] = { text = m.question, hl = "Normal", medium = true, size = style.size.caption, padding = { 6, 10, 4, 10 },
+      wrap = false, overflow = "hidden", text_overflow = "ellipsis" }
+    height = height + 28
+    between()
   end
   local group
   for i, item in ipairs(m.items) do
@@ -269,9 +341,8 @@ local function draw(node, parent, ctx, width, height)
   local out
   if node.win then
     local id = node.win
-    local line = W.named_by_tab() and 0 or LINE
-    local w, inner = W.wins[id], { width = width, height = math.max(0, height - line), cell = ctx.cell }
-    out = { id = "wm:" .. id, direction = "column", overflow = "hidden", line > 0 and bar(id, width) or nil }
+    local w, inner = W.wins[id], { width = width, height = math.max(0, height - LINE - 1), cell = ctx.cell }
+    out = { id = "wm:pane:" .. node.pane, direction = "column", overflow = "hidden", bar(node, width) }
     if w.panel then
       out[#out + 1] = window.panel(w.panel, inner)
     else
@@ -298,86 +369,28 @@ local function draw(node, parent, ctx, width, height)
   return out
 end
 
--- The tabs over the windows, once there are two: each a layout. The shown
--- one is bright, underlined in the accent; a click shows one, a middle click
--- closes it, + opens one.
-local TABS = PHONE and 30 or 26
-local revealed
-local function reveal_tab()
-  local row, tab = bone.gui.rect("wm:tabs"), bone.gui.rect("wm:tab:" .. W.tab_index())
-  local at = bone.gui.scroll_info("wm:tabs")
-  if not row or not tab or not at then return end
-  local left, right = tab.x - row.x, tab.x + tab.w - row.x - row.w
-  if left < 0 or right > 0 then bone.gui.scroll("wm:tabs", math.max(0, at.offset + (left < 0 and left or right))) end
-end
-
-local function tab_bar()
-  local current = W.tab_index() .. "/" .. #W.tabs
-  if revealed ~= current then
-    revealed = current
-    bone.defer(50, reveal_tab)
-  end
-  local row = { id = "wm:tabs", overflow = "scroll", scrollbar = { show = "hidden" }, direction = "row", align = "end", gap = style.space.xs or 2, height = TABS, shrink = 0,
-    padding = { 0, style.space.md, 0, style.space.sm } }
-  for i = 1, #W.tabs do
-    local l = W.tab_label(i) or { name = "" }
-    local on = i == W.tab_index()
-    local label = i .. "  " .. (l.name ~= "" and l.name or "new chat") .. (l.count > 1 and ("  ·" .. l.count) or "")
-    local tab = {
-      id = "wm:tab:" .. i, bg = drag and drag.tab == i and style.alpha("Accent", "30") or nil,
-      direction = "column", shrink = 0, cursor = "pointer", radius = style.radius.md, max_width = 240,
-      hover = not on and { bg = style.hover() } or nil, role = "option", selected = on, label = "Tab " .. i,
-      { direction = "row", align = "center", gap = style.space.sm, height = TABS - 3, padding = { 0, style.space.md, 0, style.space.md },
-        (l.running and has_widgets and widgets.spinner and widgets.spinner(10)) or (l.unread and { text = "•", hl = (bone.hl.get("SessionUnread") or {}).fg and "SessionUnread" or "Accent", size = style.size.caption }) or nil,
-        { text = label, hl = on and "Normal" or "Dim", bold = on, size = style.size.caption, wrap = false,
-          text_overflow = "ellipsis", shrink = 1 } },
-      { height = 2, radius = 1, bg = on and style.alpha("Accent", "ff") or nil, margin = { 0, style.space.sm, 0, style.space.sm } },
-    }
-    tab.on_click = function() W.tab_go(i) end
-    tab.on_middle = function() W.tab_go(i) W.tab_close() end
-    tab.on_secondary = function(pos)
-      local r = bone.gui.rect("wm:tab:" .. i)
-      W.tab_go(i)
-      W.menu(r and pos and { x = r.x + pos.x, y = r.y + pos.y })
-    end
-    row[#row + 1] = tab
-  end
-  row[#row + 1] = {
-    id = "wm:tab:" .. #W.tabs + 1, bg = drag and drag.tab == #W.tabs + 1 and style.alpha("Accent", "30") or nil,
-    text = "+", hl = "Dim", size = style.size.small, padding = { 1, 8, 1, 8 }, radius = style.radius.md,
-    cursor = "pointer", role = "button", label = "A new tab (" .. tree.PREFIX .. " c)", tooltip = "A new tab (" .. tree.PREFIX .. " c)",
-    hover = { bg = style.hover() }, margin = { 0, 0, 3, 0 },
-    on_click = function() W.new_window("tab") end,
-  }
-  return {
-    direction = "column", shrink = 0,
-    row,
-    { height = 1, bg = style.alpha("PromptBorder", "ff") or style.hover(), opacity = 0.6 },
-  }
-end
-
-local plain = window.area
+local plain, fitted = window.area, nil
 local function tiled(ctx)
-  if not W.root or (W.count() <= 1 and #W.tabs < 2) or W.zoomed or (held and not W.wins[held.id]) then
-    held, drag = nil, nil
-  end
+  if not W.root or W.count() == 1 or W.zoomed or (held and not W.wins[held.id]) then held, drag = nil, nil end
   if drag and drag.zone and not W.wins[drag.zone.id] then drag.zone = nil end
-  local tabbed = W.root and #W.tabs > 1
-  if not W.root or (W.count() == 1 and not W.wins[W.root.win].panel and not tabbed) then return plain(ctx) end
-  local shown = W.zoomed and W.leaf(W.zoomed) or W.root
-  local tree = draw(shown, nil, ctx, ctx.width, ctx.height - (tabbed and (TABS + 1) or 0))
-  local out = { id = "wm:area", grow = 1, direction = "column" }
-  if tabbed then out[#out + 1] = tab_bar() end
-  out[#out + 1] = tree
+  if not W.root or (W.count() == 1 and not W.wins[W.root.win].panel) then return plain(ctx) end
+  local fits = W.can_split()
+  if fitted ~= nil and fitted ~= fits then bone.defer(0, W.apply) end
+  fitted = fits
+  local shown = W.zoomed and W.leaf(W.zoomed) or not fits and W.leaf(W.here()) or W.root
+  local out = { id = "wm:area", grow = 1, direction = "column", draw(shown, nil, ctx, ctx.width, ctx.height) }
   local z, origin = drag and drag.zone, bone.gui.rect("wm:area")
   if z and origin and not W.zoomed then
     local r = z.rect
-    -- A paint-only overlay: it must not steal capture from the title or
+    -- A paint-only overlay: it must not steal capture from the tab or
     -- change the tree paths beneath it while the pointer is held.
     out[#out + 1] = {
       id = "wm:drop", position = "absolute", z = 20,
       left = r.x - origin.x, top = r.y - origin.y, width = r.width, height = r.height,
       border = 2, border_color = "Accent", bg = style.alpha("Accent", "18"), radius = style.radius.md,
+      direction = "row", align = "center", justify = "center",
+      z.label and { text = z.label, hl = "Normal", medium = true, size = style.size.small, padding = { 6, 12, 6, 12 },
+        bg = "Panel", radius = style.radius.md, border = 1, border_color = "Accent", wrap = false } or nil,
     }
   end
   return out
@@ -389,13 +402,8 @@ end
 bone.on("mouse", function(ev)
   if ev.action ~= "down" or ev.button ~= "left" or ev.popup or menu_shown then return end
   if not ev.px or not W.root or W.count() <= 1 then return end
-  for id in pairs(W.wins) do
-    local r = bone.gui.rect("wm:" .. id)
-    if r and ev.px >= r.x and ev.px < r.x + r.w and ev.py >= r.y and ev.py < r.y + r.h then
-      if id ~= W.here() then W.focus(id) end
-      return
-    end
-  end
+  local id = W.win_at(ev.px, ev.py)
+  if id and id ~= W.here() then W.focus(id) end
 end)
 
 window.area = tiled

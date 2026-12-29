@@ -1,5 +1,6 @@
-"""term with windows: a terminal beside the chat, one in a tab of its own, the
-key between it and the chat, and closing the shell."""
+"""term with windows: a terminal beside the chat, another stacked on it, the key
+between it and the chat, a chat opened from it that leaves it alone, and closing
+the shell."""
 
 import time
 
@@ -24,27 +25,25 @@ def play(u):
     snap(u, "a new tab asks what to show")
     u.keys("Down")
     u.keys("Enter")
-    u.wait_for(lambda: "beside-the-chat" not in u.screen() and "$" in u.screen(), "a shell in a tab of its own")
+    u.wait_for(lambda: "beside-the-chat" not in u.screen() and "$" in u.screen(), "a second shell over the first")
     u.type("echo in-its-own-tab")
     u.wait_for(lambda: u.screen().count("in-its-own-tab") >= 2, "the command's output")
-    snap(u, "a terminal in a tab")
+    snap(u, "two terminals in one pane")
     u.keys("M-\\")
     u.wait_for(lambda: u.screen().count("$") >= 3, "the split")
     u.keys("M-z")
     snap(u, "a zoomed pane says so in the name")
     u.keys("M-x")
     u.keys("C-]")
-    u.wait("beside-the-chat")
-    snap(u, "the key goes back to the chat's tab")
+    snap(u, "the key goes back to the chat")
     u.keys("C-]")
-    u.wait("in-its-own-tab")
     snap(u, "and to the last terminal again")
     u.keys("M-w", "p")
     u.wait("+ new chat")
     u.keys("Enter")
-    u.wait("beside-the-chat")
-    snap(u, "a new chat goes to the empty one")
-    u.keys("C-]")
+    u.wait_gone("in-its-own-tab")
+    snap(u, "a chat picked in a terminal gets its own tab")
+    u.keys("M-w", "q")
     u.wait("in-its-own-tab")
     u.keys("M-w", "1")
     u.wait("beside-the-chat")

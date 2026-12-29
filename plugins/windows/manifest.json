@@ -1,7 +1,7 @@
 {
-  "version": "1.12.2",
+  "version": "2.0.0",
   "title": "Windows",
-  "description": "Tiled chat windows and tabs of layouts, in the terminal and the desktop app: several sessions on screen at once, split, resized, moved and focused with keys or the mouse",
+  "description": "Chats and terminals in tabs and split panes, in the terminal, the desktop app and the phone app: drag a tab onto a pane to stack it or to an edge to split, or do it all with keys",
   "capabilities": [
     "ui",
     "command"
@@ -13,14 +13,14 @@
       "label": "Key prefix",
       "type": "string",
       "default": "alt+w",
-      "desc": "Pressed before each window key (v, s, h, j, k, l, …). Reload the plugin after changing it."
+      "desc": "Pressed before each pane and tab key (v, s, h, j, k, l, …). Reload the plugin after changing it."
     },
     {
       "key": "subagents",
       "label": "Watch sub-agents",
       "type": "boolean",
       "default": false,
-      "desc": "Open each new sub-agent's session in a window under its owner's, to watch it work."
+      "desc": "Open each new sub-agent's session in a pane under its owner's, to watch it work."
     }
   ]
 }

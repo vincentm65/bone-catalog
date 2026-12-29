@@ -234,13 +234,18 @@ function Host:probe_soon()
   end)
 end
 
-function Host:probe()
-  local pid = (self.job:status() or {}).pid
+function Host:foreground()
+  local pid = not self.remote and self.job and (self.job:status() or {}).pid
   local stat = pid and read("/proc/" .. pid .. "/stat")
   local group = stat and tonumber(stat:match("%) %S+ %S+ %S+ %S+ %S+ (%S+)"))
-  if not group then return end
+  if not group then return self.program end
   local name = group > 0 and group ~= pid and read("/proc/" .. group .. "/comm") or nil
-  name = name and name:gsub("%s+$", "") or nil
+  return name and name:gsub("%s+$", "") or nil, pid
+end
+
+function Host:probe()
+  local name, pid = self:foreground()
+  if not pid then return end
   bone.system("readlink /proc/" .. pid .. "/cwd", function(r)
     if self.ended then return end
     self:place(name, r and r.code == 0 and r.stdout:gsub("\n$", "") or nil)

@@ -1,6 +1,6 @@
 {
   "title": "Terminal",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Terminals with split panes and a screen written in Lua: text re-wraps when the pane changes size, in the terminal, the desktop app and the phone app",
   "min_bone_version": "3.0.10",
   "capabilities": ["command", "ui", "system"]
