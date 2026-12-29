@@ -566,9 +566,9 @@
     "name": "git-diff",
     "title": "Git Diff",
     "kind": "plugin",
-    "version": "1.2.2",
-    "description": "Read-only Git diffs in a right sidebar, in the terminal and the desktop app, with a clickable file tree",
-    "min_bone_version": "3.0.4",
+    "version": "2.0.0",
+    "description": "Review every change in this folder beside the chat: step through changes, mark files reviewed, and ask about a change",
+    "min_bone_version": "3.0.12",
     "capabilities": [
       "command",
       "ui",
@@ -577,23 +577,31 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "2afdfafde18558bd25ba13747ead80078762d18027e44f2aeb4fcf3d85abb0b3"
+        "sha256": "b10849c7789653e32fcab89b357c11aa25260364546fbb44e2be6da9468a3519"
       },
       {
         "path": "lua/git_diff.lua",
-        "sha256": "2e5072f74dc24d3b6f12256a010feb5ffcdeb896cd1996c3f13ad5767f10495f"
+        "sha256": "3170979988be6ebe0c92db7198f1a584096aaba37e08b67956b57ecfcb69b5f9"
       },
       {
-        "path": "lua/git_diff_tree.lua",
-        "sha256": "741ec2e8cfbbd7d82de2c641c1f004e4bd7aa20a2f8bc5bbe95ae066d6f93ab0"
+        "path": "lua/git_diff_desktop.lua",
+        "sha256": "833fa14170e29dc809fbb2c9a747f1d671e5aa51e29b0020c7cceb78e2b14d61"
+      },
+      {
+        "path": "lua/git_diff_paint.lua",
+        "sha256": "c2a3eb5c4dbe86cd09a13c40d3c0cdc499f0ac63239737f261d22ba4a7007d81"
+      },
+      {
+        "path": "lua/git_diff_terminal.lua",
+        "sha256": "a0d308c7cb99cca2d5ce6b9ca5e0c11ee68f1be5ba71d9796b4e64440cbc7128"
       },
       {
         "path": "manifest.json",
-        "sha256": "19f02c12d2bb014642a193e60be677eb9134ab4c85d84811744058bb0ba8418e"
+        "sha256": "95aa90b386649fbcc1a5f65adfb335c0c755272cbd674e8c24924a9e1a41f78c"
       },
       {
         "path": "ui.lua",
-        "sha256": "a8eb181cd4ca671d15d3cc4099c37fcbe99b967da1bb76b04e1de3f172bf5275"
+        "sha256": "89d4132f40b651d9fbc5dd026c42ee14489676d0bcf68ef6827385db391c1d32"
       }
     ]
   },
