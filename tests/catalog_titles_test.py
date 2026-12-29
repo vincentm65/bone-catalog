@@ -25,7 +25,6 @@ TITLES = {
     "git-diff": "Git Diff",
     "idle_compact": "Idle Compact",
     "mcp": "MCP",
-    "md": "Markdown",
     "native-agents": "Native Agents",
     "prompt-suggestions": "Prompt Suggestions",
     "recap": "Recap",
