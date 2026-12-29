@@ -566,7 +566,7 @@
     "name": "git-diff",
     "title": "Git Diff",
     "kind": "plugin",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "description": "Look through uncommitted changes, commits and branches beside the chat: a file tree, one scrolling diff, files marked reviewed, and any change put in the prompt",
     "min_bone_version": "3.0.12",
     "capabilities": [
@@ -577,15 +577,15 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "f94344e2f8b8d5558fc8bb82572aa65658ff7cfb797c6afd9845752abfdab755"
+        "sha256": "17255c9e1f07b5b0651e86b6fb8af363eafa5a6f3b338baaea5d468d3d37289a"
       },
       {
         "path": "lua/git_diff.lua",
-        "sha256": "13e6ad417648c00b4c52f41c1abf0d551b461509d9a7e265cab17778ffad52ce"
+        "sha256": "4877be651f845a1360f26b1e6c4f375a53753f54562a5e27ede12351af3f5703"
       },
       {
         "path": "lua/git_diff_desktop.lua",
-        "sha256": "fa28778c36da6fae7e0f9dbbb927380806c843b7cf195d209e82fb940b2e427c"
+        "sha256": "1ab951ecc6292902fd784906d91fc0a18378d1327aa832219c4a8d650760d7f7"
       },
       {
         "path": "lua/git_diff_load.lua",
@@ -593,19 +593,19 @@
       },
       {
         "path": "lua/git_diff_paint.lua",
-        "sha256": "8c2312fbecadb859aa328e35feadf2d293f100eaf3dc39d39ff46dec66ef90a5"
+        "sha256": "5fc1c3c53aa9fb4eb026d357cc36aa46bb77fac75d9fc680c38775e507029808"
       },
       {
         "path": "lua/git_diff_terminal.lua",
-        "sha256": "806f3f03f7e2b043b8ccc1402974e6c1af46e94c1654ce45f6f82acaef94cadf"
+        "sha256": "2d72a950e35c082775c21087331de3d8fbfa5627d011a4fa15a0ff41d150d0ca"
       },
       {
         "path": "manifest.json",
-        "sha256": "757b3a3322c94e407f58001259e3e210a25ee34fc3767861cd6237243d58316c"
+        "sha256": "63127b5ed7344e36fe75ba9d5c84b309ccdeee9240041466a5e581e873cf4daf"
       },
       {
         "path": "ui.lua",
-        "sha256": "ae220796098847bea24124c9008b15280ebc5f62cb8d014d218e2d5744d45807"
+        "sha256": "94749019d5c839f62854c99c6b30597225d6e6022dfffceaf9bc385e78931831"
       }
     ]
   },

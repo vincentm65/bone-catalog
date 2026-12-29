@@ -123,7 +123,11 @@ bone = {
 }
 
 local function last() return jobs[#jobs] end
-local function ended(job, result) job.opts.on_exit(result) end
+local function ended(job, result)
+  if result.stdout then job.opts.on_stdout(result.stdout, job) end
+  if result.stderr then job.opts.on_stderr(result.stderr, job) end
+  job.opts.on_exit(result)
+end
 local function finish()
   local job = last()
   write(root .. "-job", job.cmd)
@@ -243,11 +247,22 @@ ended(stale, { state = "exited", code = 0, stdout = "root /x\ndiff --git a/STALE
 
 ended(last(), { state = "timed_out", timed_out = true }); eq(last().opts.env.NEW_FILES, "0")
 ended(last(), { state = "timed_out", timed_out = true }); assert(shows("Git took too long"))
-press("r"); ended(last(), { state = "exited", code = 0, truncated = true }); eq(last().opts.env.NEW_FILES, "0")
+press("r"); ended(last(), { state = "timed_out", timed_out = true }); eq(last().opts.env.NEW_FILES, "0")
 ended(last(), { state = "exited", code = 0, stdout = "root /x\ndiff --git a/a b/a\n@@ -1 +1 @@\n-x\n+y\n" })
 assert(shows("New files are left out"))
-press("r"); ended(last(), { state = "exited", code = 0, truncated = true })
-ended(last(), { state = "exited", code = 0, truncated = true }); assert(shows("over 4 MB"))
+
+local function patch(name, lines)
+  return ("diff --git a/%s b/%s\n@@ -0,0 +1,%d @@\n"):format(name, name, lines) .. ("+" .. ("x"):rep(99) .. "\n"):rep(lines)
+end
+eq(diff.cut("root /x\n" .. patch("a", 2) .. patch("b", 2):sub(1, 60)), "root /x\n" .. patch("a", 2), "only whole files are kept")
+eq(#diff.parse(diff.cut("root /x\n" .. patch("a", 4):sub(1, -5))), 1, "a single file that is cut")
+press("r"); ended(last(), { state = "exited", code = 0, stdout = "root /x\n" .. patch("first", 60000) .. patch("second", 3) })
+assert(shows("first") and shows("+60000") and shows("enter to open") and shows("second") and shows("xxx"), "over 4 MB of changes")
+local most = diff.MOST
+diff.MOST = 5000
+press("r"); ended(last(), { state = "cancelled", stdout = "root /x\n" .. patch("first", 30) .. patch("second", 40) })
+eq(last().cancelled, true); assert(shows("first") and not shows("second") and shows("left out"), "more than fits")
+diff.MOST = most
 
 press("r")
 local long = "root /x\n"
@@ -256,17 +271,18 @@ for i = 1, 30 do
   for n = 1, 40 do long = long .. "+line " .. n .. " of " .. i .. "\n" end
 end
 ended(last(), { state = "exited", code = 0, stdout = long })
+press("g")
 local function wheel(way, col) return events.mouse({ panel = "git-diff", action = "wheel", button = way, panel_line = 8, col = col }) end
 local function at(line, text)
-  local _, out = screen(20)
+  local _, out = screen(21)
   assert(out[line]:find(text, 1, true), "line " .. line .. ": " .. out[line])
 end
-at(5, "line 1 of 1"); at(4, "d01/")
+at(6, "line 1 of 1"); at(5, "d01/")
 for _ = 1, 5 do eq(wheel("down", 60), true) end
-at(5, "line 15 of 1"); at(4, "d01/f"); at(4, "d01/")
-wheel("up", 60); at(5, "line 12 of 1")
-wheel("down", 5); at(5, "d03/"); at(5, "line 12 of 1")
-press("tab"); press("down"); press("down"); at(4, "▾ d02/f")
+at(6, "line 15 of 1"); at(5, "d01/f"); at(5, "d01/")
+wheel("up", 60); at(6, "line 12 of 1")
+wheel("down", 5); at(6, "d03/"); at(6, "line 12 of 1")
+press("tab"); press("down"); press("down"); at(5, "▾ d02/f")
 press("enter"); press("tab"); press("left"); press("left"); assert(shows("▸ d02/"), "a closed folder")
 press("right"); assert(shows("▾ d02/"))
 press("f"); assert(shows("Show files") and not shows("▾ d02/ ")); press("f"); assert(shows("Hide files"))

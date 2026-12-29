@@ -4,6 +4,7 @@ M.LARGE = 800
 M.PAIRS = 40
 M.WIDEST = 2000
 M.LISTED = 200
+M.MOST = 32 * 1024 * 1024
 
 local ESCAPES = { t = "\t", n = "\n", r = "\r", ["\\"] = "\\", ['"'] = '"' }
 
@@ -160,7 +161,10 @@ function M.commits(text, info, name)
   if count > 0 then
     items[1] = { head = "Only on " .. name .. ", not in " .. info.base }
     items[2] = { kind = "since", key = "since", base = info.base, count = count, edits = tonumber(info.edits) or 0 }
-    for _, item in ipairs(own) do items[#items + 1] = item end
+    for _, item in ipairs(own) do
+      item.own = true
+      items[#items + 1] = item
+    end
     if #own < count then items[#items + 1] = { head = (count - #own) .. " more not listed" } end
   end
   if #old > 0 then
@@ -190,6 +194,13 @@ function M.branches(text)
     for _, item in ipairs(part[2]) do items[#items + 1] = item end
   end
   return items
+end
+
+function M.cut(patch)
+  local first, last
+  for at in patch:gmatch("\n()diff %-%-") do first, last = first or at, at end
+  if last and last ~= first then return patch:sub(1, last - 1) end
+  return patch:match("^.*\n") or patch
 end
 
 function M.parse(patch)

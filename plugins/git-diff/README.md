@@ -24,7 +24,9 @@ count of changed lines, a click on it does what `/diff` does.
 The main branch is `origin`'s default, `main` or `master`, local or on `origin`. It
 uses what Git last fetched.
 
-A diff has a file tree on its left; a narrow window shows one or the other.
+A diff has a file tree on its left; a narrow window shows one or the other. In the
+terminal's tree, `+` is a new file, `−` a deleted one, `→` a moved one, `!` a conflict
+and `•` any other change.
 
 ## Keys
 
@@ -60,5 +62,5 @@ Everything named on screen can be clicked too.
 - Files with more than 800 changed lines start folded.
 - The view follows the agent: it reads the changes again after each tool call and
   turn, and keeps your place. For edits made elsewhere, press `r`.
-- Over 4 MB of changes, or 15 seconds in Git, new files are left out first, and the
-  view says so. If that is still too much, it asks for a smaller scope.
+- Up to 32 MB of changes are shown. Beyond that the view shows the files that fit and
+  says the rest is left out. If Git needs over 15 seconds, new files are left out.

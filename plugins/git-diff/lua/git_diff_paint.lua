@@ -35,9 +35,9 @@ end
 
 function M.sync()
   local add, del = look("DiffAdd"), look("DiffDelete")
-  local normal, dim, bar = look("Normal").fg, look("Dim").fg, look("InputBackground").bg
+  local normal, dim, bar, tab = look("Normal").fg, look("Dim").fg, look("InputBackground").bg, look("Selection").bg
   local now = table.concat({ tostring(add.fg), tostring(add.bg), tostring(del.fg), tostring(del.bg),
-    tostring(normal), tostring(dim), tostring(bar), tostring(M.accent()), tostring(look("MdCodeKeyword").fg) }, " ")
+    tostring(normal), tostring(dim), tostring(bar), tostring(tab), tostring(M.accent()), tostring(look("MdCodeKeyword").fg) }, " ")
   if now == known then return end
   known, made, M.version = now, {}, M.version + 1
   bands = {
@@ -45,7 +45,14 @@ function M.sync()
     ["-"] = { bg = mix(del.bg, del.fg, 0.12) or del.bg, word = mix(del.bg, del.fg, 0.36) },
   }
   bone.hl.set("GitDiffBar", { fg = normal, bg = bar, bold = true })
+  bone.hl.set("GitDiffButton", { fg = normal, bg = bar })
+  bone.hl.set("GitDiffTab", { fg = normal, bg = tab, bold = true })
+  bone.hl.set("GitDiffTabDim", { fg = dim, bg = tab })
   bone.hl.set("GitDiffBarAccent", { fg = M.accent(), bg = bar, bold = true })
+  bone.hl.set("GitDiffTitle", { fg = normal, bold = true })
+  bone.hl.set("GitDiffFolder", { fg = M.accent() })
+  bone.hl.set("GitDiffRule", { fg = mix(bar, dim, 0.45) or dim })
+  bone.hl.set("GitDiffBarRule", { fg = mix(bar, dim, 0.45) or dim, bg = bar })
   bone.hl.set("GitDiffBarDim", { fg = dim, bg = bar })
   bone.hl.set("GitDiffBarAdd", { fg = add.fg, bg = bar })
   bone.hl.set("GitDiffBarDelete", { fg = del.fg, bg = bar })

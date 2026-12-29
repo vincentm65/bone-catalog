@@ -3,10 +3,13 @@ local paint = require("git_diff_paint")
 
 local M = {}
 
-local HEAD, NARROW = 3, 80
-local STATUS = { new = "new", deleted = "deleted", renamed = "moved", conflict = "conflict" }
+local HEAD, NARROW = 4, 80
+local STATUS = { new = { "new", "GitDiffBarAdd" }, deleted = { "deleted", "GitDiffBarDelete" }, renamed = { "moved", "GitDiffBarDim" },
+  conflict = { "conflict", "GitDiffBarDelete" } }
 local ON = { Normal = "GitDiffBar", Dim = "GitDiffBarDim", Accent = "GitDiffBarAccent", Success = "GitDiffBarAdd",
-  ErrorMsg = "GitDiffBarDelete" }
+  ErrorMsg = "GitDiffBarDelete", GitDiffTitle = "GitDiffBar", GitDiffFolder = "GitDiffBarAccent", GitDiffRule = "GitDiffBarRule" }
+local MARKS = { new = { "+", "Success" }, deleted = { "−", "ErrorMsg" }, renamed = { "→", "Accent" }, conflict = { "!", "ErrorMsg" },
+  changed = { "•", "Dim" } }
 
 local width_of = bone.text.width
 
@@ -38,7 +41,8 @@ end
 
 local function file_line(s, file, folded, width)
   local right = {}
-  if STATUS[file.status] then right[#right + 1] = { STATUS[file.status] .. "  ", "GitDiffBarDim" } end
+  if folded and file.large and not s.reviewed(file) then right[1] = { "large, enter to open  ", "GitDiffBarDim" } end
+  if STATUS[file.status] then right[#right + 1] = { STATUS[file.status][1] .. "  ", STATUS[file.status][2] } end
   if file.added > 0 then right[#right + 1] = { "+" .. file.added .. " ", "GitDiffBarAdd" } end
   if file.deleted > 0 then right[#right + 1] = { "−" .. file.deleted .. " ", "GitDiffBarDelete" } end
   if s.reviewed(file) then right[#right + 1] = { "✓ ", "GitDiffBarAdd" } end
@@ -83,8 +87,10 @@ local function lines_of(s, v, i, width)
   elseif row.kind == "line" then
     out = code_lines(row, width)
   elseif row.kind == "gap" then
-    out = { bone.text.clip({ { " ", "Dim" }, { string.rep(" ", row.file.digits + 1) .. "⋯ " .. row.count
-      .. (row.count == 1 and " unchanged line" or " unchanged lines") .. (row.context ~= "" and "  " .. row.context or ""), "Dim" } }, width) }
+    local text = " " .. row.count .. (row.count == 1 and " unchanged line " or " unchanged lines ") .. (row.context ~= "" and " " .. row.context .. " " or "")
+    local lead = row.file.digits + 1
+    out = { bone.text.clip({ { " ", "Dim" }, { string.rep("─", lead), "GitDiffRule" }, { text, "Dim" },
+      { string.rep("─", math.max(0, width - lead - 2 - width_of(text))), "GitDiffRule" } }, width) }
   elseif row.kind == "note" then
     out = { { { " ", "Dim" }, { "  " .. row.text, "Dim" } } }
   else
@@ -130,18 +136,18 @@ local function bar(s, line, left, right, width, keep_left)
 end
 
 local function button(key, label, run)
-  return { run = run, { " " .. key, "Accent" }, { " " .. label .. " ", "Normal" } }
+  return { run = run, { " ", "Normal" }, { " " .. key, "GitDiffBarAccent" }, { " " .. label .. " ", "GitDiffButton" } }
 end
 
 local function tabs(s, width)
   local left = {}
   for i, name in ipairs(s.tabs) do
     local on = i == s.view.tab
-    left[i] = { run = function() s.act.tab(i) end, { " " .. i, on and "GitDiffBarAccent" or "Accent" },
-      { " " .. name .. " ", on and "GitDiffBar" or "Dim" } }
+    left[i] = { run = function() s.act.tab(i) end, { " ", "Normal" }, { " " .. i .. " ", on and "GitDiffTabDim" or "Dim" },
+      { name .. " ", on and "GitDiffTab" or "Dim" } }
   end
   return bar(s, 1, left, { { { s.branch and "on " .. shorten(s.branch, 30) .. " " or "", "Dim" } },
-    button("?", "Help", s.act.help), { run = s.act.close, { " ✕ ", "Normal" } } }, width, true)
+    button("?", "Help", s.act.help), { run = s.act.close, { " ", "Normal" }, { " ✕ ", "GitDiffButton" }, { " ", "Normal" } } }, width, true)
 end
 
 local function context(s, v, width)
@@ -151,17 +157,21 @@ local function context(s, v, width)
     for _, file in ipairs(v.files) do if s.reviewed(file) then done = done + 1 end end
     right[1] = { { done > 0 and (done .. "/" .. #v.files .. " reviewed ") or #v.files .. (#v.files == 1 and " file " or " files "), "Dim" } }
     right[2] = { { "+" .. v.added .. " ", "Success" }, { "−" .. v.deleted .. " ", "ErrorMsg" } }
+    if done > 0 then
+      local filled = math.max(1, math.floor(10 * done / #v.files + 0.5))
+      table.insert(right, 1, { { string.rep("━", filled), "Success" }, { string.rep("━", 10 - filled) .. " ", "GitDiffRule" } })
+    end
   end
   if v.tab == 1 then
-    left[1] = { { " s", "Accent" } }
+    left[1] = { { "  s", "Accent" } }
     for i in ipairs(s.scopes) do
       local on = i == s.scope
-      left[i + 1] = { run = function() s.act.scope(i) end, { on and " ● " or " ○ ", on and "Accent" or "Dim" }, { s.scope_label(i), on and "Normal" or "Dim" } }
+      left[i + 1] = { run = function() s.act.scope(i) end, { on and "  ● " or "  ○ ", on and "Accent" or "Dim" }, { s.scope_label(i), on and "Normal" or "Dim" } }
     end
     return bar(s, 2, left, right, width, true)
   end
-  if v.parent then left[1] = { run = s.act.back, { " ‹ Back ", "Accent" } } end
-  local title = bone.text.clip({ { " " .. s.title(v), "Normal" } }, math.max(8, width - wide(left) - wide(right) - 1))
+  if v.parent then left[1] = { run = s.act.back, { " ", "Normal" }, { " ‹", "GitDiffBarAccent" }, { " Back ", "GitDiffButton" } } end
+  local title = bone.text.clip({ { " " .. s.title(v), "GitDiffTitle" } }, math.max(8, width - wide(left) - wide(right) - 1))
   left[#left + 1] = title
   return bar(s, 2, left, right, width, true)
 end
@@ -184,7 +194,13 @@ local function tools(s, v, width)
   else
     left = { button("r", "Read again", act.refresh) }
   end
-  return bar(s, HEAD, left, right, width)
+  return bar(s, 3, left, right, width)
+end
+
+local function rule(s, width)
+  local at = s.tree_width
+  if at == 0 or at >= width then return { { string.rep("─", width), "GitDiffRule" } } end
+  return { { string.rep("─", at) .. "┬" .. string.rep("─", width - at - 1), "GitDiffRule" } }
 end
 
 local function foot(s, v, width, focused)
@@ -221,27 +237,45 @@ local function window(top, count, room, at)
   return math.max(1, math.min(top, count - room + 1))
 end
 
+local function fill(text, room, before)
+  local gap = string.rep(" ", math.max(0, room - width_of(text)))
+  return before and gap .. text or text .. gap
+end
+
+local function columns(v, width)
+  local author, name, ahead, behind = 0, 0, 0, 0
+  for _, item in ipairs(v.items) do
+    author, name = math.max(author, width_of(item.author or "")), math.max(name, width_of(item.name or ""))
+    if (item.ahead or 0) > 0 then ahead = math.max(ahead, #("  " .. item.ahead .. " ahead")) end
+    if (item.behind or 0) > 0 then behind = math.max(behind, #("  " .. item.behind .. " behind")) end
+  end
+  return { author = math.min(author, 20), name = math.min(name, math.floor(width * 0.4)), ahead = ahead, behind = behind }
+end
+
 local function listing(s, v, width, room)
-  local out, now = {}, os.time()
+  local out, now, cols = {}, os.time(), columns(v, width)
   v.top = window(v.top, #v.items, room, v.want and v.at)
   v.want = nil
   for i = v.top, math.min(#v.items, v.top + room - 1) do
     local item, left, right = v.items[i], nil, {}
     if item.head then
-      out[#out + 1] = bone.text.clip({ { " " .. item.head, "Dim" } }, width)
+      out[#out + 1] = bone.text.clip({ { " " .. item.head .. " ", "Dim" },
+        { string.rep("─", math.max(0, width - width_of(item.head) - 3)), "GitDiffRule" } }, width)
     else
       if item.kind == "commit" then
-        left = { { " " .. item.short .. "  ", "Accent" }, { item.subject, "Normal" } }
-        if width >= 70 then right[1] = { "  " .. item.author, "Dim" } end
+        left = { item.own and { " ● ", "Success" } or { " ○ ", "Dim" }, { item.short .. "  ", "Dim" }, { item.subject, "Normal" } }
+        if width >= 70 then right[1] = { "  " .. fill(shorten(item.author, cols.author), cols.author), "Dim" } end
       elseif item.kind == "since" then
-        left = { { " " .. s.together(item), "Normal" } }
+        left = { { " ≡ ", "Accent" }, { (s.together(item):gsub("^≡ ", "")), "GitDiffTitle" } }
       else
-        left = { { item.current and " ● " or "   ", "Accent" }, { item.name, "Normal" }, { item.current and "  you are here" or "", "Dim" },
+        local name = shorten(item.name, cols.name)
+        left = { item.current and { " ● ", "Success" } or { " ○ ", "Dim" }, { name, item.current and "GitDiffTitle" or "Normal" },
+          { string.rep(" ", cols.name - width_of(name)), "Normal" }, { item.current and "  you are here" or "", "Success" },
           { width >= 90 and "  " .. item.subject or "", "Dim" } }
-        if (item.ahead or 0) > 0 then right[#right + 1] = { "  " .. item.ahead .. " ahead", "Success" } end
-        if (item.behind or 0) > 0 then right[#right + 1] = { "  " .. item.behind .. " behind", "Dim" } end
+        if cols.ahead > 0 then right[1] = { fill((item.ahead or 0) > 0 and item.ahead .. " ahead" or "", cols.ahead, true), "Success" } end
+        if cols.behind > 0 then right[#right + 1] = { fill((item.behind or 0) > 0 and item.behind .. " behind" or "", cols.behind, true), "Dim" } end
       end
-      if item.at then right[#right + 1] = { "  " .. model.age(item.at, now) .. " ", "Dim" } end
+      if item.at then right[#right + 1] = { "  " .. fill(model.age(item.at, now), 8, true) .. " ", "Dim" } end
       out[#out + 1] = entry(left, right, width, i == v.at, true)
       spot(s, HEAD + #out, 1, width, function()
         v.at = i
@@ -261,13 +295,14 @@ local function tree(s, v, width, room)
   v.tree_want = nil
   for i = v.tree_top, math.min(#rows, v.tree_top + room - 1) do
     local row, right = rows[i], {}
-    local pad = string.rep("  ", row.depth)
-    local left = { { pad .. (row.dir and (row.closed and "▸ " or "▾ ") or "  "), "Dim" }, { row.name:gsub("%c", " ") .. (row.dir and "/" or ""), row.dir and "Dim" or "Normal" } }
+    local mark = row.dir and { row.closed and "▸" or "▾", "Dim" } or MARKS[row.file.status]
+    local left = { { string.rep("│ ", row.depth), "GitDiffRule" }, { mark[1] .. " ", mark[2] },
+      { row.name:gsub("%c", " ") .. (row.dir and "/" or ""), row.dir and "GitDiffFolder" or s.reviewed(row.file) and "Dim" or "Normal" } }
     if row.closed then
       right[1] = { " " .. row.count .. (row.count == 1 and " file " or " files "), "Dim" }
     elseif row.file then
       local file, counts = row.file, {}
-      if width >= 60 and STATUS[file.status] then counts[1] = { "  " .. STATUS[file.status], "Dim" } end
+      if width >= 60 and STATUS[file.status] then counts[1] = { "  " .. STATUS[file.status][1], "Dim" } end
       if file.added > 0 then counts[#counts + 1] = { " +" .. file.added, "Success" } end
       if file.deleted > 0 then counts[#counts + 1] = { " −" .. file.deleted, "ErrorMsg" } end
       if wide({ left, counts }) + 4 <= width then right = counts end
@@ -366,7 +401,7 @@ local function beside(left, right, width, room)
     local copy = main.copy
     local line = { copy = { skip = width + 1 + (copy and copy.skip or 0), lead = copy and copy.lead or "", join = copy and copy.join } }
     for _, span in ipairs(side) do line[#line + 1] = span end
-    line[#line + 1] = { "│", "WinSeparator" }
+    line[#line + 1] = { "│", "GitDiffRule" }
     for _, span in ipairs(main) do line[#line + 1] = span end
     out[i] = line
   end
@@ -397,7 +432,7 @@ function M.render(s, ctx)
     local main = diff(s, v, s.tree_width + 2, width - s.tree_width - 1, room)
     body = beside(tree(s, v, s.tree_width, room), main, s.tree_width, room)
   end
-  local out = { tabs(s, width), context(s, v, width), tools(s, v, width) }
+  local out = { tabs(s, width), context(s, v, width), tools(s, v, width), rule(s, width) }
   for i = 1, room do out[HEAD + i] = body[i] or "" end
   out[height] = foot(s, v, width, ctx.focused)
   return out

@@ -191,28 +191,37 @@ local function load(without_new)
   local new = (v.kind == "all" or v.kind == "unstaged" or v.kind == "since" and not v.ref) and not without_new
   if #v.rows == 0 and #v.items == 0 then say("Reading from Git…") end
   local mine
-  mine = bone.job.start(LOAD, { name = "git-diff", cwd = cwd, timeout = 15000, buffer = true,
+  local parts, size, err, full = {}, 0, "", false
+  mine = bone.job.start(LOAD, { name = "git-diff", cwd = cwd, timeout = 15000,
     env = { KIND = v.kind, REF = v.ref or "", NAME = v.name or "", NEW_FILES = new and "1" or "0", GIT_OPTIONAL_LOCKS = "0" },
+    on_stdout = function(data)
+      if full or job ~= mine then return end
+      parts[#parts + 1], size = data, size + #data
+      if size > model.MOST then
+        full = true
+        mine:cancel()
+      end
+    end,
+    on_stderr = function(data) if #err < 10000 then err = err .. data end end,
     on_exit = function(r)
       if job ~= mine or not is_open() then return end
       job = nil
-      local err = r.stderr or ""
-      if (r.truncated or r.timed_out) and new then return load(true) end
-      if r.timed_out then
+      if r.timed_out and new and not full then return load(true) end
+      if r.timed_out and not full then
         say("Git took too long. Press r to try again.", true)
-      elseif r.state ~= "exited" or r.code ~= 0 then
+      elseif not full and (r.state ~= "exited" or r.code ~= 0) then
         say(err:find("not a git repository", 1, true) and "This folder is not in a Git repository."
           or "Git could not read this: " .. (err:match("[^\n]+") or r.error or "no reason given"), true)
-      elseif r.truncated then
-        say("These changes are over 4 MB, too much to show here." .. (v.tab == 1 and " Press s for only the unstaged or staged ones." or ""))
       else
-        local text, info = r.stdout or "", {}
+        local text, info = table.concat(parts), {}
+        if full then text = model.cut(text) end
         for _, name in ipairs({ "root", "branch", "base", "count", "edits", "staged" }) do
           local value, rest = text:match("^" .. name .. " ([^\n]*)\n(.*)$")
           if value then info[name], text = value, rest end
         end
         take(text, info)
-        v.notice = without_new and "New files are left out: too much to show"
+        v.notice = full and "Over " .. model.MOST / 1048576 .. " MB of changes: only the files that fit are shown, the rest are left out"
+          or without_new and "New files are left out: Git took too long with them"
           or err:find("new-files-failed", 1, true) and "Git could not read the new files" or nil
       end
       draw.redraw()
