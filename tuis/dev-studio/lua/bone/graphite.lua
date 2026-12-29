@@ -1,0 +1,112 @@
+local M = {}
+
+M.names = { "blue", "purple", "green", "yellow", "red", "grey" }
+M.accents = { blue = "#4c8dff", purple = "#a78bfa", green = "#5fd08a", yellow = "#f0b84a", red = "#ff6b6b", grey = "#b0b0b0" }
+
+local dark = {
+  bg = "#000000", side = "#0a0a0a", panel = "#0f0f0f", raised = "#222222",
+  line = "#141414", border = "#262626",
+  fg = "#ededed", muted = "#b0b0b0", dim = "#8a8a8a",
+  gutter = "#555555",
+  blue = "#4c8dff",
+  green = "#5fd08a", yellow = "#f0b84a", orange = "#f0b84a", red = "#ff6b6b",
+  cyan = "#9ccfdd",
+  bubble = "#1a1a1a", code = "#141414",
+  selection = "#363636", marked = "#1d3560",
+  diff_add = "#7ee787", diff_add_bg = "#172b23", diff_del = "#ff7b72", diff_del_bg = "#34212a",
+}
+
+local light = {
+  bg = "#ffffff", side = "#f7f7f7", panel = "#fafafa", raised = "#e9e9e9",
+  line = "#ececec", border = "#dcdcdc",
+  fg = "#171717", muted = "#4a4a4a", dim = "#6b6b6b",
+  gutter = "#a3a3a3",
+  blue = "#1f63d8",
+  green = "#1a7f45", yellow = "#946200", orange = "#946200", red = "#d1242f",
+  cyan = "#1b6b80",
+  bubble = "#f0f0f0", code = "#f5f5f5",
+  selection = "#dedede", marked = "#cfe0ff",
+  diff_add = "#116329", diff_add_bg = "#dafbe1", diff_del = "#a40e26", diff_del_bg = "#ffebe9",
+}
+
+function M.apply(name)
+  local p = name == "light" and light or dark
+  local ok, chosen = pcall(bone.o.get, "accent")
+  local accent = M.accents[ok and chosen or "blue"] or M.accents.blue
+  local hl = bone.hl.set
+  hl("Normal", { fg = p.fg, bg = p.bg })
+  hl("Dim", { fg = p.dim })
+  hl("Muted", { fg = p.muted })
+  hl("Accent", { fg = p.fg })
+  hl("Primary", { fg = accent })
+  hl("UserPrompt", { fg = p.muted })
+  hl("UserMessage", { fg = p.fg, bg = p.bubble })
+  hl("UserBubble", { fg = p.fg, bg = p.bubble })
+  hl("InputBackground", { fg = p.fg, bg = p.panel })
+  hl("InputText", { fg = p.fg, bg = p.panel })
+  hl("InputPrompt", { fg = p.muted, bg = p.panel })
+  hl("PromptBorder", { fg = p.border })
+  hl("PromptBorderFocus", { fg = p.dim })
+  hl("Placeholder", { fg = p.dim, italic = true })
+  hl("TextSelection", { fg = p.fg, bg = p.marked })
+  hl("Cursor", { fg = p.fg })
+  hl("Reasoning", { fg = p.muted, italic = true })
+  hl("ToolName", { fg = p.fg, bold = true })
+  hl("ToolArgs", { fg = p.muted })
+  hl("ToolPath", { fg = p.cyan })
+  hl("ToolSummary", { fg = p.dim })
+  hl("ToolOutput", { fg = p.muted })
+  hl("ToolGutter", { fg = p.gutter })
+  hl("ToolRunning", { fg = p.yellow })
+  hl("ToolError", { fg = p.red })
+  hl("ToolDone", { fg = p.green })
+  hl("ToolCard", { bg = p.panel })
+  hl("Success", { fg = p.green })
+  hl("DiffAdd", { fg = p.diff_add, bg = p.diff_add_bg })
+  hl("DiffDelete", { fg = p.diff_del, bg = p.diff_del_bg })
+  hl("InputAdded", { fg = p.diff_add, bg = p.panel })
+  hl("InputRemoved", { fg = p.diff_del, bg = p.panel })
+  hl("ShellProgram", { fg = p.green })
+  hl("ShellPath", { fg = p.cyan })
+  hl("ShellFlag", { fg = p.blue })
+  hl("ShellString", { fg = p.green })
+  hl("ShellVariable", { fg = p.cyan })
+  hl("ShellComment", { fg = p.dim })
+  hl("ShellOperator", { fg = p.muted })
+  hl("MdHeading", { fg = p.fg, bold = true })
+  hl("MdBold", { fg = p.fg, bold = true })
+  hl("MdItalic", { fg = p.fg, italic = true })
+  hl("MdCode", { fg = p.fg })
+  hl("MdCodeBlock", { fg = p.fg })
+  hl("CodeBlock", { fg = p.fg, bg = p.code })
+  hl("MdQuote", { fg = p.muted, italic = true })
+  hl("MdBullet", { fg = p.muted })
+  hl("MdLink", { fg = p.fg, underline = true })
+  hl("MdTable", { fg = p.fg })
+  hl("MdTableHeader", { fg = p.fg, bold = true })
+  hl("Notice", { fg = p.yellow })
+  hl("ErrorMsg", { fg = p.red })
+  hl("WarningMsg", { fg = p.yellow })
+  hl("WinSeparator", { fg = p.line })
+  hl("StatusLine", { fg = p.muted, bg = p.bg })
+  hl("TitleBar", { fg = p.dim, bg = p.bg })
+  hl("StatusLineDim", { fg = p.dim, bg = p.bg })
+  hl("Selection", { fg = p.fg, bg = p.selection, bold = true })
+  hl("PopupBorder", { fg = p.border })
+  hl("PopupTitle", { fg = p.fg, bold = true })
+  hl("Sidebar", { fg = p.muted, bg = p.side })
+  hl("Panel", { fg = p.fg, bg = p.panel })
+  hl("PanelDim", { fg = p.dim, bg = p.panel })
+  hl("PanelAccent", { fg = p.fg, bg = p.panel })
+  hl("PanelSelected", { fg = p.fg, bg = p.raised })
+  hl("PanelSelectedDim", { fg = p.muted, bg = p.raised })
+  hl("PanelRunning", { fg = accent, bg = p.panel })
+  hl("SessionRunning", { fg = p.fg })
+  hl("SessionWaiting", { fg = p.orange })
+  hl("SessionUnread", { fg = accent })
+  hl("SessionWorking", { fg = accent })
+  hl("SessionDone", { fg = p.green })
+  hl("SessionFailed", { fg = p.red })
+end
+
+return M

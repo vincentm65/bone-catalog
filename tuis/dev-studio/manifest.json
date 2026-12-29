@@ -1,0 +1,6 @@
+{
+  "title": "Dev Studio",
+  "version": "1.0.0",
+  "description": "The standard UI for both apps with full-page settings, a command menu, a new model picker and chat menu, a light theme and accent colors",
+  "min_bone_version": "3.0.17"
+}
