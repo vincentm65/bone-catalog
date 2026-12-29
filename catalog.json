@@ -399,14 +399,14 @@
     "name": "dev-studio",
     "title": "Dev Studio",
     "kind": "tui",
-    "version": "1.0.0",
-    "description": "The standard UI for both apps with full-page settings, a command menu, a new model picker and chat menu, a light theme and accent colors",
+    "version": "1.1.0",
+    "description": "Shared dialogs for both apps, grouped menus, full-page settings, a desktop chat menu and tool cards, light and dark themes and accent colors",
     "min_bone_version": "3.0.17",
     "capabilities": [],
     "files": [
       {
         "path": "README.md",
-        "sha256": "1d0e7c7da91062f2528ccef5c2a26301c2566f7b42778476f1d8aea8e20c00fb"
+        "sha256": "6d16db8f6fecf8fec8f4c2174c593d80d02faf2e8612ef5b441e7b59e976004a"
       },
       {
         "path": "colors/black.lua",
@@ -434,11 +434,11 @@
       },
       {
         "path": "lua/bone/config.lua",
-        "sha256": "68d4e088d9de2fdfc82faef11c5bef809bc409efd14f43b8c4d6982bfc9bcede"
+        "sha256": "994589312959f55d79c2e3e32a1f7a5bb6ab2d24642e6681a9a57a6aacd28cda"
       },
       {
         "path": "lua/bone/desktop/pick.lua",
-        "sha256": "f473cdd791c855492f8abe287b795f5f983f15e3acdb52886134ccef7522cbd8"
+        "sha256": "ff22a513faf738103b474fb271170b859985f4eb1fdb6402eb0740832836a031"
       },
       {
         "path": "lua/bone/desktop/settings.lua",
@@ -446,11 +446,19 @@
       },
       {
         "path": "lua/bone/desktop/sidebar.lua",
-        "sha256": "d58a3503d02c0ffb46022ad7527ca06b89cb7eafb3e618f811a0701275da9a77"
+        "sha256": "cb05f976aa21b8f0853ddbae1d294be783305a6d5a4c2d35d158dc0cffb2b807"
       },
       {
         "path": "lua/bone/desktop/theme.lua",
         "sha256": "0676a2e00deed4f946b295fdc0f538632034dea511bc6dc9af9e263b1ea2309e"
+      },
+      {
+        "path": "lua/bone/desktop/tools.lua",
+        "sha256": "3d54dec3c7f17980cf62613d4d8e8d8078e6ddb83d13323afd56e6c51057d1c0"
+      },
+      {
+        "path": "lua/bone/elements.lua",
+        "sha256": "b9c53bed250ed159336f7792c8539a3e0b2a473cdda7c1717c732d5d6898e127"
       },
       {
         "path": "lua/bone/graphite.lua",
@@ -466,7 +474,7 @@
       },
       {
         "path": "lua/bone/models.lua",
-        "sha256": "0e96d32cffe53449afd9c9016ab09d82d7ea80d2cb7c6e7595362bf1f9dce7e0"
+        "sha256": "d90ae6db39f741d98f969168b30fb8e13da7ddf65d9e78e93602adbc5ea906be"
       },
       {
         "path": "lua/bone/nodes/composer.lua",
@@ -482,7 +490,7 @@
       },
       {
         "path": "lua/bone/nodes/popups.lua",
-        "sha256": "5405a1094803e84c73083902243d4c50bc8a145e013f6d255d856572042eaa7d"
+        "sha256": "42d2874fec8ca46358a5b74d1a25eb69ac93b969741e6eb6f081b8d22eed2efe"
       },
       {
         "path": "lua/bone/nodes/style.lua",
@@ -490,31 +498,35 @@
       },
       {
         "path": "lua/bone/nodes/widgets.lua",
-        "sha256": "a1ad2f4e51e2ae2dcf8b6794767fbf432d0067e712213b7062edff8ba73ffb0c"
+        "sha256": "ebc6fa8bfeeb6bfe80d424eacc0f59a24b669ef7273968218e1aa2588b3b2a65"
       },
       {
         "path": "lua/bone/nodes/window.lua",
-        "sha256": "035a4078d1d6fadc19dbc9d75af79b8dd2ae6e19a62be564a101ac895440fc94"
+        "sha256": "b74a42e0d5bacfeca298d58decbe9008ae59d8ffdbc91841662296f1535f6165"
       },
       {
         "path": "lua/bone/palette.lua",
-        "sha256": "4bb686cfb7222a88c3b5d02e6a54ea742d450ee6dd08f63426043447ab935bee"
+        "sha256": "b39c70509ccfbd0504cce36f0efa1ba847dd5de2ad3f122aa690f2ca72bcee8c"
       },
       {
         "path": "lua/bone/settings_page.lua",
         "sha256": "bde5b76c799ef768c59563c9f8e4d91c3a1b94905132c50e55ada0b4eec58845"
       },
       {
+        "path": "lua/bone/studio.lua",
+        "sha256": "5fe724ee97f2fb77886f0f23011a8c4ebeb34e0f3cc1dc0fb2ec6c4b12601b2b"
+      },
+      {
         "path": "manifest.json",
-        "sha256": "7c541da0c4878c8ac25836cfffa1bc4b04b2822db61ffb596a743b8f3e3c1916"
+        "sha256": "33841021846904855bed93ae439d2fd3d74cdf00f60ec0e2b9699e18bbe809c2"
       },
       {
         "path": "tui/defaults.lua",
-        "sha256": "643346860ef6ed98b43d6ccc4081380c4dcebbcb2e0ef3280530548441058a71"
+        "sha256": "405a03a6eadc32025cc305cfd9b9fba549b0ceed51358bd33f344bbde9c34f20"
       },
       {
         "path": "ui/api.lua",
-        "sha256": "9924b48a2808ae61139bb2e1875238a57efdb57e1836c1f9f001908e0b3e0233"
+        "sha256": "85f61b8f5a1343f7fec655afdc68c46db8c6700924edfb671384ca546e55a68a"
       }
     ]
   },

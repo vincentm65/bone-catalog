@@ -32,6 +32,8 @@ local function current_model()
   return u.model and u.model ~= "" and require("bone.models").pretty(u.model) or nil
 end
 
+local GROUPS = { [1] = "Quick actions", [5] = "This chat", [9] = "Workspace", [13] = "Customize", [19] = "Maintenance" }
+
 local function commands()
   local out = {}
   for _, c in ipairs(require("bone.menu").commands()) do
@@ -48,6 +50,13 @@ local function commands()
     if a.at ~= b.at then return a.at < b.at end
     return a.row.title < b.row.title
   end)
+  if not require("bone.keylabel").is_gui() then
+    local group = "Quick actions"
+    for _, it in ipairs(out) do
+      group = GROUPS[it.at] or group
+      it.section = it.at == math.huge and "More commands" or group
+    end
+  end
   return out
 end
 
@@ -65,6 +74,7 @@ function M.open()
   local fixed = commands()
   for _, it in ipairs(settings()) do fixed[#fixed + 1] = it end
   local picker = bone.ui.select(fixed, {
+    title = "Command menu",
     placeholder = "Search commands, settings and chats",
     place = { width = 620, height = 480, top = 130 },
     format = function(it) return it.text end,

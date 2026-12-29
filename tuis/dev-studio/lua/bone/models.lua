@@ -140,69 +140,6 @@ function M.remove(model, provider, done)
   end)
 end
 
-local function footer_for(width)
-  for _, hint in ipairs({
-    "type to filter or name a model to add · enter switch · del remove · esc close",
-    "type to filter or add · enter switch · del remove · esc close",
-    "enter switch · del remove · esc close",
-  }) do
-    if bone.text.width(hint) <= width then return hint end
-  end
-  return "esc close"
-end
-
-local function select_in_chat(opts, question)
-  if is_gui() then return bone.ui.select({}, opts) end
-  local page, asking
-  local view, popup = bone.ui.windows.select, bone.ui.popup
-  bone.ui.windows.select = function(p)
-    page = p
-    return view and view(p)
-  end
-  bone.ui.popup = function(spec)
-    local lines, on_key = spec.lines, spec.on_key
-    spec.anchor = "chat"
-    spec.lines = lines and function(ctx)
-      local w = math.max(math.min(opts.width or 100, ctx.width - 4), 10)
-      if asking then
-        local body = bone.text.wrap({ { asking.text, "WarningMsg" } }, w - 4)
-        return bone.ui.box(body, { title = opts.prompt, width = w })
-      end
-      opts.footer = footer_for(w - 4)
-      return lines(ctx)
-    end
-    spec.on_key = function(k)
-      if asking then
-        if k == "enter" then
-          local match = asking.match
-          asking = nil
-          page.finish(match)
-        elseif k == "esc" or k == "ctrl+c" then
-          asking = nil
-        end
-        return true
-      end
-      local matches = page.matches()
-      if k == "home" then
-        page.st.sel = 1
-      elseif k == "end" then
-        page.st.sel = math.max(#matches, 1)
-      else
-        local match = k == "enter" and matches[page.st.sel]
-        local text = match and question(match)
-        if not text then return on_key(k) end
-        asking = { text = text, match = match }
-      end
-      return true
-    end
-    return popup(spec)
-  end
-  local ok, picker = pcall(bone.ui.select, {}, opts)
-  bone.ui.windows.select, bone.ui.popup = view, popup
-  if not ok then error(picker, 0) end
-  return picker
-end
-
 function M.pick()
   local here, base, picker
   local by_name, defaults = {}, {}
@@ -228,7 +165,7 @@ function M.pick()
       end)
     end)
   end
-  picker = select_in_chat({
+  picker = bone.ui.select({}, {
     prompt = "Model",
     placeholder = "Search models",
     place = { width = 380, height = 440, above = "composer-model", shift = -30 },
@@ -263,15 +200,16 @@ function M.pick()
       if it.provider then M.remove(it.model, it.provider, fill) end
     end,
     footer = "type to filter or name a model to add · enter switch · del remove · esc close",
-  }, function(match)
-    if match.create then
-      return trim(match.create) .. " is not in the provider's list · enter add anyway · esc back"
-    end
-    local it = match.item
-    if it.provider and not it.current and M.missing_key(by_name[it.provider]) and it.provider ~= (here or {}).name then
-      return it.provider .. " has no API key · enter switch anyway · esc cancel"
-    end
-  end)
+    question = function(match)
+      if match.create then
+        return trim(match.create) .. " is not in the provider's list · enter add anyway · esc back"
+      end
+      local it = match.item
+      if it.provider and not it.current and M.missing_key(by_name[it.provider]) and it.provider ~= (here or {}).name then
+        return it.provider .. " has no API key · enter switch anyway · esc cancel"
+      end
+    end,
+  })
   fill()
 end
 

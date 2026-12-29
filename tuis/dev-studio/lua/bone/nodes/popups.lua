@@ -7,13 +7,11 @@ M.chrome = {
   bg = "Panel",
   border = 1,
   border_color = "PromptBorder",
-  radius = style.radius.xl,
+  radius = 10,
   shadow = style.shadow.card,
-  pad = 14,
+  pad = 8,
   z = 20,
 }
-
-M.align_to_prompt = true
 
 for _, name in ipairs({ "title", "note", "entry", "button", "field", "hints", "list" }) do
   M[name] = widgets[name]
@@ -51,7 +49,7 @@ local function lines_window(p, cell)
   return node
 end
 
-local CONTENT_W, CONTENT_H = 880, 680
+local CONTENT_W, CONTENT_H = 680, 540
 
 local function node_window(p)
   local c = M.chrome
@@ -63,15 +61,9 @@ local function node_window(p)
     inner_w = p.w - 2 * c.pad
     inner_h = p.h - 2 * c.pad
   end
-  local prompt = p.bounds and M.align_to_prompt and bone.gui.rect("prompt")
-  if not (prompt and prompt.w >= 320 and prompt.x >= p.x and prompt.x + prompt.w <= p.x + p.w) then
-    prompt = nil
-  end
-  if prompt and (p.want_w or 0) > math.max(CONTENT_W, prompt.w) then prompt = nil end
-  if prompt then inner_w = prompt.w - 2 * c.pad end
-  style.dialog.inner = prompt and inner_w or nil
+  style.dialog.inner, style.dialog.close = inner_w, nil
   local ok, content = pcall(p.node, { width = inner_w, height = inner_h })
-  style.dialog.inner = nil
+  style.dialog.inner, style.dialog.close = nil, nil
   if not ok then
     content = { text = tostring(content), hl = "ErrorMsg", selectable = true }
   end
@@ -98,30 +90,27 @@ local function node_window(p)
     box.z, box.top, box.bottom = nil, place.top, place.bottom
     box.radius = not style.plain and 10 or 0
     box.max_height = math.min(place.height or p.h, math.max(120, p.h - (place.top or place.bottom or 0) - 16))
+    if place.rows then
+      local fixed = place.rows.fixed + 2 * (place.pad or 6) + 2 * c.border
+      local rows = math.floor((box.max_height - fixed) / place.rows.height)
+      if rows >= 1 then box.max_height = fixed + rows * place.rows.height end
+    end
     box.on_click = function() end
     page[1] = box
     return page, not place.dim
   end
   local inner = content and { grow = 1, direction = "column", content } or nil
-  if p.bounds then
+  local screen = bone.gui.window_info()
+  local full = p.x == 0 and p.y == 0 and screen and p.w >= screen.width - 1 and p.h >= screen.height - 1
+  if p.bounds or full then
+    if full then
+      inner_w = math.min(inner_w, math.max(320, p.w - 64), 980)
+      inner_h = math.min(inner_h, math.max(240, p.h - 80), 720)
+    end
     local want_w = content and tonumber(content.max_width) or inner_w
     local want_h = content and tonumber(content.max_height) or inner_h
     local card_w = math.min(p.w, math.min(inner_w, want_w) + 2 * c.pad)
     local card_h = math.min(p.h, math.min(inner_h, want_h) + 2 * c.pad)
-    if prompt then
-      if content then content.max_width = nil end
-      local box = card({ x = 0, y = 0, w = prompt.w, h = card_h, z = 0 },
-        { direction = "column", padding = c.pad, inner })
-      box.position, box.left, box.top, box.z = nil, nil, nil, nil
-      box.margin = { 0, 0, 0, prompt.x - p.x }
-      if content and content.fit then
-        box.height, box.max_height = nil, card_h
-      end
-      return {
-        position = "absolute", left = p.x, top = p.y, width = p.w, height = p.h, z = c.z + p.z,
-        direction = "column", justify = "center", align = "start", box,
-      }
-    end
     local box = card({ x = 0, y = 0, w = card_w, h = card_h, z = 0 },
       { direction = "column", padding = c.pad, inner })
     box.position, box.left, box.top, box.z = nil, nil, nil, nil
@@ -154,7 +143,7 @@ function M.menu(spec)
   end
   local function draw()
     local list = items()
-    local rows = { M.title(spec.title) }
+    local rows = { widgets.dialog_head(spec.title, { close = function() bone.ui.close(id) end }) }
     if spec.note then rows[#rows + 1] = M.note(spec.note, { 0, 6 }) end
     local at
     for i, it in ipairs(list) do
@@ -212,16 +201,16 @@ function M.nodes()
     out[#out + 1] = node
   end
   for _, p in ipairs(placed) do
-    if p.node then
-      local node, clear = node_window(p)
+    local node, clear
+    if p.node then node, clear = node_window(p)
+    elseif #p.lines > 0 then node = lines_window(p, placed.cell) end
+    if node then
       if not clear and not dimmed and not style.plain then
         dimmed = true
         add({ position = "absolute", left = 0, top = 0, right = 0, bottom = 0,
           z = M.chrome.z + p.z - 1, bg = style.scrim.dialog }, "scrim")
       end
       add(node, p.id)
-    elseif #p.lines > 0 then
-      add(lines_window(p, placed.cell), p.id)
     end
   end
   return out

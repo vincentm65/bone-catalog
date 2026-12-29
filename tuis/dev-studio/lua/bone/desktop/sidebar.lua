@@ -9,7 +9,7 @@ local widgets = require("bone.nodes.widgets")
 local ID = "sessions"
 local SEARCH = "sidebar-search"
 local CARD = "sessions-card"
-M.width = tonumber(bone.state.load("sidebar-width")) or 248
+M.width = tonumber(bone.state.load("sidebar-width")) or 256
 M.min_width, M.max_width = 200, 520
 M.chat_min = 480
 M.inset = style.space.lg
@@ -860,11 +860,12 @@ function M.content()
     direction = "column", padding = { overlaid and 10 or math.max(10, require("bone.nodes.titlebar").offset()), 8, 0, 8 }, gap = 1,
   }
   out[#out + 1] = {
-    direction = "row", align = "center", gap = 8, margin = { 0, 0, 8, 0 },
+    direction = "row", align = "center", gap = 4, margin = { 0, 0, 8, 0 },
     style.finish({
-      direction = "row", align = "center", gap = 8, height = 32, padding = { 0, 6, 0, 10 },
+      direction = "row", align = "center", gap = 8, height = 34, padding = { 0, 6, 0, 10 },
       grow = 1, width = 0,
-      bg = style.alpha("WinSeparator", "ff", "fg", "Normal"), radius = style.radius.md, border = 1, border_color = has_keys() and "PromptBorderFocus" or "PromptBorder",
+      bg = "InputBackground", radius = style.radius.md, border = 1,
+      border_color = bone.gui.focused() == SEARCH and style.primary("80") or "PromptBorder",
       cursor = "text", on_click = function() close_catalog() bone.gui.focus(SEARCH) end,
       icons.node("search", { hl = "Dim", size = 15 }),
       {
@@ -882,7 +883,7 @@ function M.content()
           end,
         },
       },
-      widgets.keycap(keylabel.for_action("sessions")),
+      M.width >= 236 and st.query == "" and widgets.keycap(keylabel.for_action("sessions")) or nil,
     }),
     st.page == "chats" and widgets.icon_button("folder", "Filter by project", function()
       close_catalog()

@@ -159,29 +159,10 @@ local function note_of(row)
   return desc:lower() == row.name and "" or capital(desc), "Dim"
 end
 
-local DROP = { "/", "↑↓", "tab", "-/+", "d", "a", "r", "e", "space", "enter", "y" }
-
 local function hint_spans(list, w)
-  local kept = { unpack(list) }
-  local gap = 3
-  local function used()
-    local n = 0
-    for i, h in ipairs(kept) do n = n + width(h[1] .. " " .. h[2]) + (i > 1 and gap or 0) end
-    return n
-  end
-  if used() > w then gap = 2 end
-  for _, key in ipairs(DROP) do
-    if used() <= w then break end
-    for i = #kept - 1, 1, -1 do
-      if kept[i][1] == key then table.remove(kept, i) end
-    end
-  end
-  local out = {}
-  for i, h in ipairs(kept) do
-    out[#out + 1] = { (i > 1 and (" "):rep(gap) or "") .. h[1], "Normal" }
-    out[#out + 1] = { " " .. h[2], "Dim" }
-  end
-  return out
+  local parts = {}
+  for _, hint in ipairs(list) do parts[#parts + 1] = hint[1] .. " " .. hint[2] end
+  return require("bone.studio").hints(table.concat(parts, " · "), w)
 end
 
 local MOVE, SEARCH, TAB, CLOSE = { "↑↓", "move" }, { "/", "search" }, { "tab", "section" }, { "esc", "close" }
@@ -271,7 +252,7 @@ function M.open(want, keep, option)
   end
 
   local function draw_nav()
-    local out = { { { "Settings", "MdBold" } }, {}, search_line(), {} }
+    local out = { search_line(), {}, { { "Sections", "Primary" } } }
     for i = 1, st.fixed do
       local tab, on = st.tabs[i], i == section()
       out[#out + 1] = { { on and "› " or "  ", "Primary" }, { SECTIONS[tab.name][1], on and "MdBold" or "Dim" }, tab = i }
@@ -313,9 +294,7 @@ function M.open(want, keep, option)
     right[#right + 1] = { " ", "Normal" }
     local out, short = {}, false
     if level == 1 then
-      local free = w - 2 - width(label) - spans_width(right) - 4
-      short = width(note) > free
-      if note ~= "" and free > 8 and not (on and st.edit) then left[#left + 1] = { "  " .. truncate(note, free), note_hl } end
+      short = note ~= ""
       out[1] = ends(left, right, w)
     else
       out[1] = ends(left, right, w)
@@ -342,7 +321,7 @@ function M.open(want, keep, option)
         local heading = r.kind == "header" and r.label or heading_of(r)
         if heading and heading ~= before then
           if #lines > 0 and #lines[#lines] > 0 then lines[#lines + 1] = {} end
-          lines[#lines + 1] = { { "  " .. heading, "Dim" }, item = i }
+          lines[#lines + 1] = { { "  " .. heading, "Primary" }, item = i }
         end
         before = heading or before
         if r.kind ~= "header" then
@@ -397,9 +376,9 @@ function M.open(want, keep, option)
   local function render(ctx)
     selected_groups()
     local w = math.max(math.min(ctx.width, MAX_WIDTH), 12)
-    local h = math.max(math.min(ctx.height or 24, MAX_HEIGHT), 9) - 2
+    local h = math.max(math.min(ctx.height or 24, MAX_HEIGHT), 7) - 2
     local inner = w - 4
-    local wide = w >= WIDE
+    local wide = w >= WIDE and h >= 12
     local page_w = wide and inner - NAV - 3 or inner
     local list = rows()
     st.sel = math.max(1, math.min(st.sel, math.max(#list, 1)))
@@ -414,16 +393,18 @@ function M.open(want, keep, option)
     end
     head[#head + 1] = { sub or text[1], "MdBold" }
     local about = tab.page and (tab.name == "compact" and COMPACTION or type(tab.page.desc) == "string" and tab.page.desc or "") or not st.prov and text[2] or ""
-    if not wide then
+    if not wide and h >= 12 then
       out = draw_tabs(inner)
       for i, line in ipairs(out) do out[i] = fit(line, inner) end
     end
     local head_at = #out + 1
     out[head_at] = {}
     if about ~= "" and h >= 14 then out[#out + 1] = fit({ { about, "Dim" } }, page_w) end
-    out[#out + 1] = fit(not wide and (st.search or st.query ~= "") and search_line() or {}, page_w)
+    if h >= 12 or st.search or st.query ~= "" then
+      out[#out + 1] = fit(not wide and (st.search or st.query ~= "") and search_line() or {}, page_w)
+    end
 
-    local room = math.max(1, h - #out - 3)
+    local room = math.max(1, h - #out - (h >= 12 and 3 or 2))
     local body, count, cut
     if tab.name == "providers" and not st.providers then
       body = { { { "  Loading…", "Dim" } } }
@@ -439,7 +420,7 @@ function M.open(want, keep, option)
       out[#out + 1] = fit(line, page_w)
       hits[#out + 1] = { row = line.row }
     end
-    out[#out + 1] = fit({}, page_w)
+    if h >= 12 then out[#out + 1] = fit({}, page_w) end
     out[#out + 1] = fit(status(list[st.sel], cut, page_w), page_w)
     out[#out + 1] = fit(hint_spans(hints(st, tab, list[st.sel]), page_w), page_w)
     if wide then
@@ -456,10 +437,10 @@ function M.open(want, keep, option)
     end
     hits.side = wide and NAV + 4 or 0
     hits.value = w - 14
-    return bone.ui.box(out, { width = w })
+    return bone.ui.box(out, { title = "Settings", width = w })
   end
 
-  id = bone.ui.popup({ lines = render, on_key = page.on_key, anchor = "chat" })
+  id = bone.ui.popup({ lines = render, on_key = page.on_key, anchor = "screen", screen = true })
   paste_event = bone.on("paste", function(ev)
     if ev.context == "popup" then
       page.paste(ev.text)
@@ -467,7 +448,7 @@ function M.open(want, keep, option)
   end)
   mouse_event = bone.on("mouse", function(ev)
     if ev.popup ~= id or ev.action ~= "down" or ev.button ~= "left" or st.edit or st.ask then return end
-    local hit = hits[ev.popup_row]
+    local hit = hits[ev.popup_row - 1]
     if not hit then return end
     if ev.popup_col <= hits.side then
       if not hit.tab then return end

@@ -80,7 +80,7 @@ end
 
 function M.setting(o)
   local node = {
-    id = o.id, direction = "row", align = "center", gap = 14, min_height = o.desc and 55 or 46, padding = { 8, 10 },
+    id = o.id, direction = "row", align = "center", gap = 14, min_height = o.desc and 57 or 48, padding = { 8, 10 },
     border = { 1, 0, o.last and 1 or 0, 0 }, border_color = M.row_line(), bg = o.on and style.hover() or nil,
     o.icon and require("bone.nodes.icons").node(o.icon, { size = 18, hl = "Dim" }) or o.mark or nil,
     {
@@ -98,7 +98,7 @@ end
 function M.nav(o)
   local muted = (bone.hl.get("Muted") or {}).fg and "Muted" or "Dim"
   return M.press({
-    id = o.id, direction = "row", align = "center", gap = 11, height = 32, shrink = 0, padding = { 0, 10 },
+    id = o.id, direction = "row", align = "center", gap = 11, height = 33, shrink = 0, padding = { 0, 10 },
     radius = style.radius.sm, bg = o.on and "PanelSelected" or nil,
     require("bone.nodes.icons").node(o.icon, { size = 16, hl = o.on and "Primary" or "Dim" }),
     { text = o.label, size = style.size.body + 1, hl = o.on and "Normal" or muted, grow = 1, width = 0,
@@ -107,12 +107,90 @@ function M.nav(o)
   }, o.click, nil, not o.on)
 end
 
+local entry, search, field, hints = M.entry, M.search_box, M.field, M.hints
+
+function M.entry(on, children, click)
+  local row = entry(on, children, click)
+  row.bg, row.radius, row.min_height = on and "PanelSelected" or nil, style.radius.sm, 34
+  row.justify = "center"
+  return row
+end
+
+function M.dialog_head(title, o)
+  o = o or {}
+  if o.close then style.dialog.close = true end
+  local glyph = ({ Catalog = "layers", Help = "question", Subagents = "fork", ["MCP servers"] = "server" })[title]
+  return style.finish({
+    direction = "row", align = "center", height = 46, gap = 10, shrink = 0,
+    padding = { 0, 10 }, margin = { 0, 0, 10, 0 }, border = { 0, 0, 1, 0 }, border_color = "PromptBorder",
+    glyph and require("bone.nodes.icons").node(glyph, { size = 18, hl = "Dim" }) or nil,
+    { text = title, hl = "Normal", medium = true, size = style.size.lead, grow = 1, width = 0,
+      wrap = false, text_overflow = "ellipsis" },
+    o.tabs and M.segmented(o.tabs, o.tab, o.pick, { align_self = "center" }) or nil,
+    o.close and M.press(M.keycap("esc"), o.close) or nil,
+  })
+end
+
+function M.title(text)
+  return M.dialog_head(text)
+end
+
+function M.search_box(query, o)
+  local row = search(query, o)
+  if not o.click and not o.key then
+    row.bg, row.radius, row.height = nil, nil, 40
+    row.border, row.border_color = { 0, 0, 1, 0 }, "PromptBorder"
+    row[2].size = style.size.body + 1
+  end
+  return row
+end
+
+function M.field(label, value, o)
+  local row = field(label, value, o)
+  row.margin = { 0, 0, 6, 0 }
+  row.padding = { 0, style.inset, 0, 0 }
+  row[1].hl = o and o.on and "Primary" or "Muted"
+  row[2].radius = style.radius.sm
+  row[2].border_color = o and o.on and "Primary" or "PromptBorder"
+  return row
+end
+
+function M.hints(text, margin)
+  if style.dialog.close then
+    text = text:gsub(" · esc close$", "")
+  end
+  local row = hints(text, margin)
+  row.gap, row.row_gap = 10, 6
+  return row
+end
+
+function M.footer(node)
+  return { direction = "column", shrink = 0, padding = { 6, 0, 2, 0 }, margin = { 6, 0, 0, 0 },
+    border = { 1, 0, 0, 0 }, border_color = "PromptBorder", node }
+end
+
 local list = M.list
 function M.list(id, items, selected, opts)
+  if id == "catalog" then
+    local room = style.dialog.inner or style.dialog.width
+    for _, item in ipairs(items) do
+      local row = item[1]
+      if row and row[4] and row[3].text then
+        local name, meta = row[2], row[3]
+        name.width = math.min(164, math.floor(room * 0.28))
+        name.text_overflow, name.tooltip = "ellipsis", name.text
+        local version, runs = meta.text:match("^(.-)  ·  (.+)$")
+        if runs and room >= 460 then
+          meta.text, meta.width = version, 62
+          table.insert(row, 4, { text = runs, hl = "Dim", width = 62, size = style.size.small, wrap = false })
+        end
+      end
+    end
+  end
   local node = list(id, items, selected, opts)
   local at = node
   while at and not at.list do at = at[1] end
-  if at and opts then at.scrollbar = opts.scrollbar end
+  if at and opts then at.scrollbar = opts.scrollbar or { width = 4, inset = 1, show = "hover" } end
   return node
 end
 

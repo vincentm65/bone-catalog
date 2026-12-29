@@ -13,7 +13,7 @@ local function slot(name, ctx) return bone.gui.slots.nodes(name, ctx) end
 
 bone.hl.set("WinSeparatorFocus", { link = "Accent", default = true })
 
-M.max_width = 1280
+M.max_width = 800
 M.chat_scrollbar_inset = 14
 
 M.embedded = {}
@@ -463,8 +463,9 @@ function M.column(ctx, opts)
     or math.max(math.min(24, width / 10), (width - M.max_width) / 2)
   local content_width = math.max(0, width - 2 * gutter)
   local scrollbar_inset = content_width >= 240 and M.chat_scrollbar_inset or 0
-  local usable_width = content_width - scrollbar_inset
-  local chat = { grow = 1, direction = "column", padding = { 0, gutter, 0, gutter } }
+  local right = opts.gutter or math.max(0, gutter - scrollbar_inset)
+  local usable_width = math.max(0, width - gutter - right - scrollbar_inset)
+  local chat = { grow = 1, direction = "column", padding = { 0, right, 0, gutter } }
   local new = is_new(session)
   if here then
     if new and not greeted then greeting = greeting % #M.greetings + 1 end
@@ -485,7 +486,7 @@ function M.column(ctx, opts)
     chat[#chat + 1] = jump(gutter)
   end
   local below = {
-    direction = "column", padding = { 0, gutter + scrollbar_inset, 18, gutter }, gap = 4,
+    direction = "column", padding = { 0, right + scrollbar_inset, 18, gutter }, gap = 4,
   }
   if here then
     local docks = M.docked("bottom", { width = usable_width, height = ctx.height, cell = ctx.cell },
@@ -500,7 +501,10 @@ function M.column(ctx, opts)
   else
     below[#below + 1] = input
   end
-  below[#below + 1] = here and tray.node() or nil
+  local tasks = here and tray.node()
+  if tasks then
+    below[#below + 1] = widgets.surface({ padding = { 6, 10 }, radius = 10, tasks })
+  end
   below[#below + 1] = statusbar.node(session, ctx.cell)
   local middle = nil
   if new then

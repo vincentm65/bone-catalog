@@ -65,7 +65,7 @@ function M.select(page)
     for i, m in ipairs(list) do
       local r = m.row or { title = m.text:gsub("^%s+", ""), icon = m.create and opts.row and "plus" or nil }
       if m.section and m.section ~= (list[i - 1] or {}).section then
-        items[#items + 1] = { text = m.section, hl = "Dim", size = style.size.small, padding = { 12, 10, 6, 10 }, wrap = false }
+        items[#items + 1] = { text = m.section, hl = "Dim", size = style.size.small, height = 34, padding = { 11, 10, 5, 10 }, wrap = false }
       end
       local remove = opts.on_delete and not m.create and function() st.armed = nil opts.on_delete(m.item, m.index) end
       local row = choice(r, i == st.sel, function() page.finish(m) end,
@@ -83,6 +83,9 @@ function M.select(page)
       widgets.list("select:" .. page.id, items, selected, { estimate = 34, fit = true, scrollbar = { width = 4, inset = 1, show = "hover" }, footer = footer and hints(footer) or nil }) }
     out.place = { width = place.width or 620, height = place.height or 520, top = place.top or 130, above = place.above,
       shift = place.shift, dim = tall, close = close }
+    if not footer then
+      out.place.rows = { fixed = head.height + 1 + (#pinned > 0 and 11 + 34 * #pinned or 0), height = 34 }
+    end
     if #pinned > 0 then
       local line = rule()
       line.margin = { 5, 4 }
