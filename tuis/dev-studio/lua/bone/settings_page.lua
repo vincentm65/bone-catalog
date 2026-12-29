@@ -109,6 +109,8 @@ local function field_rows(page)
   return rows
 end
 
+local versions = {}
+
 local function manifest_pages(titles, descs)
   local pages = {}
   local dir = bone.config_dir and (bone.config_dir .. "/plugins")
@@ -123,6 +125,7 @@ local function manifest_pages(titles, descs)
           titles[e.name] = require("bone.catalog").label({ name = e.name, title = m.title })
           local d = type(m.description) == "string" and m.description or (type(m.desc) == "string" and m.desc or nil)
           if d and d ~= "" then descs[e.name] = d end
+          versions[e.name] = type(m.version) == "string" and m.version or nil
           if type(m.settings) == "table" and #m.settings > 0 then
             pages[#pages + 1] = { name = e.name, title = titles[e.name], fields = m.settings }
           end
@@ -449,7 +452,7 @@ function M.new(want, opts)
 
   local function leave()
     local spec = st.host
-    st.host, st.page_view, st.detail, st.plugin_open, st.sel_id, st.moved = nil, nil, nil, nil, nil, nil
+    st.host, st.page_view, st.detail, st.plugin_open, st.sel_id, st.moved, st.screen = nil, nil, nil, nil, nil, nil, nil
     if spec then
       spec.redraw = nil
       if spec.leave then spec.leave() end
@@ -486,7 +489,11 @@ function M.new(want, opts)
       spec.redraw = redraw
       local arg = spec.arg or st.arg
       spec.arg, st.arg, st.direct = nil, nil, (arg or "") ~= ""
-      st.focus = spec.enter and spec.enter(arg) or nil
+      if spec.screen and not gui then
+        st.screen = spec.screen(arg)
+      else
+        st.focus = spec.enter and spec.enter(arg) or nil
+      end
     end
   end
 
@@ -512,54 +519,115 @@ function M.new(want, opts)
     } }
   end
 
-  local function host_rows(t)
-    local view = st.host.view(st.query) or {}
-    local out, by, used = {}, {}, {}
-    local fields = field_rows(t.page)
+  local function haystack(r)
+    local parts = {}
+    for _, k in ipairs({ "label", "name", "desc", "model", "url", "path" }) do
+      if type(r[k]) == "string" then parts[#parts + 1] = r[k] end
+    end
+    if r.value ~= nil and type(r.value) ~= "table" and r.type ~= "secret" then parts[#parts + 1] = tostring(r.value) end
+    return table.concat(parts, " "):lower()
+  end
+
+  local function matches(r)
+    local text = haystack(r)
+    for word in st.query:lower():gmatch("%S+") do
+      if not text:find(word, 1, true) then return false end
+    end
+    return true
+  end
+
+  local function own_row(t)
+    for _, p in ipairs(plugin_rows()) do
+      if p.name == t.name then
+        p.id = "plugin"
+        if not gui then p.select = function() st.plugin_open = true end end
+        return p
+      end
+    end
+    return {}
+  end
+
+  local function add_sections(out, sections, pane, t, fields)
+    local by, quiet = {}, nil
     for _, r in ipairs(fields) do
       if r.kind == "field" then by[r.name] = r end
     end
-    local quiet
-    local function put(row, pane)
+    local function put(row)
       row.pane, row.quiet = pane, quiet
       out[#out + 1] = row
     end
-    local function add(sections, pane)
-      for _, s in ipairs(sections or {}) do
-        quiet = s.quiet
-        if s.title then put({ kind = "header", label = s.title, desc = "" }, pane) end
-        if s.text then put({ kind = "header", label = s.text, desc = "", text = true }, pane) end
-        if s.chart then put({ kind = "header", label = "", desc = "", chart = s.chart }, pane) end
-        if s.empty and (s.always or #(s.rows or {}) == 0) then put({ kind = "header", label = s.empty, desc = "", empty = true }, pane) end
-        for _, option in ipairs(s.options or {}) do
-          local name = type(option) == "table" and option[1] or option
-          if by[name] then
-            if type(option) == "table" then
-              by[name].label, by[name].desc = option.title or by[name].label, option.desc or ""
-            end
-            used[name] = true
-            by[name].id = by[name].path
-            put(by[name], pane)
+    local used = {}
+    for _, s in ipairs(sections or {}) do
+      quiet = s.quiet
+      if s.title then put({ kind = "header", label = s.title, desc = "" }) end
+      if s.text then put({ kind = "header", label = s.text, desc = "", text = true }) end
+      if s.chart then put({ kind = "header", label = "", desc = "", chart = s.chart }) end
+      if s.empty and (s.always or #(s.rows or {}) == 0) then put({ kind = "header", label = s.empty, desc = "", empty = true }) end
+      for _, option in ipairs(s.options or {}) do
+        local name = type(option) == "table" and option[1] or option
+        if by[name] then
+          if type(option) == "table" then
+            by[name].label, by[name].desc = option.title or by[name].label, option.desc or ""
           end
-        end
-        for _, item in ipairs(s.rows or {}) do
-          local row = {}
-          if item.plugin then
-            for _, p in ipairs(plugin_rows()) do
-              if p.name == t.name then row = p end
-            end
-            row.id = "plugin"
-          else
-            for k, v in pairs(item) do row[k] = v end
-            row.kind, row.type = "item", item.type or type(item.value)
-            row.id = item.id or item.title
-          end
-          row.label, row.desc = item.model and require("bone.models").pretty(item.model) or item.title, item.desc or ""
-          put(row, pane)
+          used[name] = true
+          by[name].id = by[name].path
+          put(by[name])
         end
       end
+      for _, item in ipairs(s.rows or {}) do
+        local row = {}
+        if item.plugin then
+          row = own_row(t)
+        else
+          for k, v in pairs(item) do row[k] = v end
+          row.kind, row.type = "item", item.type or type(item.value)
+          row.id = item.id or item.title
+        end
+        row.label, row.desc = item.model and require("bone.models").pretty(item.model) or item.title or row.label, item.desc or row.desc or ""
+        put(row)
+      end
     end
-    add(view.sections, "main")
+    return used
+  end
+
+  local function installed_rows()
+    local out, chosen = {}, nil
+    for _, r in ipairs(plugin_rows()) do
+      if matches(r) then
+        out[#out + 1] = r
+        if r.name == st.chosen then chosen = r end
+      end
+    end
+    chosen = chosen or out[1]
+    for _, r in ipairs(out) do
+      r.pane, r.id, r.current = "main", "plugin:" .. r.name, r == chosen
+      r.select = function() st.chosen = r.name end
+    end
+    st.page_view, st.detail, st.lit, st.panes = {}, nil, true, true
+    if not chosen then return out end
+    local t = chosen.page and st.tabs[chosen.page] or { name = chosen.name, title = chosen.label, page = { name = chosen.name, fields = {} } }
+    local fields, options = field_rows(t.page), {}
+    for _, r in ipairs(fields) do options[#options + 1] = r.name end
+    st.detail = plugin_detail(t, fields, {})
+    st.detail.title, st.detail.subtitle = chosen.label, table.concat({ "Plugin", versions[chosen.name], chosen.on and "on" or "off",
+      chosen.core and chosen.tui and "terminal and core" or chosen.core and "core" or "terminal" }, " · ")
+    st.detail.sections[1] = { title = #options > 0 and "Options" or nil, options = options }
+    table.insert(st.detail.sections, 1, { text = chosen.desc ~= "" and chosen.desc or nil, rows = {
+      chosen.kind == "plugin" and { id = "plugin-on", title = "Enabled", value = chosen.on, set = function() toggle_plugin(chosen) end } or nil,
+    } })
+    if chosen.error then table.insert(st.detail.sections, 2, { title = "Problem", text = tostring(chosen.error) }) end
+    add_sections(out, st.detail.sections, "detail", t, fields)
+    return out
+  end
+
+  local function host_rows(t)
+    if st.screen then
+      st.page_view, st.detail, st.lit = {}, nil, true
+      return {}
+    end
+    local view = st.host.view(st.query) or {}
+    local out, fields = {}, field_rows(t.page)
+    local used = add_sections(out, view.sections, "main", t, fields)
     if st.plugin_open then
       for _, r in ipairs(out) do r.current = r.kind == "plugin" end
     end
@@ -567,14 +635,14 @@ function M.new(want, opts)
     st.detail = st.plugin_open and plugin_detail(t, fields, used) or view.detail
     if st.detail then
       if st.detail.model then st.detail.title = require("bone.models").pretty(st.detail.model) end
-      add(st.detail.sections, "detail")
+      add_sections(out, st.detail.sections, "detail", t, fields)
     end
-    st.lit = st.moved or st.detail ~= nil or not view.overview
+    st.lit = not gui or st.moved or st.detail ~= nil or not view.overview
     return out
   end
 
   local function place(list)
-    if not st.host then return list end
+    if not (st.host or st.panes) then return list end
     local here = list[st.sel]
     local want_id = st.focus or st.sel_id
     if st.focus or not st.sel_id or st.sel == st.sel_at and (here or {}).id ~= st.sel_id then
@@ -628,7 +696,8 @@ function M.new(want, opts)
       end
       return out
     elseif t.name == "plugins" then
-      return plugin_rows()
+      if gui then return plugin_rows() end
+      return installed_rows()
     elseif t.name == "tools" then
       return tool_rows()
     elseif t.name == "hooks" then
@@ -639,15 +708,6 @@ function M.new(want, opts)
     return field_rows(t.page)
   end
 
-  local function haystack(r)
-    local parts = {}
-    for _, k in ipairs({ "label", "name", "desc", "model", "url", "path" }) do
-      if type(r[k]) == "string" then parts[#parts + 1] = r[k] end
-    end
-    if r.value ~= nil and type(r.value) ~= "table" and r.type ~= "secret" then parts[#parts + 1] = tostring(r.value) end
-    return table.concat(parts, " "):lower()
-  end
-
   local function rows()
     sync()
     local at = st.tabs[st.tab]
@@ -656,15 +716,12 @@ function M.new(want, opts)
     if st.search_where ~= where then
       st.query, st.search, st.search_where = "", false, where
     end
+    st.panes = false
     local list = all_rows()
-    if st.query == "" or st.host and (st.page_view.search or st.page_view.doc) then return normalized(place(list)) end
+    if st.query == "" or st.panes or st.host and (st.page_view.search or st.page_view.doc) then return normalized(place(list)) end
     local out = {}
     for _, r in ipairs(list) do
-      local text, match = haystack(r), r.kind ~= "new"
-      for word in st.query:lower():gmatch("%S+") do
-        if not text:find(word, 1, true) then match = false break end
-      end
-      if match then out[#out + 1] = r end
+      if r.pane == "detail" or r.kind ~= "new" and matches(r) then out[#out + 1] = r end
     end
     return normalized(out)
   end
@@ -884,6 +941,7 @@ function M.new(want, opts)
       if r.pane == "main" and r.current then st.sel = i end
     end
     if (list[st.sel] or {}).pane ~= "main" then st.sel = seek(list, 1, 1, "main") end
+    if not gui then return end
     if not st.plugin_open and st.page_view.overview and st.detail and st.detail.close then st.detail.close() end
     st.plugin_open = nil
   end
@@ -901,8 +959,8 @@ function M.new(want, opts)
       if row.choices then return save(row, next_choice(row)) end
       if row.set then st.edit = tostring(row.value or "") end
       return
-    elseif st.host and row.kind == "plugin" and not space then
-      st.plugin_open = true
+    elseif (st.host or st.panes) and row.kind == "plugin" and not space then
+      st.plugin_open = st.host and true
       return into_detail()
     end
     if row.kind == "provider" or row.kind == "new" then
@@ -1053,7 +1111,12 @@ function M.new(want, opts)
   local MOVES = { up = -1, k = -1, wheelup = -1, down = 1, j = 1, wheeldown = 1, pageup = -10, pagedown = 10 }
 
   local function host_key(k, list, row)
-    if st.host.on_key and not st.search and st.host.on_key(k, row) then return true end
+    local keys = st.screen or st.host
+    local got = keys and keys.on_key and not st.search and keys.on_key(k, row)
+    if got then
+      if type(got) == "table" then press(got) end
+      return true
+    end
     local doc = st.page_view.doc
     if doc then
       if MOVES[k] then st.scroll = math.max(0, (st.scroll or 0) + MOVES[k] * (k:match("^wheel") and 3 or 1))
@@ -1133,7 +1196,7 @@ function M.new(want, opts)
       return true
     end
     st.note = nil
-    local deep = st.host and (st.page_view.doc or row and row.pane == "detail")
+    local deep = st.host and st.page_view.doc or row and row.pane == "detail"
     if st.search then
       if k == "esc" then
         st.query, st.search, st.sel = "", false, 1
@@ -1155,7 +1218,7 @@ function M.new(want, opts)
       st.query, st.sel = "", 1
       return true
     end
-    if st.host and host_key(k, list, row) then return true end
+    if (st.host or st.panes) and host_key(k, list, row) then return true end
     if st.tab > st.fixed and (k == "esc" or k == "q") then
       local page = st.tab
       st.tab = st.tabs[page].section
@@ -1184,9 +1247,9 @@ function M.new(want, opts)
       local min, max = range_of(row)
       local value = (tonumber(row.value) or 0) + (k == "-" and -1 or 1) * step_of(row)
       save(row, math.max(min, math.min(max, value)))
-    elseif (k == "tab" or k == "right") and not st.prov and st.tab <= st.fixed then
+    elseif gui and (k == "tab" or k == "right") and not st.prov and st.tab <= st.fixed then
       switch_tab(1)
-    elseif (k == "shift+tab" or k == "backtab" or k == "left") and not st.prov and st.tab <= st.fixed then
+    elseif gui and (k == "shift+tab" or k == "backtab" or k == "left") and not st.prov and st.tab <= st.fixed then
       switch_tab(-1)
     elseif k == "enter" then
       activate(row, false)

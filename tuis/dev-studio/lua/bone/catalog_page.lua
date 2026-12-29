@@ -2,10 +2,12 @@ local M = {}
 
 local catalog = require("bone.catalog")
 local plugin_icon = require("bone.plugin_icon")
+local keylabel = require("bone.keylabel")
 local KINDS = { "plugin", "tui" }
 local ORDER = { "update", "available", "installed", "local", "unavailable" }
 local WORKS = { both = "Terminal and desktop", core = "Terminal and desktop", tui = "Terminal", gui = "Desktop" }
 local TRUST = "Its Lua runs with your permissions"
+local STATUS = { update = "Update available", installed = "Installed", ["local"] = "Installed" }
 local model, redraw, picked, loaded_at
 
 local function changed()
@@ -94,6 +96,11 @@ end
 local function side(e)
   local act = button(e)
   local manage = {}
+  local title, desc = "What it can do", TRUST
+  if not keylabel.is_gui() then
+    local can = table.concat(e.capabilities or {}, ", ")
+    if can == "" then title, desc = TRUST, nil else desc = can .. " · " .. TRUST end
+  end
   if e.state == "installed" then
     manage[1] = { id = "reinstall", title = "Reinstall", ask = ("Reinstall %s? %s."):format(catalog.label(e), TRUST),
       press = function() run(e, "enter") end }
@@ -107,10 +114,11 @@ local function side(e)
       { text = e.description },
       { rows = act and { { id = "action", title = act.label, solid = true, ask = act.ask, press = act.press } } or nil },
       { title = "Details", rows = {
+        not keylabel.is_gui() and { id = "status", title = "Status", right = STATUS[e.state] or "Not installed" } or nil,
         { id = act and "works" or "action", title = "Works in", state = works_in(e) },
         { id = "version", title = "Version", right = version(e) },
         e.blocked and { id = "blocked", title = "Not available", desc = e.blocked:sub(1, 1):upper() .. e.blocked:sub(2) }
-          or { id = "trust", title = "What it can do", desc = TRUST },
+          or { id = "trust", title = title, desc = desc },
       } },
       #manage > 0 and { title = "Manage", quiet = true, rows = manage } or nil,
     } }
@@ -122,6 +130,26 @@ local function matches(e, query)
     if not text:find(word, 1, true) then return false end
   end
   return true
+end
+
+local function short(e, row)
+  if keylabel.is_gui() then return row end
+  row.desc, row.icon, row.button, row.state, row.detail = "", nil, nil, nil, true
+  row.right = e.state == "installed" and "Installed" or version(e)
+  row.select = function() picked = e.name end
+  return row
+end
+
+local function listed_pick(by)
+  local first
+  for _, state in ipairs(ORDER) do
+    for _, row in ipairs(by[state] or {}) do
+      local name = row.id:sub(#"entry:" + 1)
+      if name == picked then return name end
+      first = first or name
+    end
+  end
+  return first
 end
 
 local function view(query)
@@ -144,13 +172,19 @@ local function view(query)
   local by, waiting = {}, 0
   for _, e in ipairs(model.rows()) do
     waiting = waiting + (e.state == "update" and 1 or 0)
-    if e.name == picked then out.detail = side(e) end
     if matches(e, query) then
       by[e.state] = by[e.state] or {}
-      table.insert(by[e.state], { id = "entry:" .. e.name, title = catalog.label(e), desc = e.blocked or e.description or "",
+      table.insert(by[e.state], short(e, { id = "entry:" .. e.name, title = catalog.label(e), desc = e.blocked or e.description or "",
         icon = plugin_icon(e.name), right = version(e), button = button(e), state = e.state == "installed" and "Installed" or nil,
-        current = e.name == picked, press = function() return pick(e.name) end })
+        press = function() return pick(e.name) end }))
     end
+  end
+  if not keylabel.is_gui() then picked = listed_pick(by) end
+  for _, e in ipairs(model.rows()) do
+    if e.name == picked then out.detail = side(e) end
+  end
+  for _, rows in pairs(by) do
+    for _, row in ipairs(rows) do row.current = row.id == "entry:" .. tostring(picked) end
   end
   out.sections = {}
   for _, state in ipairs(ORDER) do

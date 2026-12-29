@@ -15,6 +15,11 @@ settings window.
   the chat sidebar, a search, and details in a panel on the right. A button
   shrinks them to a window over the chat. The terminal has the same pages in the
   same groups.
+* In the terminal the panes are the list of pages, the page, and its detail.
+  Up and down (or `j`/`k`) move in the focused one, right or Enter goes in,
+  left goes back. Installed and the Catalog are a list beside its detail.
+  Usage and Context are the full dashboards, with the same keys as their
+  popups except that left returns to the list of pages.
 * `/subagents`, `/mcp`, `/usage`, `/context`, `/catalog` and `/help` open settings
   on their page. The first four show only while their plugin is on; the library
   needs none of them. Other plugins are under Installed.
@@ -62,6 +67,9 @@ end, { desc = "Your notes" })
 * `view` returns `sections`, and if it wants them `detail` (the panel on the
   right), `tabs`, `action`, `search`, `chip` and `hints`. A section has `rows`,
   `options`, a `chart` or `text`.
+* `screen(arg)`, terminal only, replaces the rows with your own drawing: return
+  `lines(ctx)`, `on_key(key)`, `hints()` and optionally `click(row, col)` and
+  `editing()`.
 * `enter(arg)` runs when the page opens, `leave()` when it closes and
   `on_key(key, row)` before the page's own keys.
 * `page:update()` draws it again, `page:active()` tells whether it is showing.

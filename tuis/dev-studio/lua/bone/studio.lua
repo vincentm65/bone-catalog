@@ -15,7 +15,7 @@ function M.hints(text, w)
     parts[#parts + 1] = part
     used = used + width(part) + 3
   end
-  for _, key in ipairs({ "^/", "^type ", "^↑↓", "^a ", "^n clear", "^u ", "^ctrl", "^x ", "^del ", "^space ", "^-/%+ ", "^d ", "^a ", "^r ", "^e ", "^tab " }) do
+  for _, key in ipairs({ "^/", "^type ", "^a ", "^n clear", "^ctrl", "^x ", "^del ", "^space ", "^-/%+ ", "^d ", "^a ", "^r ", "^u ", "^e ", "^tab ", "^↑↓" }) do
     if used <= w + 3 then break end
     for i, part in ipairs(parts) do
       if part:find(key) then
@@ -30,7 +30,7 @@ function M.hints(text, w)
   for i, part in ipairs(parts) do
     local key, rest = part:match("^(%S+)( .+)$")
     if i > 1 then spans[#spans + 1] = { "   " } end
-    spans[#spans + 1] = { key or part, "MdBold" }
+    spans[#spans + 1] = { key or part, "Primary" }
     if rest then spans[#spans + 1] = { rest, "Dim" } end
   end
   return spans
@@ -44,7 +44,7 @@ local function surface()
 end
 
 local function paint(out)
-  local bg = surface()
+  local bg = (bone.hl.get("Normal") or {}).bg
   local seen = {}
   for _, row in ipairs(out) do
     for _, s in ipairs(type(row) == "table" and row or {}) do
@@ -54,7 +54,7 @@ local function paint(out)
         if not seen[name] then
           local hl = bone.hl.get(name) or {}
           seen[name] = name
-          if bg and (not hl.bg or name == "Normal") and not hl.reverse and not name:match("^Studio") then
+          if bg and (not hl.bg or hl.bg == "reset" or name == "Normal") and not hl.reverse and not name:match("^Studio") then
             local group = "Studio" .. name
             local current = bone.hl.get(group) or {}
             if current.bg ~= bg or current.fg ~= hl.fg or current.bold ~= hl.bold then
@@ -158,7 +158,7 @@ local function window(spec)
     if margin then height = height - 2 end
     local lines = draw({ width = margin and math.min(104, ctx.width) or ctx.width, height = height })
     if margin and lines and type(framed[lines]) == "number" and #lines + 2 <= ctx.height then
-      local blank = { { (" "):rep(framed[lines]), "StudioNormal" } }
+      local blank = { { (" "):rep(framed[lines]), "Normal" } }
       table.insert(lines, 1, blank)
       lines[#lines + 1] = blank
       if spec.catalog then spec.catalog.tab_row = 4 end

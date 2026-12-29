@@ -1,7 +1,8 @@
 local M = {}
 
 local width, truncate = bone.text.width, bone.text.truncate
-local WIDE, NAV = 84, 27
+local WIDE, SPLIT_WIDE, NARROW, NAV = 84, 104, 70, 27
+local STEPS = { up = -1, k = -1, wheelup = -1, down = 1, j = 1, wheeldown = 1, pageup = -10, pagedown = 10, home = -math.huge, ["end"] = math.huge }
 
 local settings_page = require("bone.settings_page")
 local charts = require("bone.charts")
@@ -121,7 +122,7 @@ local function value_of(row, st, room)
     return switch(row.on)
   elseif row.kind == "plugin" then
     local out = switch(row.on)
-    if not st.host then out[#out + 1] = { row.page and "  ›" or "   ", "Dim" } end
+    if not (st.host or st.panes) then out[#out + 1] = { row.page and "  ›" or "   ", "Dim" } end
     return out
   elseif row.kind == "item" then
     if row.meter then return meter_spans(row.meter) end
@@ -186,33 +187,25 @@ local function hint_spans(list, w)
   return require("bone.studio").hints(table.concat(parts, " · "), w)
 end
 
-local MOVE, SEARCH, TAB, CLOSE = { "↑↓", "move" }, { "/", "search" }, { "tab", "section" }, { "esc", "close" }
+local MOVE, SEARCH, CLOSE = { "↑↓", "move" }, { "/", "search" }, { "esc", "close" }
 local HINTS = {
-  providers = { MOVE, SEARCH, { "enter", "use" }, { "e", "edit" }, { "a", "add" }, { "d", "delete" }, TAB, CLOSE },
-  plugins = { MOVE, SEARCH, { "enter", "settings" }, { "space", "on/off" }, TAB, CLOSE },
-  tools = { MOVE, SEARCH, { "space", "on/off" }, TAB, CLOSE },
-  hooks = { MOVE, SEARCH, TAB, CLOSE },
-  general = { MOVE, SEARCH, { "enter", "change" }, { "r", "reset" }, TAB, CLOSE },
+  providers = { MOVE, SEARCH, { "enter", "use" }, { "e", "edit" }, { "a", "add" }, { "d", "delete" } },
+  plugins = { MOVE, SEARCH, { "enter", "settings" }, { "space", "on/off" } },
+  tools = { MOVE, SEARCH, { "space", "on/off" } },
+  hooks = { MOVE, SEARCH },
+  general = { MOVE, SEARCH, { "enter", "change" }, { "r", "reset" } },
 }
 
-local function hints(st, tab, row)
-  if st.ask and st.ask.enter then
-    return st.ask.one_line and {} or { { "enter", st.ask.enter }, { "esc", "cancel" } }
-  elseif st.ask then
-    return { { "y", "yes" }, { "n/esc", "no" } }
-  elseif st.search then
-    return { MOVE, { "enter", "choose" }, { "esc", "clear" } }
-  elseif st.edit then
-    if row and row.multiline then return { { "enter", "new line" }, { "ctrl+s", "save" }, { "esc", "cancel" } } end
-    return { { "enter", "save" }, { "esc", "cancel" } }
-  end
-  if st.host then
-    local view, out, deep = st.page_view or {}, { MOVE }, row and row.pane == "detail"
-    if view.doc then return { { "↑↓", "scroll" }, { "esc", "back" } } end
+local function page_hints(st, tab, row)
+  if st.screen then
+    return { { "↑↓", "scroll" }, unpack(st.screen.hints()) }
+  elseif st.host then
+    local view, out = st.page_view or {}, { MOVE }
+    if view.doc then return { { "↑↓", "scroll" } } end
     if view.search then out[#out + 1] = SEARCH end
     for _, hint in ipairs(view.hints or {}) do out[#out + 1] = hint end
     if row and (row.press or row.detail or row.set or row.path or row.kind == "plugin") then
-      out[#out + 1] = { "enter", (row.detail or row.set or row.path) and "edit" or "open" }
+      out[#out + 1] = { "enter", (row.set or row.path) and "edit" or "open" }
     end
     if row and (type(row.value) == "boolean" or row.kind == "plugin") then out[#out + 1] = { "space", "on/off" } end
     if row and row.clear and (row.value or "") ~= "" then out[#out + 1] = { "x", "default" } end
@@ -221,17 +214,37 @@ local function hints(st, tab, row)
       if r.key and r.hint then out[#out + 1] = { r.key, r.hint } end
     end
     if row and (row.type == "integer" or row.type == "number") then out[#out + 1] = { "-/+", "step" } end
-    out[#out + 1] = TAB
-    out[#out + 1] = deep and { "esc", "back" } or CLOSE
     return out
   end
   local out = { unpack(HINTS[tab.name] or {}) }
   if tab.page or st.prov then
-    out = { MOVE, SEARCH, { "enter", "change" }, { "r", st.prov and "reset to core.lua" or "reset" }, { "esc", "back" } }
+    out = { MOVE, SEARCH, { "enter", "change" }, { "r", st.prov and "reset to core.lua" or "reset" } }
   end
   if row and row.kind ~= "pfield" and (row.type == "integer" or row.type == "number") then
     table.insert(out, math.min(4, #out), { "-/+", "step" })
   end
+  return out
+end
+
+local function hints(st, tab, row, nested, direct)
+  if st.ask and st.ask.enter then
+    return st.ask.one_line and {} or { { "enter", st.ask.enter }, { "esc", "cancel" } }
+  elseif st.ask then
+    return { { "y", "yes" }, { "n/esc", "no" } }
+  elseif st.screen and st.screen.editing and st.screen.editing() then
+    return {}
+  elseif st.search then
+    return { MOVE, { "enter", "choose" }, { "esc", "clear" } }
+  elseif st.edit then
+    if row and row.multiline then return { { "enter", "new line" }, { "ctrl+s", "save" }, { "esc", "cancel" } } end
+    return { { "enter", "save" }, { "esc", "cancel" } }
+  elseif st.side then
+    return { MOVE, { "→/enter", "open" }, SEARCH, CLOSE }
+  end
+  local out = page_hints(st, tab, row)
+  table.insert(out, 1, { "←", nested and "back" or "menu" })
+  if st.detail and (st.host or st.panes) and row and row.pane ~= "detail" then table.insert(out, 2, { "→", "details" }) end
+  out[#out + 1] = st.query ~= "" and not nested and { "esc", "clear" } or (nested or not direct) and { "esc", "back" } or CLOSE
   return out
 end
 
@@ -266,7 +279,8 @@ function M.open(want, keep, option, arg)
   end
   local id, paste_event, mouse_event
   local hits, level = {}, 1
-  local page, st, rows, go
+  local page, st, rows, go, nested
+  local direct = (want or "") ~= ""
   local wanted = want ~= "" and want or settings_page.last_tab or "appearance"
   local function close()
     for _, event in ipairs({ paste_event, mouse_event }) do bone.off(event) end
@@ -337,6 +351,13 @@ function M.open(want, keep, option, arg)
     end
   end
 
+  st.side = not direct
+
+  function nested(list)
+    return st.prov ~= nil or st.host and st.page_view.doc ~= nil or (list[st.sel] or {}).pane == "detail"
+      or not st.host and st.installed and st.tab > st.fixed
+  end
+
   local function search_line(placeholder)
     if st.search or st.query ~= "" then
       return { { "/ ", "Primary" }, { st.query, "Normal" }, { st.search and "▏" or "", "Primary" } }
@@ -354,8 +375,11 @@ function M.open(want, keep, option, arg)
           local it = group[i]
           if not it.tab or tab_index(it.tab) then
             local on, badge = it.id == st.view, it.badge and it.badge()
-            local line = ends({ { on and "› " or "  ", "Primary" }, { it.label, on and "MdBold" or "Dim" } },
+            local line = ends({ { on and "› " or "  ", st.side and "Primary" or "Dim" }, { it.label, on and "MdBold" or "Dim" } },
               badge and { { tostring(badge) .. " ", "Primary" } } or {}, NAV)
+            if on and st.side then
+              for _, span in ipairs(line) do span[2] = selected_hl(span[2]) end
+            end
             line.nav = it.id
             out[#out + 1] = line
             if on then at = #out end
@@ -373,29 +397,22 @@ function M.open(want, keep, option, arg)
     return cut
   end
 
-  local function draw_tabs(w)
-    local all, at = items(), 1
-    for i, it in ipairs(all) do if it.id == st.view then at = i end end
-    local first, last, used = at, at, width(all[at].label)
-    while true do
-      local after, before = all[last + 1], all[first - 1]
-      if after and used + 3 + width(after.label) <= w then
-        last, used = last + 1, used + 3 + width(after.label)
-      elseif before and used + 3 + width(before.label) <= w then
-        first, used = first - 1, used + 3 + width(before.label)
-      else
-        break
-      end
-    end
-    local line = {}
-    for i = first, last do line[#line + 1] = { all[i].label .. (i < last and "   " or ""), i == at and "Primary" or "Dim" } end
-    return { line }
+  local function lead_of(r, i)
+    if i == st.sel and not st.side and (st.lit or not st.host) then return { "› ", "Primary" }, true end
+    local elsewhere = st.side or (st.list[st.sel] or {}).pane == "detail"
+    local current = st.side and i == st.sel or r.current and (elsewhere or r.kind ~= "item")
+    return { current and "› " or "  ", "Dim" }, false
   end
 
-  local function draw_item(r, i, w, column)
-    local on = i == st.sel and st.lit
-    local lead = { (on or r.current and st.list[st.sel].pane == "detail") and "› " or "  ", "Primary" }
-    local label = { r.label, r.danger and "ErrorMsg" or "Normal" }
+  local function beside(left, right, w)
+    if #right < 2 or spans_width(right) <= 4 or spans_width(left) + spans_width(right) <= w then return { ends(left, right, w) } end
+    table.insert(right, 1, { "  ", "Normal" })
+    return { fit(left, w), fit(right, w) }
+  end
+
+  local function draw_item(r, i, w, column, wrap)
+    local lead, on = lead_of(r, i)
+    local label = { r.label, r.danger and "ErrorMsg" or r.solid and "Primary" or "Normal" }
     local aside = r.icon or r.term or r.keys
     if (aside or r.field or on and st.edit) and not r.meter then label[1] = label[1] .. (" "):rep(math.max(2, column - width(r.label))) end
     local left, right = { lead, label }, {}
@@ -408,47 +425,33 @@ function M.open(want, keep, option, arg)
       local value = tostring(r.value or ""):gsub("%s*\n%s*", " ")
       left[#left + 1] = { value ~= "" and value or (r.empty or "None"):sub(1, 1):lower() .. (r.empty or "None"):sub(2), value ~= "" and "Normal" or "Dim" }
     else
-      if aside and not r.meter then left[#left + 1] = { r.desc, r.bad and "ErrorMsg" or on and "Normal" or "Dim" } end
+      if aside and not r.meter and (wrap ~= false or width(label[1]) + width(r.desc) + spans_width(value_of(r, st, w)) + 3 <= w) then left[#left + 1] = { r.desc, r.bad and "ErrorMsg" or on and "Normal" or "Dim" } end
       if r.meter then table.insert(left, 2, { "■ ", charts.hl(r.meter.color) }) end
       right = r.icon and r.detail and r.value == nil and not r.button and not r.right and {} or value_of(r, st, w - width(label[1]) - 5)
+      wrap = wrap and not aside and #right == 0 and width(label[1]) + width(r.desc) + 5 > w
       if #right > 0 then table.insert(right, 1, { "  ", "Normal" })
-      elseif not aside and r.desc ~= "" then
+      elseif not aside and not wrap and r.desc ~= "" then
         right[1] = { truncate(r.desc, math.max(1, w - width(label[1]) - 5)), r.bad and "ErrorMsg" or "Dim" }
       end
       right[#right + 1] = { " ", "Normal" }
     end
-    local line = ends(left, right, w)
+    local out = beside(left, right, w)
     if on then
-      for _, s in ipairs(line) do s[2] = selected_hl(s[2]) end
-    end
-    return { line }, not r.field and r.desc ~= "" and (not aside or width(label[1]) + width(r.desc) + spans_width(right) + 2 > w)
-  end
-
-  local function ordered(list)
-    local out, detail, current, deep = {}, {}, nil, (list[st.sel] or {}).pane == "detail"
-    for i, r in ipairs(list) do
-      if r.pane == "detail" then
-        if not r.quiet or deep then detail[#detail + 1] = i end
-      else
-        out[#out + 1] = i
-        if r.current then current = #out end
+      for _, line in ipairs(out) do
+        for _, s in ipairs(line) do s[2] = selected_hl(s[2]) end
       end
     end
-    if #detail == 0 then return out end
-    local at = (current or #out) + 1
-    while out[at] and list[out[at]].kind ~= "header" do at = at + 1 end
-    local title, first = st.detail.title .. (st.detail.subtitle and st.detail.note and " · " .. st.detail.note or ""), list[detail[1]]
-    if first.kind == "header" and not first.empty and not first.text and first.label ~= "" then
-      title = title .. " · " .. first.label
-      table.remove(detail, 1)
+    if wrap == true and r.desc ~= "" then
+      for _, more in ipairs(bone.text.wrap({ { r.desc, r.bad and "ErrorMsg" or "Dim" } }, math.max(1, w - 4))) do
+        table.insert(more, 1, { "  ", "Dim" })
+        out[#out + 1] = more
+      end
     end
-    table.insert(out, at, title)
-    for n, i in ipairs(detail) do table.insert(out, at + n, i) end
-    return out
+    return out, not r.field and r.desc ~= "" and (not aside or width(label[1]) + width(r.desc) + spans_width(right) + 2 > w)
   end
 
   local function draw_row(r, i, w)
-    local on = i == st.sel
+    local lead, on = lead_of(r, i)
     local label = label_of(r)
     local room = w - width(label) - 5
     local right
@@ -460,15 +463,16 @@ function M.open(want, keep, option, arg)
       right = value_of(r, st, room)
     end
     local note, note_hl = note_of(r)
-    local left = { { (on or st.host and r.current) and "› " or "  ", "Primary" }, { label, "Normal" } }
+    local left = { lead, { label, "Normal" } }
     right[#right + 1] = { " ", "Normal" }
-    local out, short = {}, false
+    local out, short = beside(left, right, w), false
     if level == 1 then
       short = note ~= ""
-      out[1] = ends(left, right, w)
     else
-      out[1] = ends(left, right, w)
-      if note ~= "" then out[2] = fit({ { "  " .. truncate(note, w - 4), note_hl } }, w) end
+      for _, more in ipairs(note ~= "" and bone.text.wrap({ { note, note_hl } }, math.max(1, w - 4)) or {}) do
+        table.insert(more, 1, { "  ", "Dim" })
+        out[#out + 1] = fit(more, w)
+      end
     end
     if on then
       for _, line in ipairs(out) do
@@ -482,27 +486,23 @@ function M.open(want, keep, option, arg)
     if r.kind == "option" and st.tab == 1 then return GROUPS[math.floor(r.group / 100)][1] end
   end
 
-  local function draw_list(list, w, room)
-    local order, columns = {}, { main = 0, detail = 0 }
-    if st.host then
-      order = ordered(list)
-      for _, r in ipairs(list) do
-        if r.icon or r.field or r.term or r.keys then
-          columns[r.pane] = math.max(columns[r.pane], math.min(width(r.label) + (r.field and 3 or 4), math.floor(w * 0.4)))
-        end
+  local function draw_list(order, list, w, room, detail)
+    local columns = 0
+    for _, i in ipairs(order) do
+      local r = list[i]
+      if st.host and r and (r.icon or r.field or r.term or r.keys) then
+        columns = math.max(columns, math.min(width(r.label) + (r.field and 3 or 4), math.floor(w * 0.4)))
       end
-    else
-      for i in ipairs(list) do order[i] = i end
     end
     local function build()
-      local lines, first, last, cut = {}, nil, nil, false
+      local lines, first, last, mark, cut = {}, nil, nil, nil, false
       local before
       for _, i in ipairs(order) do
-        local r = type(i) == "string" and { kind = "header", label = i } or list[i]
+        local r = type(i) == "table" and i or list[i]
         local heading = r.kind == "header" and not r.chart and not r.empty and not r.text and r.label or heading_of(r)
         if heading and heading ~= before then
           if #lines > 0 and #lines[#lines] > 0 then lines[#lines + 1] = {} end
-          lines[#lines + 1] = { { heading, "Primary" } }
+          lines[#lines + 1] = { { truncate(heading, w), "Primary" } }
         end
         before = heading or before
         if r.chart then
@@ -516,20 +516,21 @@ function M.open(want, keep, option, arg)
           lines[#lines + 1] = { { "  " .. truncate(r.label, w - 2), "Dim" } }
         elseif r.kind ~= "header" then
           local drawn, short
-          if r.kind == "item" then drawn, short = draw_item(r, i, w, columns[r.pane]) else drawn, short = draw_row(r, i, w) end
-          if i == st.sel then first, last, cut = #lines + 1, #lines + #drawn, short and (not st.host or st.lit) end
+          if r.kind == "item" then drawn, short = draw_item(r, i, w, columns, detail) else drawn, short = draw_row(r, i, w) end
+          if i == st.sel then first, last, cut = #lines + 1, #lines + #drawn, short and detail == nil and (not st.host or st.lit) end
+          if r.current then mark = #lines + 1 end
           for _, line in ipairs(drawn) do
-            line.item, line.row = i, i
+            line.row = i
             lines[#lines + 1] = line
           end
           if level == 3 and i < #list then lines[#lines + 1] = {} end
         end
       end
-      return lines, first or 1, last or 1, cut
+      return lines, first or mark or 1, last or mark or 1, cut
     end
     local lines, first, last, cut
-    if st.host then
-      level = 1
+    if detail ~= nil or st.host then
+      level = detail and 2 or 1
       lines, first, last, cut = build()
     elseif st.query == "" then
       level = 4
@@ -552,6 +553,29 @@ function M.open(want, keep, option, arg)
       end
     end
     return out, #lines > room and from and ("%d–%d of %d"):format(from, to, #list) or "", cut
+  end
+
+  local function draw_split(list, w, room)
+    local lw = math.max(22, math.min(34, math.floor(w * 0.4)))
+    local rw = w - lw - 3
+    local main, detail = {}, { { kind = "header", label = st.detail.title or "" } }
+    local about = table.concat({ st.detail.subtitle, st.detail.note }, " · ")
+    if about ~= "" then detail[2] = { kind = "header", label = about, text = true } end
+    for i, r in ipairs(list) do
+      local column = r.pane == "detail" and detail or main
+      column[#column + 1] = i
+    end
+    local left = #main > 0 and draw_list(main, list, lw, room, false) or { { { st.query ~= "" and "  No matches" or "  Nothing here", "Dim" } } }
+    local right = draw_list(detail, list, rw, room, true)
+    local out = {}
+    for n = 1, room do
+      local line = fit(left[n] or {}, lw)
+      line[#line + 1] = { " │ ", "PopupBorder" }
+      for _, span in ipairs(fit(right[n] or {}, rw)) do line[#line + 1] = span end
+      line.row, line.detail = left[n] and left[n].row, right[n] and right[n].row
+      out[n] = line
+    end
+    return out, lw
   end
 
   local read
@@ -589,62 +613,75 @@ function M.open(want, keep, option, arg)
     local w = math.max(ctx.width, 12)
     local h = math.max(ctx.height or 24, 7) - 2
     local inner = w - 4
-    local wide = w >= WIDE and h >= 12
-    local page_w = wide and inner - NAV - 3 or inner
     local list = rows()
     st.sel = math.max(1, math.min(st.sel, math.max(#list, 1)))
     st.list = list
     local tab, here, view = st.tabs[st.tab], current_item(), st.host and st.page_view or {}
+    local split = st.detail ~= nil and (st.host or st.panes) and not view.doc
+    local wide = w >= (split and SPLIT_WIDE or WIDE) or st.side and w >= NARROW
+    if st.screen and not st.side then wide = inner - NAV - 3 >= 112 end
+    local page_w = wide and inner - NAV - 3 or inner
 
     local out = {}
-    local head = {}
-    local sub = view.doc and view.doc.title or st.installed and tab.page and tab.title or st.prov and (st.prov.new and "New provider" or require("bone.models").title(st.prov.name))
-    if sub then
-      head[1] = { here.label .. " › ", "Dim" }
-    end
-    head[#head + 1] = { sub or view.title or here.label, "MdBold" }
-    local about = not sub and (view.subtitle or here.desc) or sub and tab.page and type(tab.page.desc) == "string" and tab.page.desc or ""
-    local choice = {}
-    for i, name in ipairs(view.tabs and view.tabs.items or {}) do
-      choice[#choice + 1] = { " " .. name .. " ", i == view.tabs.on and "Selection" or "Dim" }
-    end
-    if not wide and h >= 12 then
-      out = draw_tabs(inner)
-      for i, line in ipairs(out) do out[i] = fit(line, inner) end
-    end
-    local head_at = #out + 1
-    out[head_at] = {}
-    if about ~= "" and h >= 14 then
-      if view.chip and width(about) + 2 + width(view.chip) > page_w then out[#out + 1] = fit({ { view.chip, "Normal" } }, page_w)
-      else out[#out + 1] = ends({ { about, "Dim" } }, view.chip and { { view.chip, "Normal" } } or {}, page_w) end
-    end
-    if h >= 12 or st.search or st.query ~= "" then
-      out[#out + 1] = fit((view.search or not wide and (st.search or st.query ~= "")) and search_line(view.search) or {}, page_w)
-      if view.search and h >= 20 then out[#out + 1] = fit({}, page_w) end
-    end
-
-    local room = math.max(1, h - #out - (h >= 12 and 3 or 2))
-    local body, count, cut
-    if view.doc then
-      body, count = draw_doc(view.doc, page_w, room)
-    elseif tab.name == "providers" and not st.providers then
-      body = { { { "  Loading…", "Dim" } } }
-    elseif #list == 0 then
-      body = { { { st.query ~= "" and "  No matches" or tab.name == "plugins" and "  No plugins in ~/.bone/plugins" or "  Nothing to set here", "Dim" } } }
-    else
-      body, count, cut = draw_list(list, page_w, room)
-    end
-    out[head_at] = ends(head, #choice > 0 and choice or { { count or "", "Dim" } }, page_w)
     hits = {}
-    for i = 1, room do
-      local line = body[i] or {}
-      out[#out + 1] = fit(line, page_w)
-      hits[#out + 1] = { row = line.row }
+    if st.screen then
+      for _, line in ipairs(st.screen.lines({ width = page_w, height = h - 2 })) do
+        out[#out + 1] = line[1] and line[1].fill and { { line[1].fill:rep(page_w), line[1].hl } } or fit(line, page_w)
+      end
+      out[#out + 1] = fit(status(nil, false, page_w), page_w)
+      out[#out + 1] = fit(hint_spans(hints(st, tab, nil, false, direct), page_w), page_w)
+    else
+      local head = {}
+      local sub = view.doc and view.doc.title or st.installed and tab.page and tab.title or st.prov and (st.prov.new and "New provider" or require("bone.models").title(st.prov.name))
+      if sub then
+        head[1] = { here.label .. " › ", "Dim" }
+      end
+      head[#head + 1] = { sub or view.title or here.label, "MdBold" }
+      local about = not sub and (view.subtitle or here.desc) or sub and tab.page and type(tab.page.desc) == "string" and tab.page.desc or ""
+      local choice = {}
+      for i, name in ipairs(view.tabs and view.tabs.items or {}) do
+        choice[#choice + 1] = { " " .. name .. " ", i == view.tabs.on and "Selection" or "Dim" }
+      end
+      local head_at = #out + 1
+      out[head_at] = {}
+      if about ~= "" and h >= 14 then
+        if view.chip and width(about) + 2 + width(view.chip) > page_w then out[#out + 1] = fit({ { view.chip, "Normal" } }, page_w)
+        else out[#out + 1] = ends({ { about, "Dim" } }, view.chip and { { view.chip, "Normal" } } or {}, page_w) end
+      end
+      if h >= 12 or st.search or st.query ~= "" then
+        out[#out + 1] = fit((view.search or not wide and (st.search or st.query ~= "")) and search_line(view.search) or {}, page_w)
+        if view.search and h >= 20 then out[#out + 1] = fit({}, page_w) end
+      end
+
+      local room = math.max(1, h - #out - (h >= 12 and 3 or 2))
+      local body, count, cut, list_w
+      if split then
+        body, list_w = draw_split(list, page_w, room)
+      elseif view.doc then
+        body, count = draw_doc(view.doc, page_w, room)
+      elseif tab.name == "providers" and not st.providers then
+        body = { { { "  Loading…", "Dim" } } }
+      elseif #list == 0 then
+        body = { { { st.query ~= "" and "  No matches" or tab.name == "plugins" and "  No plugins in ~/.bone/plugins" or "  Nothing to set here", "Dim" } } }
+      else
+        local order = {}
+        for i in ipairs(list) do order[i] = i end
+        body, count, cut = draw_list(order, list, page_w, room)
+      end
+      out[head_at] = ends(head, #choice > 0 and choice or { { count or "", "Dim" } }, page_w)
+      for i = 1, room do
+        local line = body[i] or {}
+        out[#out + 1] = fit(line, page_w)
+        hits[#out + 1] = { row = line.row, detail = line.detail }
+      end
+      if h >= 12 then out[#out + 1] = fit({}, page_w) end
+      out[#out + 1] = fit(status(list[st.sel], cut, page_w), page_w)
+      out[#out + 1] = fit(hint_spans(hints(st, tab, list[st.sel], nested(list), direct), page_w), page_w)
     end
-    if h >= 12 then out[#out + 1] = fit({}, page_w) end
-    out[#out + 1] = fit(status(list[st.sel], cut, page_w), page_w)
-    out[#out + 1] = fit(hint_spans(hints(st, tab, list[st.sel]), page_w), page_w)
-    if wide then
+    if st.side and not wide then
+      local nav = draw_nav(#out - 1)
+      for i = 1, #out - 1 do out[i], hits[i + 1] = fit(nav[i] or {}, inner), { nav = nav[i] and nav[i].nav } end
+    elseif wide then
       local nav = draw_nav(#out)
       for i, line in ipairs(out) do
         local side = nav[i] or {}
@@ -656,25 +693,65 @@ function M.open(want, keep, option, arg)
         hits[i + 1].nav = side.nav
       end
     end
-    hits.side = wide and NAV + 4 or 0
-    hits.value = w - 14
+    hits.side = wide and NAV + 4 or st.side and w or 0
+    hits.split = list_w and (wide and NAV + 3 or 0) + list_w + 3
+    hits.value = hits.split and hits.split - 8 or w - 14
     return bone.ui.box(out, { title = "Settings", width = w })
   end
 
-  local function on_key(k)
-    if st.edit or st.ask or st.search or st.prov then return page.on_key(k) end
-    if st.host and st.host.on_key and st.host.on_key(k) then return true end
-    local by = (k == "tab" or k == "right") and 1 or (k == "shift+tab" or k == "backtab" or k == "left") and -1
-    if by then
-      local all, at = items(), 1
-      for i, it in ipairs(all) do if it.id == st.view then at = i end end
-      go(all[(at - 1 + by) % #all + 1].id)
-      return true
-    elseif (k == "esc" or k == "q") and st.query == "" and not st.host and not (st.installed and st.tab > st.fixed) then
+  local function to_side()
+    st.side, direct = true, false
+  end
+
+  local function step_in()
+    local row = rows()[st.sel]
+    if not (st.detail and (st.host or st.panes)) or (row or {}).pane == "detail" then return false end
+    local was = st.sel
+    page.into_detail()
+    return st.sel ~= was
+  end
+
+  local function step_back()
+    if nested(rows()) then page.on_key("esc") else to_side() end
+  end
+
+  local function side_key(k)
+    local all, at = items(), 1
+    for i, it in ipairs(all) do if it.id == st.view then at = i end end
+    if STEPS[k] then
+      local to = math.max(1, math.min(#all, at + STEPS[k]))
+      if to ~= at then go(all[to].id) end
+    elseif k == "right" or k == "enter" or k == "tab" then
+      st.side = false
+    elseif k == "/" then
+      st.side = false
+      return page.on_key(k)
+    elseif k == "esc" or k == "q" or k == "ctrl+c" then
       close()
-      return true
     end
-    return page.on_key(k)
+    return true
+  end
+
+  local function on_key(k)
+    if st.edit or st.ask or st.search then return page.on_key(k) end
+    if st.side then return side_key(k) end
+    if st.screen and (st.screen.editing and st.screen.editing() or k ~= "left" and k ~= "right" and k ~= "esc" and k ~= "q") then
+      return page.on_key(k)
+    end
+    if k == "left" or k == "shift+tab" or k == "backtab" then
+      step_back()
+    elseif k == "right" then
+      step_in()
+    elseif st.host and st.host.on_key and st.host.on_key(k) then
+      return true
+    elseif k == "tab" then
+      if not step_in() then to_side() end
+    elseif (k == "esc" or k == "q") and st.query == "" and not nested(rows()) then
+      if k == "esc" and not direct then to_side() else close() end
+    else
+      return page.on_key(k)
+    end
+    return true
   end
 
   id = bone.ui.popup({ lines = render, on_key = on_key, anchor = "screen", screen = true })
@@ -682,6 +759,7 @@ function M.open(want, keep, option, arg)
     for _, it in ipairs(items()) do
       if it.id == to then
         go(to, with)
+        st.side, direct = false, true
         bone.ui.update(id, {})
         return true
       end
@@ -694,16 +772,21 @@ function M.open(want, keep, option, arg)
   end)
   mouse_event = bone.on("mouse", function(ev)
     if ev.popup ~= id or ev.action ~= "down" or ev.button ~= "left" or st.edit or st.ask then return end
-    local hit = hits[ev.popup_row - 1]
+    local hit = hits[ev.popup_row - 1] or st.screen and {}
     if not hit then return end
     if ev.popup_col <= hits.side then
       if not hit.nav then return end
       go(hit.nav)
+      to_side()
+    elseif st.screen then
+      st.side = false
+      if st.screen.click then st.screen.click(ev.popup_row - 2, ev.popup_col - 2 - (hits.side > 0 and NAV + 3 or 0)) end
     else
-      if not hit.row then return end
-      local again = st.sel == hit.row
-      st.sel, st.note = hit.row, nil
-      local row = rows()[hit.row]
+      local at = hits.split and ev.popup_col > hits.split and "detail" or "row"
+      if not hit[at] then return end
+      local again = st.sel == hit[at] and not st.side
+      st.side, st.sel, st.note = false, hit[at], nil
+      local row = rows()[hit[at]]
       local switched = row.kind == "tool" or row.kind == "plugin" and ev.popup_col >= hits.value
       if row.select and not again then row.select()
       elseif row.kind ~= "provider" and row.kind ~= "paction" or again then page.activate(row, switched) end

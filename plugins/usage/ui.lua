@@ -894,16 +894,9 @@ local function fetch(st, redraw, refresh)
   end
 end
 
-local function open(period, custom)
+local function dashboard(period, custom, redraw, close)
   setup_colors()
   local st = { period = period, custom = custom, scroll = 0, gen = 0, filters = {} }
-  local id
-
-  local function redraw()
-    if id then
-      bone.ui.update(id, {})
-    end
-  end
 
   -- The desktop app scrolls the page itself (the wheel, the scrollbar), in
   -- pixels: the keys move it from where it is. The terminal counts rows.
@@ -1001,7 +994,8 @@ local function open(period, custom)
   local function render(ctx)
     local w, h = math.max(ctx.width, 40), math.max(ctx.height, 12)
     local out = header(w)
-    local view_h = h - #out - 2
+    local foot = close or st.input or st.note
+    local view_h = h - #out - (foot and 2 or 0)
     local lines
     if st.err then
       lines = { { { "  error: " .. st.err, "ErrorMsg" } } }
@@ -1048,7 +1042,7 @@ local function open(period, custom)
     for i = st.scroll + 1, st.scroll + view_h do
       out[#out + 1] = lines[i] or {}
     end
-    for _, l in ipairs(footer(w)) do
+    for _, l in ipairs(foot and footer(w) or {}) do
       out[#out + 1] = l
     end
     -- Highlight overlapping spans without changing the cached page.
@@ -1127,7 +1121,8 @@ local function open(period, custom)
       end
     end
     if k == "esc" or k == "q" or k == "ctrl+c" then
-      bone.ui.close(id)
+      if not close then return false end
+      close()
     elseif k == "tab" or k == "shift+tab" then
       local targets, idx = st.targets or {}, 0
       for i, v in ipairs(targets) do if st.focus and v.key == st.focus.key then idx = i end end
@@ -1170,10 +1165,27 @@ local function open(period, custom)
     return true
   end
 
+  local function click(row, col)
+    for _, v in ipairs((st.visible or {})[row] or {}) do
+      if col >= v.x and col <= v.last then activate(v.action); break end
+    end
+  end
+
+  return { st = st, render = render, on_key = on_key, click = click, load = load, activate = activate,
+    scroll = scroll, desktop = desktop }
+end
+
+local function open(period, custom)
+  local id
+  local board = dashboard(period, custom, function()
+    if id then bone.ui.update(id, {}) end
+  end, function() bone.ui.close(id) end)
+  local st, load, activate, scroll, desktop = board.st, board.load, board.activate, board.scroll, board.desktop
+
   load()
   id = bone.ui.popup({
-    lines = render,
-    on_key = on_key,
+    lines = board.render,
+    on_key = board.on_key,
     anchor = "screen",
     row = 0,
     col = 0,
@@ -1201,13 +1213,11 @@ local function open(period, custom)
     if desktop() then return end
     if ev.action == "wheel" then
       scroll(ev.button == "up" and -3 or 3)
-      redraw()
+      bone.ui.update(id, {})
       return true
     end
     if ev.button == "left" and ev.action == "down" then
-      for _, v in ipairs((st.visible or {})[ev.popup_row] or {}) do
-        if ev.popup_col >= v.x and ev.popup_col <= v.last then activate(v.action); break end
-      end
+      board.click(ev.popup_row, ev.popup_col)
     end
     return true
   end)
@@ -1465,6 +1475,18 @@ if bone.ui.page then
       reload()
     end,
     leave = function() ps.gen = ps.gen + 1 end,
+    screen = function(arg)
+      local board = dashboard(arg and arg.period or "week", arg and arg.custom, function() page:update() end)
+      ps = board.st
+      board.load()
+      return { lines = board.render, on_key = board.on_key, click = board.click,
+        editing = function() return ps.input ~= nil end,
+        hints = function()
+          local out = { { "tab/enter", "filter" }, { "1-5", "period" }, { "t", "dates" }, { "r", "refresh" } }
+          if ps.custom or next(ps.filters) then table.insert(out, 1, { "c", "clear" }) end
+          return out
+        end }
+    end,
     on_key = function(k)
       if k:match("^[1-5]$") then show_period(PERIODS[tonumber(k)])
       elseif k == "c" then clear()

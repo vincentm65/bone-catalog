@@ -61,9 +61,12 @@ def play(u):
         ("context", "Largest messages"),
         ("catalog", "Search the catalog"),
     ]:
+        # In the terminal the two dashboards take the whole width.
+        full = u.front == "tui" and command in ("usage", "context")
+        page = "← menu" if full else "Models and providers"
         u.type("/" + command)
-        u.wait("Models and providers")
-        u.wait(text)
+        u.wait(page)
+        u.wait("Context window" if full and command == "context" else text)
         u.snap(command)
         if command == "subagents reviewer":
             u.keys("n")
@@ -76,6 +79,45 @@ def play(u):
             u.keys("2")
             u.wait("Dev Studio")
             u.snap("catalog libraries")
+        u.keys("Escape")
+        u.wait_gone(page)
+
+    if u.front == "tui":
+        # The terminal's panes: the list of pages, the page, its detail.
+        u.type("/config")
+        u.wait("→/enter open")
+        u.keys("Home")
+        u.wait("How bone looks on this computer.")
+        u.keys("Down")
+        u.wait("How messages, reasoning and tool calls are shown.")
+        u.snap("the next page in the sidebar")
+        u.keys("Up")
+        u.wait("How bone looks on this computer.")
+        u.keys("Right")
+        u.wait("← menu")
+        u.keys("Left")
+        u.wait("→/enter open")
+        u.keys("Escape")
+        u.wait_gone("Models and providers")
+        u.type("/plugins")
+        u.wait("→ details")
+        u.wait("Check for updates")
+        u.snap("the installed plugins beside their details")
+        u.keys("Right")
+        u.wait("← back")
+        u.keys("Escape")
+        u.wait("→ details")
+        u.keys("Escape")
+        u.wait_gone("Models and providers")
+        u.type("/catalog")
+        u.wait("→ details")
+        u.keys("Right")
+        u.wait("← back")
+        u.snap("the catalog detail")
+        u.keys("Escape")
+        u.wait("→ details")
+        u.keys("Left")
+        u.wait("→/enter open")
         u.keys("Escape")
         u.wait_gone("Models and providers")
 

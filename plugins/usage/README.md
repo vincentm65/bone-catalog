@@ -9,7 +9,8 @@ python3 install.py usage
 
 `/usage` (or `/stats`) opens the last 7 days; `/usage today`, `week`,
 `month`, `year`, `all` or `/usage 2026-09-01..2026-09-30` pick another
-period. In the Dev Studio library it is the Usage page of settings. It shows:
+period. In the Dev Studio library it is the Usage page of settings (there, `←`
+returns to the list of pages, so use `1`-`5` for periods). It shows:
 
 - shared cards with stacked **Current** (conversation lifetime) and **All**
   (selected period) rows for tokens, input, output, cached, requests,

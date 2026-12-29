@@ -385,45 +385,54 @@ local function header(w)
   return l
 end
 
+local cached, cached_width, cached_data, cached_status, cached_mode
+
+local function draw(ctx, above)
+  local w, height = ctx.width, ctx.height
+  local status = tostring(loading) .. tostring(failure) .. tostring(bone.settings.get("context.window_tokens"))
+  if not cached or cached_width ~= w or cached_data ~= data or cached_status ~= status or cached_mode ~= mode then
+    cached, cached_width, cached_data, cached_status, cached_mode = body(w), w, data, status, mode
+  end
+  local out = { header(w), { { fill = "─", hl = "WinSeparator" } } }
+  if above then table.insert(out, 2, above) end
+  page = math.max(1, height - #out - (above and 0 or 2))
+  max_scroll = math.max(0, #cached - page)
+  scroll = math.max(0, math.min(scroll, max_scroll))
+  for i = 1, page do out[#out + 1] = cached[scroll + i] or {} end
+  if above then return out end
+  out[#out + 1] = { { fill = "─", hl = "WinSeparator" } }
+  local more = max_scroll > 0 and string.format("  %d%%", math.floor(scroll / max_scroll * 100 + 0.5)) or ""
+  out[#out + 1] = line(" tab/1/2 view · r refresh · ↑↓ scroll · q close" .. more, "Dim")
+  return out
+end
+
+local function view_key(key)
+  if key == "r" then load()
+  elseif key == "tab" or key == "shift+tab" or key == "left" or key == "right" or key == "h" or key == "l" then
+    mode, scroll = mode == "current" and "request" or "current", 0
+  elseif key == "1" or key == "2" then
+    mode, scroll = key == "1" and "current" or "request", 0
+  elseif key == "j" or key == "down" or key == "wheeldown" then scroll = math.min(max_scroll, scroll + (key == "wheeldown" and 3 or 1))
+  elseif key == "k" or key == "up" or key == "wheelup" then scroll = math.max(0, scroll - (key == "wheelup" and 3 or 1))
+  elseif key == "pagedown" or key == "space" then scroll = math.min(max_scroll, scroll + page)
+  elseif key == "pageup" then scroll = math.max(0, scroll - page)
+  elseif key == "home" or key == "g" then scroll = 0
+  elseif key == "end" or key == "G" then scroll = max_scroll
+  else return false end
+  if bone.has_capability and bone.has_capability("gui.nodes") and bone.gui and bone.gui.scroll then
+    pcall(bone.gui.scroll, "context:body", scroll * 18)
+  end
+  return true
+end
+
 local function open(request)
   close()
-  mode, scroll = request and "request" or "current", 0
-  local cached, cached_width, cached_data, cached_status, cached_mode
+  mode, scroll, cached = request and "request" or "current", 0, nil
   window = bone.ui.popup({ anchor = "screen", row = 0, col = 0, width = 10000, height = 10000,
-    lines = function(ctx)
-      local w, height = ctx.width, ctx.height
-      local status = tostring(loading) .. tostring(failure) .. tostring(bone.settings.get("context.window_tokens"))
-      if not cached or cached_width ~= w or cached_data ~= data or cached_status ~= status or cached_mode ~= mode then
-        cached, cached_width, cached_data, cached_status, cached_mode = body(w), w, data, status, mode
-      end
-      page = math.max(1, height - 4)
-      max_scroll = math.max(0, #cached - page)
-      scroll = math.max(0, math.min(scroll, max_scroll))
-      local out = { header(w), { { fill = "─", hl = "WinSeparator" } } }
-      for i = 1, page do out[#out + 1] = cached[scroll + i] or {} end
-      out[#out + 1] = { { fill = "─", hl = "WinSeparator" } }
-      local more = max_scroll > 0 and string.format("  %d%%", math.floor(scroll / max_scroll * 100 + 0.5)) or ""
-      out[#out + 1] = line(" tab/1/2 view · r refresh · ↑↓ scroll · q close" .. more, "Dim")
-      return out
-    end,
+    lines = function(ctx) return draw(ctx) end,
     on_key = function(key)
-      if key == "q" or key == "esc" or key == "ctrl+c" then close()
-      elseif key == "r" then load()
-      elseif key == "tab" or key == "shift+tab" or key == "left" or key == "right" or key == "h" or key == "l" then
-        mode, scroll = mode == "current" and "request" or "current", 0
-      elseif key == "1" or key == "2" then
-        mode, scroll = key == "1" and "current" or "request", 0
-      elseif key == "j" or key == "down" or key == "wheeldown" then scroll = math.min(max_scroll, scroll + (key == "wheeldown" and 3 or 1))
-      elseif key == "k" or key == "up" or key == "wheelup" then scroll = math.max(0, scroll - (key == "wheelup" and 3 or 1))
-      elseif key == "pagedown" or key == "space" then scroll = math.min(max_scroll, scroll + page)
-      elseif key == "pageup" then scroll = math.max(0, scroll - page)
-      elseif key == "home" or key == "g" then scroll = 0
-      elseif key == "end" or key == "G" then scroll = max_scroll
-      else return false end
-      if bone.has_capability and bone.has_capability("gui.nodes") and bone.gui and bone.gui.scroll then
-        pcall(bone.gui.scroll, "context:body", scroll * 18)
-      end
-      return true
+      if key == "q" or key == "esc" or key == "ctrl+c" then close(); return true end
+      return view_key(key)
     end,
     node = function()
       local ok, view = pcall(require, "context.nodes")
@@ -566,6 +575,41 @@ local function window_row()
     end }
 end
 
+local function ask_compact()
+  return { ask = "Compact this chat? Older messages are replaced by a summary.", press = compact }
+end
+
+local function screen(arg)
+  mode, scroll, cached, note = arg == "request" and "request" or "current", 0, nil, nil
+  load()
+  return {
+    lines = function(ctx)
+      local row = window_row()
+      local l, add = builder()
+      add("  Context window  ", "Dim")
+      add(row.value, "Accent")
+      add("  -/+ to change", "Dim")
+      if note then add("   " .. note.text, note.bad and "ErrorMsg" or "Normal") end
+      return draw(ctx, l)
+    end,
+    on_key = function(k)
+      if k == "q" or k == "esc" or k == "ctrl+c" then return false end
+      if k == "c" then return ask_compact() end
+      if k == "-" or k == "+" or k == "=" then
+        local row = window_row()
+        for i, choice in ipairs(row.choices) do
+          if choice == row.value then
+            local to = row.choices[i + (k == "-" and -1 or 1)]
+            if to then row.set(to) end
+          end
+        end
+      else view_key(k) end
+      return true
+    end,
+    hints = function() return { { "tab/1/2", "now/last" }, { "c", "compact" }, { "-/+", "window" }, { "r", "refresh" } } end,
+  }
+end
+
 local function page_view()
   local d = data and data[mode]
   local view = {
@@ -610,6 +654,7 @@ if bone.ui.page then
   host = bone.ui.page({
     name = "context", title = "Context", group = "Activity", order = 2, icon = "gauge", desc = "What this chat sends to the model",
     view = page_view,
+    screen = screen,
     enter = function(arg)
       mode, picked, note = arg == "request" and "request" or "current", nil, nil
       load()

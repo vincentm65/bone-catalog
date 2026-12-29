@@ -17,7 +17,8 @@ the conversation.
 - In the desktop app, click **Current** or **Last request**, **Refresh** or
   **Close**, and scroll the page. The same keys still work.
 
-In the Dev Studio library it is the Context page of settings.
+In the Dev Studio library it is the Context page of settings, where `←` returns
+to the list of pages.
 
 The dashboard shows:
 

@@ -8,7 +8,7 @@ local dark = {
   line = "#141414", border = "#262626",
   fg = "#ededed", muted = "#b0b0b0", dim = "#8a8a8a",
   gutter = "#555555",
-  blue = "#4c8dff",
+  blue = "#4c8dff", soft = "#c8dcf5",
   green = "#5fd08a", yellow = "#f0b84a", orange = "#f0b84a", red = "#ff6b6b",
   cyan = "#9ccfdd", purple = "#a78bfa",
   bubble = "#1a1a1a", code = "#141414",
@@ -21,7 +21,7 @@ local light = {
   line = "#ececec", border = "#dcdcdc",
   fg = "#171717", muted = "#4a4a4a", dim = "#6b6b6b",
   gutter = "#a3a3a3",
-  blue = "#1f63d8",
+  blue = "#1f63d8", soft = "#3d5f8f",
   green = "#1a7f45", yellow = "#946200", orange = "#946200", red = "#d1242f",
   cyan = "#1b6b80", purple = "#6d4fd1",
   bubble = "#f0f0f0", code = "#f5f5f5",
@@ -32,7 +32,7 @@ local light = {
 function M.apply(name)
   local p = name == "light" and light or dark
   local ok, chosen = pcall(bone.o.get, "accent")
-  local accent = M.accents[ok and chosen or "blue"] or M.accents.blue
+  local accent = ok and M.accents[chosen] or (require("bone.keylabel").is_gui() and M.accents.blue or p.soft)
   local hl = bone.hl.set
   hl("Normal", { fg = p.fg, bg = p.bg })
   hl("Dim", { fg = p.dim })
