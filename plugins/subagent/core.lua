@@ -821,7 +821,7 @@ bone.tool.register({
     },
     -- No required list: an empty Lua table would go out as {} (not []).
   },
-  parallel = true,
+  parallel = 0,
   needs_approval = false,
   run = function(args, ctx)
     local caller = child_of(ctx.session_id)
