@@ -895,7 +895,7 @@
     "name": "native-agents",
     "title": "Native Agents",
     "kind": "plugin",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "description": "Run chats through Claude Code, Codex or any ACP agent with their own agent loop and tools, while Bone keeps the transcript, its tools, approvals and subagents",
     "min_bone_version": "3.0.16",
     "capabilities": [
@@ -923,7 +923,7 @@
       },
       {
         "path": "core.lua",
-        "sha256": "ff39c0f81e6d501cb5881fa65793ead77693c69c4c6ba0b556f6d4ff028b2a4d"
+        "sha256": "024db72d5d294acdd178f83c11ef8a9b722138658cb708887fcba0fe9f87891c"
       },
       {
         "path": "host.py",
@@ -931,7 +931,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "f1fdbd14d8f46a3c4bdf9381cd1f7c6f29dfcfba571d1a099d2c4a8f640572a8"
+        "sha256": "7f9373f045a7de639454c0e528a022165388cfe6426cfb0b6d19743df7f4fde4"
       },
       {
         "path": "runner.py",

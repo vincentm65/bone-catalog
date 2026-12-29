@@ -448,6 +448,14 @@ with tempfile.TemporaryDirectory(prefix='bone3-native-test-', ignore_cleanup_err
                 assert outcome['status'] == 'completed', (provider, outcome)
                 assert calls()[-1] == {'session': first['session'], 'resume': first['session'], 'prompt': prompt}, (provider, calls()[-1])
                 assert 'resumed=' + first['session'] in messages[-1]['content'], (provider, messages[-1])
+            for tools, earlier in (('bone', 'fourth'), ('native', 'use bone')):
+                before = calls()[-1]['session']
+                rpc('settings/set', {'path': 'native-agents.tools', 'value': tools})
+                outcome, messages = turn(backend, 'use ' + tools)
+                assert outcome['status'] == 'completed', (provider, outcome)
+                switched = calls()[-1]
+                assert switched['resume'] is None and switched['session'] != before, (provider, tools, switched)
+                assert earlier in switched['prompt'] and switched['prompt'].endswith('use ' + tools), (provider, switched)
             rpc('settings/set', {'path': 'native-agents.idle_minutes', 'value': 10})
     finally:
         bone.quit()

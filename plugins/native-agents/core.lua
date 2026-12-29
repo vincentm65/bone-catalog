@@ -218,7 +218,8 @@ end
 
 local function start(kind, sid, req, system, history, old)
   local o = req.options or {}
-  local backend = bone.json.encode({ kind, o.command or o.executable or "" })
+  local mode = setting("tools", "bone") == "native" and "native" or "bone"
+  local backend = bone.json.encode({ kind, o.command or o.executable or "", mode })
   local st = sid and sessions[sid]
   local resumed = st and st.backend == backend and st.session and extends(st.keys, history)
   local first = resumed and #st.keys + 1 or #history
@@ -227,7 +228,6 @@ local function start(kind, sid, req, system, history, old)
   for i, m in ipairs(history) do
     if i < first then earlier[#earlier + 1] = m else delta[#delta + 1] = m end
   end
-  local mode = setting("tools", "bone") == "native" and "native" or "bone"
   local spec = {
     backend = kind, cwd = sid and cwds[sid] or home, model = o.model, effort = o.reasoning_effort,
     system = PREFACE[mode] .. "\n\nBone instructions:\n" .. system, permissions = setting("permissions", "full"),
