@@ -27,6 +27,7 @@ return { content = "studio reply" }
 
 
 def play(u):
+    chats = "CHATS" if u.front == "tui" else "Chats"
     u.type("first question")
     u.wait("studio reply")
     if u.front == "gui":
@@ -37,11 +38,11 @@ def play(u):
     u.wait("Change model")
     u.snap("the command menu")
     u.type("first q", enter=False)
-    u.wait("Chats")
+    u.wait(chats)
     u.wait_gone("Change model")
     u.snap("the chat found in the command menu")
     u.keys("Escape")
-    u.wait_gone("Chats")
+    u.wait_gone(chats)
     u.type("/model")
     u.wait("Manage models")
     u.snap("the model picker")

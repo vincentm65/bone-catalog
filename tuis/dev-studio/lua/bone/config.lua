@@ -211,7 +211,7 @@ local function page_hints(st, tab, row)
     if view.search then out[#out + 1] = SEARCH end
     for _, hint in ipairs(view.hints or {}) do out[#out + 1] = hint end
     if row and (row.press or row.detail or row.set or row.path or row.kind == "plugin") then
-      out[#out + 1] = { "enter", (row.set or row.path) and "edit" or "open" }
+      out[#out + 1] = { "enter", row.verb or (row.set or row.path) and "edit" or "open" }
     end
     if row and (type(row.value) == "boolean" or row.kind == "plugin") then out[#out + 1] = { "space", "on/off" } end
     if row and row.clear and (row.value or "") ~= "" then out[#out + 1] = { "x", "default" } end
@@ -406,12 +406,12 @@ function M.open(want, keep, option, arg)
       local out, at = {}, 1
       for _, group in ipairs(settings_page.nav()) do
         if spaced then out[#out + 1] = { { ("─"):rep(w), "StudioSideDim" } } end
-        if group[1] ~= "" then out[#out + 1] = side({ { group[1], "StudioSideHead" } }) end
+        if group[1] ~= "" then out[#out + 1] = side({ { group[1]:upper(), "Dim" } }) end
         for i = 2, #group do
           local it = group[i]
           if not it.tab or tab_index(it.tab) then
             local on, badge = it.id == st.view, it.badge and it.badge()
-            local line = side({ { it.label, on and "Primary" or "Normal" } }, badge and { { tostring(badge), "Dim" } }, on and st.side and "StudioSideCard")
+            local line = side({ { "  " .. it.label, on and "Primary" or "Normal" } }, badge and { { tostring(badge), "Dim" } }, on and st.side and "StudioSideCard")
             line.nav = it.id
             out[#out + 1] = line
             if on then at = #out end
@@ -450,6 +450,7 @@ function M.open(want, keep, option, arg)
     local aside = r.icon or r.term or r.keys
     if (aside or r.field or on and st.edit) and not r.meter then label[1] = label[1] .. (" "):rep(math.max(2, column - width(r.label))) end
     local left, right = { lead, label }, {}
+    if r.tick ~= nil then table.insert(left, 2, r.tick and { "■ ", "Primary" } or { "□ ", "Dim" }) end
     if on and st.edit then
       local text, room = st.edit:gsub("\n", "↵"), math.max(1, w - width(label[1]) - 4)
       while width(text) > room do text = text:gsub("^[%z\1-\127\194-\244][\128-\191]*", "") end
@@ -536,7 +537,7 @@ function M.open(want, keep, option, arg)
         local heading = r.kind == "header" and not r.chart and not r.empty and not r.text and r.label or heading_of(r)
         if heading and heading ~= before then
           if #lines > 0 and #lines[#lines] > 0 then lines[#lines + 1] = {} end
-          lines[#lines + 1] = { { truncate(heading, w), "Primary" } }
+          lines[#lines + 1] = { { truncate(r.named and heading or heading:upper(), w), r.named and "MdBold" or "Dim" } }
         end
         before = heading or before
         if r.chart then
@@ -593,7 +594,7 @@ function M.open(want, keep, option, arg)
     local lw = math.max(22, math.min(34, math.floor(w * 0.4)))
     local rw = math.max(1, w - lw - 3)
     local source = st.detail.row
-    local main, detail = {}, { { kind = "header", label = st.detail.title or source and label_of(source) or "" } }
+    local main, detail = {}, { { kind = "header", named = true, label = st.detail.title or source and label_of(source) or "" } }
     local about = source and note_of(source) or table.concat({ st.detail.subtitle, st.detail.note }, " · ")
     if about ~= "" then detail[2] = { kind = "header", label = about, text = true } end
     for i, r in ipairs(list) do
@@ -841,7 +842,9 @@ function M.open(want, keep, option, arg)
       local row = rows()[hit[at]]
       local on_value = at == "row" and ev.popup_col >= hits.value and row.kind ~= "provider" and row.kind ~= "new"
       if row.select then row.select() end
-      if again or on_value or not row.select and row.kind ~= "paction" then
+      if row.tick ~= nil and at == "row" and ev.popup_col <= hits.left + 6 then
+        page.on_key("space")
+      elseif again or on_value or not row.select and row.kind ~= "paction" then
         page.activate(row, on_value and (row.kind == "tool" or row.kind == "plugin"))
       end
     end

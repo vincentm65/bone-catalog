@@ -19,6 +19,9 @@ settings window.
   Up and down (or `j`/`k`) move in the focused one, right or Enter goes in,
   left goes back. Models and providers, Tools, Hooks, Installed, the Catalog
   and the option pages are a list beside its detail.
+* In the terminal's Catalog, "Update all" is the first row while there are updates
+  (or press `u`). Space ticks packages; Enter then updates or installs the ticked
+  ones, `x` removes them, `a` ticks everything new or outdated and `n` clears.
 * The terminal's chat sidebar (ctrl+o) has a Config tab after Processes. Click
   it, or press Tab or shift+Tab to reach it, and settings open with their list of
   pages in the sidebar's place. Esc goes back to the sidebar. A window too narrow

@@ -8,6 +8,8 @@ local ORDER = { "update", "available", "installed", "local", "unavailable" }
 local WORKS = { both = "Terminal and desktop", core = "Terminal and desktop", tui = "Terminal", gui = "Desktop" }
 local TRUST = "Its Lua runs with your permissions"
 local STATUS = { update = "Update available", installed = "Installed", ["local"] = "Installed" }
+local VERB = { update = "Update", available = "Install", installed = "Reinstall" }
+local BULK = "*"
 local model, redraw, picked, loaded_at
 
 local function changed()
@@ -41,25 +43,49 @@ local function updates()
   return n
 end
 
-local function run(e, key)
-  local st = model.st
-  st.selected = {}
+local function show(kind)
+  model.st.page, picked = kind, nil
+  if not model.st.busy then model.st.selected = {} end
+end
+
+local function aim(name)
   for i, row in ipairs(model.rows()) do
-    if row.name == e.name then
-      st.sel = i
-      model.on_key(key)
-      model.on_key("y")
-      return
+    if row.name == name then
+      model.st.sel = i
+      return true
     end
   end
 end
 
-local function update_all()
-  local st = model.st
-  st.selected = {}
-  for _, e in ipairs(model.rows()) do st.selected[e.name] = e.state == "update" or nil end
-  model.on_key("enter")
-  model.on_key("y")
+local function run(e, key)
+  model.st.selected = {}
+  if aim(e.name) then
+    model.on_key(key)
+    model.on_key("y")
+  end
+end
+
+local function bulk(list, verb, label)
+  local one = #list == 1
+  return { label = label, list = list,
+    ask = ("%s %d package%s? %s."):format(verb, #list, one and "" or "s", one and TRUST or "Their Lua runs with your permissions"),
+    press = function()
+      model.st.selected = {}
+      for _, e in ipairs(list) do model.st.selected[e.name] = true end
+      model.on_key("enter")
+      model.on_key("y")
+    end }
+end
+
+local function ticked()
+  local list, verb = {}, nil
+  for _, e in ipairs(model.selected_rows(model.rows())) do
+    if VERB[e.state] then
+      list[#list + 1] = e
+      verb = (not verb or verb == VERB[e.state]) and VERB[e.state] or "Install"
+    end
+  end
+  return #list > 0 and not model.st.busy and bulk(list, verb, verb .. " selected") or nil
 end
 
 local function installed_version(e)
@@ -124,6 +150,15 @@ local function side(e)
     } }
 end
 
+local function bulk_side(all)
+  local rows = {}
+  for i, e in ipairs(all.list) do rows[i] = { id = "package:" .. e.name, title = catalog.label(e), right = version(e) } end
+  return { title = all.label, subtitle = ("%d package%s"):format(#rows, #rows == 1 and "" or "s"), sections = {
+    { rows = { { id = "action", title = all.label, solid = true, ask = all.ask, press = all.press } } },
+    { title = "Packages", rows = rows },
+  } }
+end
+
 local function matches(e, query)
   local text = (catalog.label(e) .. " " .. e.name .. " " .. (e.description or "")):lower()
   for word in query:lower():gmatch("%S+") do
@@ -132,15 +167,18 @@ local function matches(e, query)
   return true
 end
 
-local function short(e, row)
+local function short(e, row, verb)
   if keylabel.is_gui() then return row end
+  if e.state ~= "unavailable" then row.tick = model.st.selected[e.name] == true end
+  row.verb = verb
   row.desc, row.icon, row.button, row.state, row.detail = "", nil, nil, nil, true
-  row.right = e.state == "installed" and "Installed" or version(e)
+  row.right = e.state == "installed" and "Installed" or e.version or ""
   row.select = function() picked = e.name end
   return row
 end
 
-local function listed_pick(by)
+local function listed_pick(by, all)
+  if all and (picked or BULK) == BULK then return BULK end
   local first
   for _, state in ipairs(ORDER) do
     for _, row in ipairs(by[state] or {}) do
@@ -153,7 +191,7 @@ local function listed_pick(by)
 end
 
 local function view(query)
-  local st, n = model.st, updates()
+  local st, n, gui = model.st, updates(), keylabel.is_gui()
   local note = model.note()
   local out = {
     overview = query == "", loading = not st.entries, search = "Search the catalog",
@@ -161,7 +199,7 @@ local function view(query)
       or n == 0 and "Everything is up to date" or ("%d update%s"):format(n, n == 1 and "" or "s"),
     note = note ~= "" and { text = note, bad = st.note and st.note[2] and true or nil } or nil,
     tabs = { items = { "Plugins", catalog.desktop() and "GUIs" or "TUIs" }, on = st.page == "tui" and 2 or 1,
-      pick = function(i) st.page, picked = KINDS[i], nil end },
+      pick = function(i) show(KINDS[i]) end },
     hints = { { "1-2", "kind" }, { "r", "refresh" } },
   }
   if not st.entries then
@@ -169,33 +207,45 @@ local function view(query)
       press = function() model.on_key("r") end } } or nil } }
     return out
   end
-  local by, waiting = {}, 0
+  local by, waiting = {}, {}
+  local chosen = not gui and ticked() or nil
+  local verb = chosen and ("%s %d"):format(chosen.label:match("^%S+"):lower(), #chosen.list)
   for _, e in ipairs(model.rows()) do
-    waiting = waiting + (e.state == "update" and 1 or 0)
+    if e.state == "update" then waiting[#waiting + 1] = e end
     if matches(e, query) then
       by[e.state] = by[e.state] or {}
       table.insert(by[e.state], short(e, { id = "entry:" .. e.name, title = catalog.label(e), desc = e.blocked or e.description or "",
         icon = plugin_icon(e.name), right = version(e), button = button(e), state = e.state == "installed" and "Installed" or nil,
-        press = function() return pick(e.name) end }))
+        press = function() return pick(e.name) end }, verb))
     end
   end
-  if not keylabel.is_gui() then picked = listed_pick(by) end
+  local all = #waiting > 0 and not st.busy and bulk(waiting, "Update", "Update all") or nil
+  local top = not gui and query == "" and (chosen or all) or nil
+  if not gui then picked = listed_pick(by, top) end
+  if top and picked == BULK then out.detail = bulk_side(top) end
   for _, e in ipairs(model.rows()) do
     if e.name == picked then out.detail = side(e) end
   end
   for _, rows in pairs(by) do
     for _, row in ipairs(rows) do row.current = row.id == "entry:" .. tostring(picked) end
   end
-  out.sections = {}
+  out.sections = { top and { rows = { { id = BULK, title = top.label, solid = true, right = tostring(#top.list), current = picked == BULK,
+    verb = verb or "update all", ask = top.ask, press = top.press, select = function() picked = BULK end } } } or nil }
   for _, state in ipairs(ORDER) do
     if by[state] then out.sections[#out.sections + 1] = { title = catalog.HEAD[state], rows = by[state] } end
   end
-  if #out.sections == 0 then
-    out.sections[1] = { empty = query ~= "" and "No matches" or st.page == "tui" and "Nothing here for this app yet" or "The catalog is empty" }
+  if not next(by) then
+    out.sections[#out.sections + 1] = { empty = query ~= "" and "No matches" or st.page == "tui" and "Nothing here for this app yet" or "The catalog is empty" }
   end
-  if waiting > 0 and not st.busy then
-    out.action = { label = "Update all", key = "u", hint = "update all", press = update_all,
-      ask = ("Update %d package%s? %s."):format(waiting, waiting == 1 and "" or "s", waiting == 1 and TRUST or "Their Lua runs with your permissions") }
+  if all then
+    out.action = { label = all.label, key = "u", hint = (gui or not chosen and picked ~= BULK) and "update all" or nil, press = all.press, ask = all.ask }
+  end
+  if not gui and not st.busy then
+    if picked and picked ~= BULK then table.insert(out.hints, 1, { "space", "select" }) end
+    if #model.selected_rows(model.rows()) > 0 then
+      out.hints[#out.hints + 1] = { "n", "clear" }
+      out.hints[#out.hints + 1] = { "x", "remove" }
+    end
   end
   return out
 end
@@ -209,12 +259,25 @@ bone.ui.page({
   end,
   enter = function()
     M.load(5)
-    model.st.page, picked = "plugin", nil
+    show("plugin")
     if not model.st.busy then model.st.note = nil end
   end,
-  on_key = function(k)
-    if k == "1" or k == "2" then model.st.page, picked = KINDS[tonumber(k)], nil
+  on_key = function(k, row)
+    if k == "1" or k == "2" then show(KINDS[tonumber(k)])
     elseif k == "r" then model.on_key("r")
+    elseif keylabel.is_gui() or not row or not model.st.entries then return false
+    elseif k == "space" then
+      if aim(row.pane == "main" and row.id:sub(#"entry:" + 1) or picked) then model.on_key("space") end
+    elseif k == "a" or k == "n" then model.on_key(k)
+    elseif k == "enter" and row.pane == "main" and row.id ~= BULK then return ticked() or false
+    elseif k == "x" and not model.st.busy and #model.selected_rows(model.rows()) > 0 then
+      model.on_key("x")
+      local ask = model.st.ask
+      model.st.ask = nil
+      return ask and { ask = ask.text:sub(1, 1):upper() .. ask.text:sub(2), press = function()
+        model.st.ask = ask
+        model.on_key("y")
+      end } or true
     else return false end
     return true
   end,

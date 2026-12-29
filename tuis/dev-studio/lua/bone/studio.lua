@@ -15,7 +15,7 @@ function M.hints(text, w)
     parts[#parts + 1] = part
     used = used + width(part) + 3
   end
-  for _, key in ipairs({ "^/", "^type ", "^a ", "^n clear", "^ctrl", "^x ", "^del ", "^space ", "^-/%+ ", "^d ", "^a ", "^r ", "^u ", "^e ", "^tab ", "^↑↓" }) do
+  for _, key in ipairs({ "^/", "^type ", "^a ", "^n clear", "^ctrl", "^x ", "^del ", "^r ", "^↑↓", "^1%-2 ", "^u ", "^space ", "^-/%+ ", "^d ", "^a ", "^e ", "^tab " }) do
     if used <= w + 3 then break end
     for i, part in ipairs(parts) do
       if part:find(key) then
@@ -91,7 +91,7 @@ local function frame(lines, opts)
       if type(mark) == "table" and mark[2] == "DiffAdd" then mark[2] = "Success" end
     end
   end
-  local style = { title = "◆  " .. title, width = opts.width, pad = opts.pad,
+  local style = { title = title, width = opts.width, pad = opts.pad,
     chars = { " ", " ", " ", " ", " ", " " },
     border_hl = opts.border_hl or "PopupBorder", title_hl = opts.title_hl or "Primary" }
   local out = box(lines, style)
@@ -127,7 +127,6 @@ function M.side_colors()
     StudioSide = { fg = get("Normal").fg, bg = bg },
     StudioSideDim = { fg = get("Dim").fg, bg = bg },
     StudioSideAccent = { fg = primary, bg = bg, bold = true },
-    StudioSideHead = { fg = primary, bg = bg, bold = true },
     StudioSideTab = { fg = get("Normal").fg, bg = bg, bold = true },
     StudioSideLine = { fg = primary, bg = bg },
     StudioSideCount = { fg = get("WarningMsg").fg, bg = bg },
@@ -324,7 +323,7 @@ local function list(body, entries, sel, cap, draw)
   for i, m in ipairs(entries) do
     if m.section and m.section ~= prev then
       if i > 1 and cap >= 12 then lines[#lines + 1] = {} end
-      lines[#lines + 1] = { { m.section, "Primary" } }
+      lines[#lines + 1] = { { m.section:upper(), "Dim" } }
     elseif prev and not m.section and cap >= 6 then
       lines[#lines + 1] = {}
     end
