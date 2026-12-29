@@ -1,6 +1,8 @@
 """theme-dev-studio: a chat turn in the Dev Studio library, its command menu
 (/menu) as it opens and searched for that chat, its model picker (/model), and
-its settings with the help, catalog and plugin pages inside them."""
+its settings with the help, catalog and plugin pages inside them. In the
+terminal also the Config tab of the chat sidebar, and the pages that are a list
+beside its details, with a plugin that has no version."""
 
 from pathlib import Path
 
@@ -10,7 +12,10 @@ SETTINGS = {
     "subagent": {"agents": {"reviewer": {"description": "Review patches"}}},
 }
 LIBRARY = "dev-studio"
-FILES = {"sample.txt": "one\ntwo\n"}
+FILES = {
+    "sample.txt": "one\ntwo\n",
+    "../.bone/plugins/plain/ui/init.lua": "",
+}
 MODEL = """
 if req.messages[#req.messages].role == "user" then
   return { content = "Checking.", tool_calls = {
@@ -109,8 +114,33 @@ def play(u):
         u.wait("→ details")
         u.keys("Escape")
         u.wait_gone("Models and providers")
+        u.type("/plugins")
+        u.wait("→ details")
+        u.keys("/")
+        u.type("plain", enter=False)
+        u.wait_gone("Context window (tokens)")
+        u.wait("Enabled")
+        u.snap("a plugin without a version")
+        u.keys("Escape")
+        u.wait("Context window (tokens)")
+        u.keys("Escape")
+        u.wait_gone("Models and providers")
+        u.type("/config")
+        u.wait("→/enter open")
+        u.keys("Home", "Down", "Down")
+        u.wait("Reasoning effort")
+        u.snap("the providers beside their details")
+        u.keys("Escape")
+        u.wait_gone("Models and providers")
         u.type("/catalog")
         u.wait("→ details")
+        u.keys("/")
+        u.type("zzqzz")
+        u.wait("No matches")
+        u.keys("Enter", "Enter")
+        u.snap("a catalog search without a match")
+        u.keys("Escape")
+        u.wait_gone("No matches")
         u.keys("Right")
         u.wait("← back")
         u.snap("the catalog detail")
@@ -120,6 +150,28 @@ def play(u):
         u.wait("→/enter open")
         u.keys("Escape")
         u.wait_gone("Models and providers")
+
+    if u.front == "tui":
+        u.keys("C-o")
+        u.wait("Processes")
+        u.wait("Config")
+        u.snap("the chat sidebar")
+        u.keys("Tab")
+        u.wait("tab config")
+        u.keys("Tab")
+        u.wait("Models and providers")
+        u.wait("→/enter open")
+        u.snap("settings from the Config tab")
+        u.keys("Escape")
+        u.wait_gone("Models and providers")
+        u.wait("Processes")
+        u.keys("C-o")
+        u.wait_gone("Processes")
+        u.type("/conf", enter=False)
+        u.wait("provider and model, plugins")
+        u.snap("the command list")
+        u.keys("Escape", "C-u")
+        u.wait_gone("provider and model, plugins")
 
     u.type("/subagents")
     u.wait("Agents that bone can hand work to.")

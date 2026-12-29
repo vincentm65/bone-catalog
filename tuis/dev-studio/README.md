@@ -17,7 +17,14 @@ settings window.
   same groups.
 * In the terminal the panes are the list of pages, the page, and its detail.
   Up and down (or `j`/`k`) move in the focused one, right or Enter goes in,
-  left goes back. Installed and the Catalog are a list beside its detail.
+  left goes back. Models and providers, Tools, Hooks, Installed, the Catalog
+  and the option pages are a list beside its detail.
+* The terminal's chat sidebar (ctrl+o) has a Config tab after Processes. Click
+  it, or press Tab or shift+Tab to reach it, and settings open with their list of
+  pages in the sidebar's place. Esc goes back to the sidebar. A window too narrow
+  for both shows settings alone.
+* Terminal menus and the `/` list have the message box's background, so they
+  stand out from the chat.
   Usage and Context are the full dashboards, with the same keys as their
   popups except that left returns to the list of pages.
 * `/subagents`, `/mcp`, `/usage`, `/context`, `/catalog` and `/help` open settings

@@ -36,15 +36,9 @@ function M.hints(text, w)
   return spans
 end
 
-local function surface()
-  local name = bone.api.colors_name()
-  if name == "graphite_light" then return "#eff1f5" end
-  if name == "black" or name == "graphite" then return "#15171c" end
-  return (bone.hl.get("Panel") or {}).bg or (bone.hl.get("InputBackground") or {}).bg
-end
-
-local function paint(out)
-  local bg = (bone.hl.get("Normal") or {}).bg
+local function paint(out, raised)
+  local bg = raised and (bone.hl.get("InputBackground") or {}).bg or (bone.hl.get("Normal") or {}).bg
+  local prefix = raised and "StudioMenu" or "Studio"
   local seen = {}
   for _, row in ipairs(out) do
     for _, s in ipairs(type(row) == "table" and row or {}) do
@@ -55,7 +49,7 @@ local function paint(out)
           local hl = bone.hl.get(name) or {}
           seen[name] = name
           if bg and (not hl.bg or hl.bg == "reset" or name == "Normal") and not hl.reverse and not name:match("^Studio") then
-            local group = "Studio" .. name
+            local group = prefix .. name
             local current = bone.hl.get(group) or {}
             if current.bg ~= bg or current.fg ~= hl.fg or current.bold ~= hl.bold then
               hl.bg = bg
@@ -91,6 +85,12 @@ local function frame(lines, opts)
       if span[1] == "│" then span[1] = " " end
     end
   end
+  if title == "Health" then
+    for _, line in ipairs(lines) do
+      local mark = type(line) == "table" and line[1]
+      if type(mark) == "table" and mark[2] == "DiffAdd" then mark[2] = "Success" end
+    end
+  end
   local style = { title = "◆  " .. title, width = opts.width, pad = opts.pad,
     chars = { " ", " ", " ", " ", " ", " " },
     border_hl = opts.border_hl or "PopupBorder", title_hl = opts.title_hl or "Primary" }
@@ -98,7 +98,7 @@ local function frame(lines, opts)
   local w = width(out[#out][1][1])
   out[#out] = nil
   table.insert(out, 2, { { "  " .. ("─"):rep(math.max(0, w - 4)) .. "  ", "PopupBorder" } })
-  paint(out)
+  paint(out, not opts.flat)
   framed[out] = opts.width or true
   return out
 end
@@ -113,24 +113,159 @@ function M.room(ctx)
   return ctx.height
 end
 
+local side = { page = "chats" }
+
+local function config_gap(used, w)
+  return math.max(1, math.min(3, w - used - 6))
+end
+
+function M.side_colors()
+  local function get(name) return bone.hl.get(name) or {} end
+  local bg = ui.sessions_background or get("InputBackground").bg or "#141414"
+  local primary, selection = get("Primary").fg or get("Accent").fg, get("Selection")
+  for name, style in pairs({
+    StudioSide = { fg = get("Normal").fg, bg = bg },
+    StudioSideDim = { fg = get("Dim").fg, bg = bg },
+    StudioSideAccent = { fg = primary, bg = bg, bold = true },
+    StudioSideHead = { fg = primary, bg = bg, bold = true },
+    StudioSideTab = { fg = get("Normal").fg, bg = bg, bold = true },
+    StudioSideLine = { fg = primary, bg = bg },
+    StudioSideCount = { fg = get("WarningMsg").fg, bg = bg },
+    StudioSideCard = { fg = get("Accent").fg, bg = selection.bg, reverse = not selection.bg and selection.reverse or nil, bold = true },
+  }) do
+    local current = get(name)
+    if current.fg ~= style.fg or current.bg ~= style.bg or (current.reverse or nil) ~= style.reverse then bone.hl.set(name, style) end
+  end
+end
+
+function M.side_width(total)
+  local panel = ui.panel.get("sessions")
+  local info = panel and panel:info()
+  if info and info.visible and info.width > 0 then return info.width end
+  if side.float and side.width and ui.is_open(side.float) then return math.min(total, side.width) end
+  local chosen = tonumber(bone.state.load("sessions-width").width) or tonumber(ui.sessions_width)
+  return math.min(total, chosen or math.max(28, math.min(48, math.floor(total * 0.4))))
+end
+
+function M.tabs(w)
+  local n = #require("bone.chats").jobs()
+  local count = n > 0 and " " .. n or ""
+  if width(count) + 27 > w then count = "" end
+  local used = 19 + width(count)
+  local at = used + config_gap(used, w)
+  side.config_at = at
+  return { { "  ", "StudioSide" }, { "Chats", "StudioSideDim" }, { "   ", "StudioSide" }, { "Processes", "StudioSideDim" },
+      { count, "StudioSideCount" }, { (" "):rep(at - used), "StudioSide" }, { "Config", "StudioSideTab" },
+      { (" "):rep(math.max(0, w - at - 6)), "StudioSide" } },
+    { { (" "):rep(at), "StudioSide" }, { ("─"):rep(6), "StudioSideLine" }, { (" "):rep(math.max(0, w - at - 6)), "StudioSide" } }
+end
+
+function M.tab_at(col)
+  return col > side.config_at and "config" or col >= 10 and "running" or "chats"
+end
+
+local function add_tab(rows, w)
+  side.row = nil
+  for i = 1, math.min(2, #rows) do
+    local line = rows[i]
+    if type(line) == "table" and line[4] and line[4][1] == "Processes" then
+      side.page = line[4][2] == "SessionTab" and "running" or "chats"
+      local under = rows[i + 1] and rows[i + 1][1]
+      if under and under[1] and under[1] ~= "" then w = width(under[1]) end
+      side.width = w
+      if width(line[5][1]) + 27 > w then line[5] = { "", "SessionCount" } end
+      local used = 19 + width(line[5][1])
+      local gap = config_gap(used, w)
+      side.row, side.at = i, used + gap
+      table.insert(line, 6, { (" "):rep(gap), "SessionBackground" })
+      table.insert(line, 7, { "Config", "SessionDim" })
+    end
+  end
+  if side.page == "running" then
+    for i = 1, math.min(6, #rows) do
+      local span = type(rows[i]) == "table" and rows[i][1]
+      if type(span) == "table" and span[1] then span[1] = span[1]:gsub("tab chats ", "tab config") end
+    end
+  end
+  return rows
+end
+
+local function with_tab(keys)
+  local out = {}
+  for k, v in pairs(keys) do out[k] = v end
+  side.switch = function()
+    keys.tab()
+    side.page = side.page == "running" and "chats" or "running"
+  end
+  out.tab = function()
+    if side.page == "running" then require("bone.config").open() else side.switch() end
+  end
+  out["shift+tab"] = function()
+    if side.page == "chats" then require("bone.config").open() else side.switch() end
+  end
+  return out
+end
+
+function M.show_side(page)
+  local panel = ui.panel.get("sessions")
+  if panel and panel:info().visible then
+    panel:focus()
+  elseif side.float and ui.is_open(side.float) then
+    ui.update(side.float, { focus = true })
+  else
+    ui.sessions()
+    side.page = "chats"
+  end
+  if page ~= side.page then side.switch() end
+end
+
+function M.side_click(ev)
+  if ev.action ~= "down" or ev.button ~= "left" or not side.row then return end
+  local line, col
+  if ev.panel == "sessions" and not ev.popup then
+    line, col = ev.panel_line, ev.x - ui.panel.get("sessions"):info().col
+  elseif ev.popup and ev.popup == side.float then
+    line, col = ev.popup_row, ev.popup_col - 1
+  end
+  if (line == side.row or line == side.row + 1) and col >= side.at and col < side.at + 6 then
+    require("bone.config").open()
+    return true
+  end
+end
+
+local open_panel = ui.panel.open
+ui.panel.open = function(spec)
+  if spec.id == "sessions" then
+    local render = spec.render
+    spec.render = function(ctx) return add_tab(render(ctx), ctx.width) end
+    spec.keys = with_tab(spec.keys)
+  end
+  return open_panel(spec)
+end
+
 local function window(spec)
   if not spec.focus or spec.view then return win(spec) end
   if not spec.lines or framed[spec.lines] then return win(spec) end
   local render = spec.lines
   local full = spec.row == 0 and spec.col == 0 and spec.width and spec.height and type(render) == "function"
   if not full and (spec.row or spec.col or spec.height or spec.width) then
+    local sidebar = spec.anchor == "screen" and spec.row == 0 and spec.col == 0 and not spec.height and spec.keys and spec.keys["ctrl+o"]
+    if sidebar then spec.keys = with_tab(spec.keys) end
     spec.lines = function(ctx)
       local rows = type(render) == "function" and render(ctx) or render
-      if type(rows) == "table" and not framed[rows] then paint(rows) end
+      if sidebar then add_tab(rows, ctx.width) end
+      if type(rows) == "table" and not framed[rows] then paint(rows, not sidebar) end
       return rows
     end
-    return win(spec)
+    local id = win(spec)
+    if sidebar then side.float = id end
+    return id
   end
   local function draw(ctx)
     if full then
       if spec.node or spec.width < ctx.width or spec.height < ctx.height or ctx.width < 34 or ctx.height < 14 then
         local lines = render(ctx)
-        if lines then paint(lines) end
+        if lines then paint(lines, true) end
         return lines
       end
       local w, h = ctx.width, ctx.height
@@ -159,6 +294,7 @@ local function window(spec)
     local lines = draw({ width = margin and math.min(104, ctx.width) or ctx.width, height = height })
     if margin and lines and type(framed[lines]) == "number" and #lines + 2 <= ctx.height then
       local blank = { { (" "):rep(framed[lines]), "Normal" } }
+      paint({ blank }, true)
       table.insert(lines, 1, blank)
       lines[#lines + 1] = blank
       if spec.catalog then spec.catalog.tab_row = 4 end
@@ -326,7 +462,6 @@ end
 
 local sessions = ui.sessions
 ui.sessions = function(...)
-  ui.sessions_background = surface()
   local result = sessions(...)
   for _, group in ipairs({ "SessionTabLine", "SessionHeader", "SessionAccent" }) do
     local hl = bone.hl.get(group)
@@ -345,6 +480,7 @@ local function suggest(ctx)
     local name = ctx.argument and it.name or "/" .. it.name
     out[i] = row(ctx.selected == i, name, it.desc, nil, col, ctx.width)
   end
+  paint(out, true)
   return out
 end
 

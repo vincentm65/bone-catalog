@@ -258,13 +258,14 @@ function M.new(want, opts)
     opts.changed()
   end
 
-  local save_provider_field
-  local function load_providers()
+  local save, reset, toggle_tool, toggle_plugin, save_provider_field
+  local function load_providers(after)
     bone.model.list(function(list, err)
-      st.providers = list or {}; if want == "providers" and not st.prov then for i, p in ipairs(st.providers) do if p.current then st.sel = i; break end end end
+      st.providers = list or {}; if gui and want == "providers" and not st.prov then for i, p in ipairs(st.providers) do if p.current then st.sel = i; break end end end
       if err then
         st.note = { "cannot list providers: " .. tostring(err), "ErrorMsg" }
       end
+      if after then after() end
       redraw()
     end)
     bone.request("secrets/list", {}, function(names)
@@ -287,11 +288,15 @@ function M.new(want, opts)
   local EFFORTS = { "default", "low", "medium", "high", "xhigh", "max", "none" }
   local APIS = { "auto", "completions", "responses", "anthropic" }
 
-  local function provider_rows()
-    local pv = st.prov
+  local function blank_provider()
+    return { name = "", base_url = "", model = "", type = "", key = "", api_key_env = "" }
+  end
+
+  local function provider_rows(pv)
+    local out
     if pv.new then
       local d = pv.draft
-      return {
+      out = {
         { kind = "pfield", key = "name", label = "Name", type = "string", value = d.name, desc = "letters, digits, _ and -" },
         { kind = "pfield", key = "base_url", label = "URL", type = "string", value = d.base_url, desc = "the OpenAI-compatible endpoint, ending in /v1" },
         { kind = "pfield", key = "model", label = "Model", type = "string", value = d.model, desc = "the model name the server knows" },
@@ -300,6 +305,8 @@ function M.new(want, opts)
         { kind = "pfield", key = "api_key_env", label = "Key variable", type = "string", value = d.api_key_env, desc = "or an environment variable that holds the key" },
         { kind = "paction", action = "save", label = "Save" },
       }
+      for _, r in ipairs(out) do r.pv = pv end
+      return out
     end
     local p = provider_info(pv.name) or {}
     local base = "providers." .. pv.name
@@ -308,7 +315,7 @@ function M.new(want, opts)
     end
     local env = bone.settings.get(base .. ".api_key_env") or ""
     local key_text = st.keys[pv.name] and "saved" or (env ~= "" and ("from $" .. env)) or (p.has_key and "set in core.lua") or "none"
-    local out = {
+    out = {
       { kind = "pfield", key = "model", label = "Model", type = "string", value = p.model, changed = changed("model") },
       { kind = "pfield", key = "models", label = "Models", type = "string", value = table.concat(p.models or {}, ", "),
         changed = changed("models"), desc = "the models /model and " .. require("bone.keylabel").for_action("next_model") .. " switch between, by commas; empty: core.lua's" },
@@ -344,6 +351,7 @@ function M.new(want, opts)
     elseif bone.settings.get(base) ~= nil then
       out[#out + 1] = { kind = "paction", action = "undo", label = "Undo changes (back to core.lua)" }
     end
+    for _, r in ipairs(out) do r.pv = pv end
     return out
   end
 
@@ -452,7 +460,7 @@ function M.new(want, opts)
 
   local function leave()
     local spec = st.host
-    st.host, st.page_view, st.detail, st.plugin_open, st.sel_id, st.moved, st.screen = nil, nil, nil, nil, nil, nil, nil
+    st.host, st.page_view, st.detail, st.plugin_open, st.sel_id, st.moved, st.screen, st.chosen = nil, nil, nil, nil, nil, nil, nil, nil
     if spec then
       spec.redraw = nil
       if spec.leave then spec.leave() end
@@ -574,6 +582,10 @@ function M.new(want, opts)
           put(by[name])
         end
       end
+      for _, row in ipairs(s.raw or {}) do
+        row.id = row.id or row.kind .. ":" .. (row.key or row.action)
+        put(row)
+      end
       for _, item in ipairs(s.rows or {}) do
         local row = {}
         if item.plugin then
@@ -590,34 +602,92 @@ function M.new(want, opts)
     return used
   end
 
-  local function installed_rows()
-    local out, chosen = {}, nil
-    for _, r in ipairs(plugin_rows()) do
-      if matches(r) then
+  local function split(list, detail_of, first)
+    local t, out, chosen = st.tabs[st.tab], {}, nil
+    for _, r in ipairs(list) do
+      if st.query == "" or r.kind ~= "header" and r.kind ~= "new" and matches(r) then
         out[#out + 1] = r
-        if r.name == st.chosen then chosen = r end
+        if r.kind ~= "header" and r.id == st.chosen then chosen = r end
       end
     end
-    chosen = chosen or out[1]
+    if not chosen and st.query == "" then chosen = first end
     for _, r in ipairs(out) do
-      r.pane, r.id, r.current = "main", "plugin:" .. r.name, r == chosen
-      r.select = function() st.chosen = r.name end
+      if not chosen and r.kind ~= "header" then chosen = r end
+    end
+    for _, r in ipairs(out) do
+      r.pane = "main"
+      if r.kind ~= "header" then
+        r.current = r == chosen
+        r.select = function() st.chosen = r.id end
+      end
     end
     st.page_view, st.detail, st.lit, st.panes = {}, nil, true, true
-    if not chosen then return out end
-    local t = chosen.page and st.tabs[chosen.page] or { name = chosen.name, title = chosen.label, page = { name = chosen.name, fields = {} } }
-    local fields, options = field_rows(t.page), {}
-    for _, r in ipairs(fields) do options[#options + 1] = r.name end
-    st.detail = plugin_detail(t, fields, {})
-    st.detail.title, st.detail.subtitle = chosen.label, table.concat({ "Plugin", versions[chosen.name], chosen.on and "on" or "off",
-      chosen.core and chosen.tui and "terminal and core" or chosen.core and "core" or "terminal" }, " · ")
-    st.detail.sections[1] = { title = #options > 0 and "Options" or nil, options = options }
-    table.insert(st.detail.sections, 1, { text = chosen.desc ~= "" and chosen.desc or nil, rows = {
-      chosen.kind == "plugin" and { id = "plugin-on", title = "Enabled", value = chosen.on, set = function() toggle_plugin(chosen) end } or nil,
-    } })
-    if chosen.error then table.insert(st.detail.sections, 2, { title = "Problem", text = tostring(chosen.error) }) end
-    add_sections(out, st.detail.sections, "detail", t, fields)
+    if chosen then
+      local fields
+      st.detail, fields = detail_of(chosen)
+      add_sections(out, st.detail.sections, "detail", t, fields or {})
+    end
     return out
+  end
+
+  local function installed_detail(r)
+    local t = r.page and st.tabs[r.page] or { name = r.name, title = r.label, page = { name = r.name, fields = {} } }
+    local fields, options = field_rows(t.page), {}
+    for _, f in ipairs(fields) do options[#options + 1] = f.name end
+    local about = { "Plugin" }
+    if versions[r.name] then about[2] = versions[r.name] end
+    about[#about + 1] = r.on and "on" or "off"
+    about[#about + 1] = r.core and r.tui and "terminal and core" or r.core and "core" or "terminal"
+    local detail = plugin_detail(t, fields, {})
+    detail.title, detail.subtitle = r.label, table.concat(about, " · ")
+    detail.sections[1] = { title = #options > 0 and "Options" or nil, options = options }
+    table.insert(detail.sections, 1, { text = r.desc ~= "" and r.desc or nil, rows = {
+      r.kind == "plugin" and { id = "plugin-on", title = "Enabled", value = r.on, set = function() toggle_plugin(r) end } or nil,
+    } })
+    if r.error then table.insert(detail.sections, 2, { title = "Problem", text = tostring(r.error) }) end
+    return detail, fields
+  end
+
+  local function setting_detail(r)
+    local sections, list = {}, r.type == "boolean" and { true, false } or r.choices or {}
+    if #list > 0 then
+      local rows = {}
+      for i, c in ipairs(list) do
+        local label = c == true and "On" or c == false and "Off" or tostring(c)
+        rows[i] = { id = "choice:" .. label, title = label:sub(1, 1):upper() .. label:sub(2), figure = c == r.value and "✓" or nil,
+          press = function() save(r, c) end }
+      end
+      sections[1] = { title = "Choices", rows = rows }
+    else
+      local own = {}
+      for k, v in pairs(r) do own[k] = v end
+      own.id, own.title, own.desc, own.group = r.id .. ":value", "Value", "", nil
+      sections[1] = { title = "Set it", raw = { own } }
+    end
+    if r.default ~= nil and r.value ~= r.default then
+      sections[2] = { rows = { { id = "reset", title = "Reset to default", press = function() reset(r) end } } }
+    end
+    return { row = r, sections = sections }
+  end
+
+  local function provider_detail(r)
+    local pv = { name = r.name }
+    if r.kind == "new" then
+      st.draft = st.draft or blank_provider()
+      pv = { new = true, draft = st.draft }
+    end
+    return { row = r, title = r.kind == "new" and "New provider" or nil, sections = { { raw = provider_rows(pv) } } }
+  end
+
+  local function tool_detail(r)
+    return { row = r, sections = { { rows = { { id = "tool-on", title = "Enabled", value = r.on, set = function() toggle_tool(r) end } } } } }
+  end
+
+  local function hook_detail(r)
+    return { title = r.name, subtitle = "Hook", sections = {
+      { title = "Set in", text = r.label },
+      { title = "Priority", text = tostring(r.priority) },
+    } }
   end
 
   local function host_rows(t)
@@ -678,34 +748,49 @@ function M.new(want, opts)
           out[#out + 1] = { kind = "page", label = page.title, page = i }
         end
       end
-      return out
+      if gui then return out end
+      for _, r in ipairs(out) do r.id = r.path end
+      return split(out, setting_detail)
     elseif t.name == "providers" then
       if st.prov then
-        return provider_rows()
+        return provider_rows(st.prov)
       end
-      local out = {}
+      local out, first = {}, nil
+      if not gui and not st.providers then return out end
       for _, p in ipairs(st.providers or {}) do
         out[#out + 1] = {
           kind = "provider", name = p.name, label = p.name, model = p.model, url = p.base_url,
-          current = p.current, added = p.added,
+          current = p.current, in_use = p.current, added = p.added, id = "provider:" .. p.name,
           desc = p.added and "added in /config (or /setup)" or "from core.lua or a plugin",
         }
+        if p.current then first = out[#out] end
       end
-      if gui then
-        out[#out + 1] = { kind = "new", label = "+ New provider" }
-      end
-      return out
+      out[#out + 1] = { kind = "new", label = "+ New provider" }
+      if gui then return out end
+      out[#out].id, out[#out].desc = "new", "Any service with an OpenAI-compatible API, or a type from a plugin."
+      return split(out, provider_detail, first)
     elseif t.name == "plugins" then
       if gui then return plugin_rows() end
-      return installed_rows()
+      local out = plugin_rows()
+      for _, r in ipairs(out) do r.id = "plugin:" .. r.name end
+      return split(out, installed_detail)
     elseif t.name == "tools" then
-      return tool_rows()
+      if gui then return tool_rows() end
+      local out = tool_rows()
+      for _, r in ipairs(out) do r.id = "tool:" .. r.name end
+      return split(out, tool_detail)
     elseif t.name == "hooks" then
-      return hook_rows()
+      if gui then return hook_rows() end
+      local out = hook_rows()
+      for i, r in ipairs(out) do r.id = "hook:" .. i end
+      return split(out, hook_detail)
     elseif st.host then
       return host_rows(t)
     end
-    return field_rows(t.page)
+    local out = field_rows(t.page)
+    if gui then return out end
+    for _, r in ipairs(out) do r.id = r.path end
+    return split(out, setting_detail)
   end
 
   local function rows()
@@ -739,7 +824,7 @@ function M.new(want, opts)
     redraw()
   end
 
-  local function save(row, value)
+  function save(row, value)
     if row.kind == "item" then
       local err, focus = row.set(value)
       if err then
@@ -765,7 +850,7 @@ function M.new(want, opts)
     end)
   end
 
-  local function reset(row)
+  function reset(row)
     if row.kind == "option" and row.default ~= nil then
       pcall(function()
         bone.o[row.name] = row.default
@@ -777,7 +862,7 @@ function M.new(want, opts)
     end)
   end
 
-  local function toggle_tool(row)
+  function toggle_tool(row)
     local list = {}
     for _, n in ipairs(saved_list("tools.disabled")) do
       if n ~= row.name then
@@ -805,7 +890,7 @@ function M.new(want, opts)
     end
   end
 
-  local function toggle_plugin(row)
+  function toggle_plugin(row)
     local list = {}
     for _, n in ipairs(saved_list("plugins.disabled")) do
       if n ~= row.name then
@@ -857,7 +942,7 @@ function M.new(want, opts)
       local bad = number_error(row, value)
       if bad then return saved_note(bad) end
     end
-    local pv = st.prov
+    local pv = row.pv
     if pv.new then
       pv.draft[row.key] = value
       return redraw()
@@ -963,6 +1048,7 @@ function M.new(want, opts)
       st.plugin_open = st.host and true
       return into_detail()
     end
+    if not gui and (row.kind == "new" or row.kind == "tool" and not space) then return into_detail() end
     if row.kind == "provider" or row.kind == "new" then
       if space then
         return
@@ -970,15 +1056,14 @@ function M.new(want, opts)
       if row.kind == "provider" then
         return use_provider(row.name)
       end
-      local blank = { name = "", base_url = "", model = "", type = "", key = "", api_key_env = "" }
-      st.prov, st.sel = row.kind == "new" and { new = true, draft = blank } or { name = row.name }, 1
+      st.prov, st.sel = { new = true, draft = blank_provider() }, 1
     elseif row.kind == "paction" then
       if space then
         return
       end
-      local name = st.prov.name
+      local name = row.pv.name
       if row.action == "save" then
-        local d = st.prov.draft
+        local d = row.pv.draft
         if not d.name:match("^[%w_%-]+$") then
           return saved_note("the name is letters, digits, _ and -")
         elseif provider_info(d.name) then
@@ -997,9 +1082,13 @@ function M.new(want, opts)
             return saved_note(err)
           end
           local function done()
-            st.prov = { name = d.name }
-            st.sel = 1
-            load_providers()
+            st.draft = nil
+            if gui then
+              st.prov, st.sel = { name = d.name }, 1
+              load_providers()
+            else
+              load_providers(function() st.chosen, st.sel_id = "provider:" .. d.name, nil end)
+            end
             saved_note(nil, "added " .. d.name)
           end
           if d.key ~= "" then
@@ -1029,7 +1118,7 @@ function M.new(want, opts)
               return saved_note(err)
             end
             bone.request("secrets/set", { provider = name, key = nil }, function()
-              st.prov, st.sel = nil, 1
+              st.prov, st.sel, st.chosen, st.sel_id = nil, 1, nil, nil
               load_providers()
               saved_note(nil, "deleted " .. name)
             end)
@@ -1058,7 +1147,7 @@ function M.new(want, opts)
       save(row, not row.value)
     elseif row.choices and #row.choices > 0 then
       save(row, next_choice(row))
-    elseif not space then
+    elseif not space and row.path then
       st.edit = row.value == nil and "" or tostring(row.value)
     end
   end
@@ -1169,6 +1258,11 @@ function M.new(want, opts)
     return false
   end
 
+  local function to_top()
+    st.sel = 1
+    if st.panes then st.chosen, st.sel_id = nil, nil end
+  end
+
   local function on_key(k)
     local list = rows()
     local row = list[st.sel]
@@ -1199,7 +1293,8 @@ function M.new(want, opts)
     local deep = st.host and st.page_view.doc or row and row.pane == "detail"
     if st.search then
       if k == "esc" then
-        st.query, st.search, st.sel = "", false, 1
+        st.query, st.search = "", false
+        to_top()
         return true
       elseif k == "enter" then
         st.search = false
@@ -1208,14 +1303,19 @@ function M.new(want, opts)
       elseif k ~= "up" and k ~= "down" and k ~= "pageup" and k ~= "pagedown" and k ~= "wheelup" and k ~= "wheeldown"
         and k ~= "home" and k ~= "end" then
         local q = bone.text.edit(st.query, k)
-        if q then st.query, st.sel = q, 1 end
+        if q then
+          st.query = q
+          to_top()
+        end
         return true
       end
     elseif k == "/" and not (st.host and st.page_view.doc) then
-      st.search, st.sel = true, 1
+      st.search = true
+      to_top()
       return true
     elseif k == "esc" and st.query ~= "" and not deep then
-      st.query, st.sel = "", 1
+      st.query = ""
+      to_top()
       return true
     end
     if (st.host or st.panes) and host_key(k, list, row) then return true end
@@ -1255,13 +1355,14 @@ function M.new(want, opts)
       activate(row, false)
     elseif k == "space" then
       activate(row, true)
-    elseif k == "r" and row and row.kind == "pfield" and st.prov and not st.prov.new then
+    elseif k == "r" and row and row.kind == "pfield" and not row.pv.new then
       save_provider_field(row, "")
     elseif k == "r" and row and row.path then
       reset(row)
     elseif k == "e" and row and row.kind == "provider" then
-      st.prov, st.sel = { name = row.name }, 1
+      if gui then st.prov, st.sel = { name = row.name }, 1 else into_detail() end
     elseif k == "a" and st.tabs[st.tab].name == "providers" and not st.prov then
+      st.chosen = "new"
       activate({ kind = "new" })
     elseif k == "d" and row and row.kind == "provider" then
       if not row.added then
@@ -1339,7 +1440,8 @@ function M.new(want, opts)
         redraw()
         return true
       elseif st.search then
-        st.query, st.sel = st.query .. (text or ""):gsub("[\r\n]", " "), 1
+        st.query = st.query .. (text or ""):gsub("[\r\n]", " ")
+        to_top()
         redraw()
         return true
       end

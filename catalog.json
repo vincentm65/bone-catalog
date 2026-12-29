@@ -399,14 +399,14 @@
     "name": "dev-studio",
     "title": "Dev Studio",
     "kind": "tui",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "description": "Shared dialogs for both apps, grouped menus, full-page settings, a desktop chat menu and tool cards, light and dark themes and accent colors",
     "min_bone_version": "3.0.17",
     "capabilities": [],
     "files": [
       {
         "path": "README.md",
-        "sha256": "a87447f97b7c76ba2a3d862c6286824d4df019380897318716bb1a828ee27646"
+        "sha256": "3c678b12431d5c952af2f73d8852ac3283f1b6d2db2c900cce32ada42f12cc27"
       },
       {
         "path": "colors/black.lua",
@@ -446,7 +446,7 @@
       },
       {
         "path": "lua/bone/config.lua",
-        "sha256": "4d194111e78943410c0fd5f6621b7cb743dbda3f0a0d38670b8fe0e49e2dd3d4"
+        "sha256": "8b8ee9f31e378d5bdc5058480678de9606e58393f0868e4ef12cc723e1f49c25"
       },
       {
         "path": "lua/bone/desktop/help.lua",
@@ -542,19 +542,19 @@
       },
       {
         "path": "lua/bone/settings_page.lua",
-        "sha256": "6f5d135f71a821fa3e91104706330bf83348e8cbd527f1e03afe4f19a99ddd9d"
+        "sha256": "518c1f03a58f1f1b5f68a57a465e5318e1d06d434a4bcc4ec1926d1aa5f3a561"
       },
       {
         "path": "lua/bone/studio.lua",
-        "sha256": "8fc21aa842dc431e262b6a4aeee79495370978a1e7bf061701d3707b1d3cf42d"
+        "sha256": "e2bcb8af52136e1c8ed00e491c2a5739d23313ff07a51d18600de92cdda6d72c"
       },
       {
         "path": "manifest.json",
-        "sha256": "b0350134afd120905360abf08b9a4e9d939f9b6c549035b96718348858a011aa"
+        "sha256": "c0fccd3611f10e9f5e1ef86bd4064a487fc3ac928df01b2c0478a468887b01e2"
       },
       {
         "path": "tui/defaults.lua",
-        "sha256": "405a03a6eadc32025cc305cfd9b9fba549b0ceed51358bd33f344bbde9c34f20"
+        "sha256": "38b7a78d185bebd736a0b93dbc94ba0dd72a884d6a036600ee41abbe0b059ad2"
       },
       {
         "path": "ui/api.lua",

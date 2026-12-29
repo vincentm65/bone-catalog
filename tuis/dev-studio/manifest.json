@@ -1,6 +1,6 @@
 {
   "title": "Dev Studio",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Shared dialogs for both apps, grouped menus, full-page settings, a desktop chat menu and tool cards, light and dark themes and accent colors",
   "min_bone_version": "3.0.17"
 }
