@@ -124,6 +124,8 @@ unless the model names it.
 **`/subagents`** opens a popup: setups on the left, the selected one's settings
 on the right. Every change is saved at once.
 
+In the Dev Studio library it is the Subagents page of settings.
+
 - `n` creates an agent (a name, then its fields); `r` renames, `d` deletes.
 - Up/down move through the agents and then the selected one's fields:
   description (advertised to the model), system prompt, provider, model and

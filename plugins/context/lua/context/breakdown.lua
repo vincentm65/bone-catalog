@@ -26,6 +26,14 @@ local function call_glimpse(c)
   end
   return tostring(c.name)
 end
+local function brief(s)
+  local cut = #s > 400
+  s = s:sub(1, 400):gsub("%s+", " "):match("^%s*(.-)%s*$")
+  if #s > 160 then s, cut = s:sub(1, 160), true end
+  -- Do not end inside a UTF-8 sequence.
+  if cut then s = s:gsub("[\192-\255][\128-\191]*$", "") end
+  return s
+end
 -- A one-line glimpse of a message (current view only; nothing is kept).
 local function glimpse(m)
   local s = type(m.content) == "string" and m.content or ""
@@ -34,12 +42,7 @@ local function glimpse(m)
     for _, c in ipairs(m.tool_calls or {}) do calls[#calls + 1] = call_glimpse(c) end
     s = #calls > 0 and ("→ " .. table.concat(calls, " · ")) or (#(m.images or {}) > 0 and "[image]" or "")
   end
-  local cut = #s > 400
-  s = s:sub(1, 400):gsub("%s+", " "):match("^%s*(.-)%s*$")
-  if #s > 160 then s, cut = s:sub(1, 160), true end
-  -- Do not end inside a UTF-8 sequence.
-  if cut then s = s:gsub("[\192-\255][\128-\191]*$", "") end
-  return s
+  return brief(s)
 end
 function M.new()
   local d = { rows = {}, tools = {}, largest = {}, bytes = 0, messages = 0, image_count = 0 }
@@ -79,7 +82,7 @@ end
 function M.add_system(d, bytes) add(d, "system", bytes) end
 function M.messages(d, messages, opts)
   opts = opts or {}
-  local names = opts.names or {}
+  local names, calls = opts.names or {}, opts.calls or {}
   for _, m in ipairs(messages) do
     for _, c in ipairs(m.tool_calls or {}) do names[c.id] = c.name end
   end
@@ -108,13 +111,14 @@ function M.messages(d, messages, opts)
     d.messages = d.messages + 1
     d.largest[#d.largest + 1] = { index = i + (opts.offset or 0), role = m.role,
       name = m.role == "tool" and names[m.call_id or m.tool_call_id] or nil, bytes = d.bytes - before,
-      preview = opts.preview and glimpse(m) or nil }
+      preview = opts.preview and glimpse(m) or nil,
+      call = m.role == "tool" and calls[m.call_id or m.tool_call_id] or nil }
   end
 end
 function M.current(snapshot, captured, reasoning)
-  local d, names, messages = M.new(), {}, {}
+  local d, names, calls, messages = M.new(), {}, {}, {}
   for _, m in ipairs(snapshot.messages) do
-    for _, c in ipairs(m.tool_calls or {}) do names[c.id] = c.name end
+    for _, c in ipairs(m.tool_calls or {}) do names[c.id], calls[c.id] = c.name, brief(call_glimpse(c)) end
   end
   local summary = snapshot.summary
   local through = type(summary) == "table" and summary.through or 0
@@ -122,7 +126,7 @@ function M.current(snapshot, captured, reasoning)
     add(d, "summary", #("Summary of the earlier conversation:\n\n" .. summary.text))
   end
   for i = through + 1, #snapshot.messages do messages[#messages + 1] = snapshot.messages[i] end
-  M.messages(d, messages, { offset = through, names = names, reasoning = reasoning, preview = true })
+  M.messages(d, messages, { offset = through, names = names, calls = calls, reasoning = reasoning, preview = true })
   if captured and captured.system_bytes then M.add_system(d, captured.system_bytes) end
   M.add_definitions(d, captured and captured.definitions)
   d.summarized, d.stored_messages = through, #snapshot.messages

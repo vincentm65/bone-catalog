@@ -1,17 +1,23 @@
 # Dev Studio
 
-A library for the terminal and desktop app. Version 1.1.0 gives the catalog,
-help, pickers and plugin dialogs a common layout in each app.
+A library for the terminal and desktop app. Settings, the catalog, help and the
+screens of the Subagents, MCP, Usage and Context plugins are pages of one
+settings window.
 
 * Terminal menus group related choices, align descriptions and shortcuts,
-  and trim hints to fit small windows. Catalog confirmations keep the list in view.
+  and trim hints to fit small windows.
 * Desktop dialogs center over the window. The model picker stays next to the
   composer and chat menus stay next to the chat you clicked.
 * Desktop chats have an 800 px reading column by default. Click a tool card
   to expand it; the tool detail setting still controls grouping and previews.
 
-* Settings fill the page in the desktop app, with the list of pages on the
-  left and a search; in the terminal they are a card with a list of sections.
+* Settings fill the page in the desktop app, with the list of pages in place of
+  the chat sidebar, a search, and details in a panel on the right. A button
+  shrinks them to a window over the chat. The terminal has the same pages in the
+  same groups.
+* `/subagents`, `/mcp`, `/usage`, `/context`, `/catalog` and `/help` open settings
+  on their page. The first four show only while their plugin is on; the library
+  needs none of them. Other plugins are under Installed.
 * A command menu that searches commands, settings and chats: `/menu`, or
   ctrl+shift+p.
 * A new model picker in both apps.
@@ -25,7 +31,37 @@ choice until it has one of its own. `standard` in place of `dev-studio` goes
 back.
 
 The library uses bone's catalog actions, popup and element renderers, and tool
-views. Plugins that draw their own dashboards or use fixed coordinates keep
-their own layouts. Native file dialogs belong to the operating system. Some
+views. A plugin that opens a `bone.ui.popup` of its own keeps its own layout. Native file dialogs belong to the operating system. Some
 screens, including settings, replace bone's files and may need updates when
 bone changes.
+
+## A settings page for a plugin
+
+The library adds `bone.ui.page`. Test for it, so the plugin still works in other
+libraries:
+
+```lua
+local page = bone.ui.page and bone.ui.page({
+  name = "notes", title = "Notes", group = "Activity", icon = "chat",
+  desc = "What you wrote down.",
+  view = function(query)
+    return { sections = { { title = "Notes", rows = {
+      { id = "first", title = "First note", desc = "Buy milk", press = function() end },
+    } } } }
+  end,
+})
+bone.cmd.create("notes", function(arg)
+  if page then page:open(arg) else open_popup() end
+end, { desc = "Your notes" })
+```
+
+* `name` is the plugin's folder name, so the page can hold the options of its
+  `manifest.json`: a section lists them by key in `options`.
+* `group` is `Agent`, `Plugins`, `Activity` or `""` (the bottom); `order` places it
+  in the group and `badge` returns a count.
+* `view` returns `sections`, and if it wants them `detail` (the panel on the
+  right), `tabs`, `action`, `search`, `chip` and `hints`. A section has `rows`,
+  `options`, a `chart` or `text`.
+* `enter(arg)` runs when the page opens, `leave()` when it closes and
+  `on_key(key, row)` before the page's own keys.
+* `page:update()` draws it again, `page:active()` tells whether it is showing.

@@ -38,7 +38,7 @@ function M.stepper(value, down, up)
     key("−", down),
     { min_width = 54, height = 28, padding = { 0, 8 }, direction = "row", justify = "center", align = "center",
       border = { 0, 1, 0, 1 }, border_color = "PromptBorder",
-      { text = value, size = style.size.body, hl = "Normal", wrap = false } },
+      { text = value, size = style.size.body + 1, hl = "Normal", wrap = false } },
     key("+", up),
   })
 end
@@ -74,32 +74,40 @@ function M.dropdown(text, click, o)
   }, o), click)
 end
 
+function M.quiet_button(label, click)
+  return M.press(style.finish({ direction = "row", align = "center", height = 30, padding = { 0, 12 }, shrink = 0,
+    radius = style.radius.sm, border = 1, border_color = "PromptBorder",
+    { text = label, size = style.size.body + 1, medium = true, hl = "Normal", wrap = false } }), click)
+end
+
 function M.row_line()
   return style.alpha("PromptBorder", "c0", "fg", "WinSeparator")
 end
 
 function M.setting(o)
   local node = {
-    id = o.id, direction = "row", align = "center", gap = 14, min_height = o.desc and 57 or 48, padding = { 8, 10 },
+    id = o.id, direction = "row", align = "center", gap = 14, min_height = o.desc and 55 or 46, padding = { 7, 10 },
     border = { 1, 0, o.last and 1 or 0, 0 }, border_color = M.row_line(), bg = o.on and style.hover() or nil,
     o.icon and require("bone.nodes.icons").node(o.icon, { size = 18, hl = "Dim" }) or o.mark or nil,
     {
-      direction = "column", grow = 1, width = 0,
-      { text = o.title, size = style.size.body + 1, medium = true, hl = o.danger and "ErrorMsg" or "Normal",
+      direction = "column", grow = 1, width = 0, gap = 1,
+      { text = o.title, size = style.size.body + 1, medium = not o.danger, hl = o.danger and "ErrorMsg" or "Normal",
         wrap = false, text_overflow = "ellipsis" },
       o.desc and { text = o.desc, size = style.size.body, hl = o.desc_hl or "Dim", wrap = false, text_overflow = "ellipsis" } or nil,
     },
   }
-  for _, c in ipairs(o.controls or {}) do node[#node + 1] = c end
-  if o.go then node[#node + 1] = require("bone.nodes.icons").node("chevron_right", { size = 14, hl = "Dim" }) end
+  local right = { direction = "row", align = "center", gap = 10, shrink = 0 }
+  for _, c in ipairs(o.controls or {}) do right[#right + 1] = c end
+  if o.go then right[#right + 1] = require("bone.nodes.icons").node("chevron_right", { size = 14, hl = "Dim" }) end
+  if #right > 0 then node[#node + 1] = right end
   return o.click and M.press(node, o.click) or style.finish(node)
 end
 
 function M.nav(o)
   local muted = (bone.hl.get("Muted") or {}).fg and "Muted" or "Dim"
   return M.press({
-    id = o.id, direction = "row", align = "center", gap = 11, height = 33, shrink = 0, padding = { 0, 10 },
-    radius = style.radius.sm, bg = o.on and "PanelSelected" or nil,
+    id = o.id, direction = "row", align = "center", gap = 11, height = o.height or 32, shrink = 0, padding = { 0, 10 },
+    radius = style.radius.sm, bg = o.on and style.alpha("Normal", "12", "fg", "PanelSelected") or nil,
     require("bone.nodes.icons").node(o.icon, { size = 16, hl = o.on and "Primary" or "Dim" }),
     { text = o.label, size = style.size.body + 1, hl = o.on and "Normal" or muted, grow = 1, width = 0,
       wrap = false, text_overflow = "ellipsis" },
@@ -107,7 +115,13 @@ function M.nav(o)
   }, o.click, nil, not o.on)
 end
 
-local entry, search, field, hints = M.entry, M.search_box, M.field, M.hints
+local entry, search, field, hints, segmented = M.entry, M.search_box, M.field, M.hints, M.segmented
+
+function M.segmented(names, current, pick, o)
+  local row = segmented(names, current, pick, o)
+  if row[current] then row[current].bg = style.alpha("Normal", "1e", "fg", "Selection") end
+  return row
+end
 
 function M.entry(on, children, click)
   local row = entry(on, children, click)
@@ -131,17 +145,16 @@ function M.dialog_head(title, o)
   })
 end
 
-function M.title(text)
-  return M.dialog_head(text)
-end
-
 function M.search_box(query, o)
   local row = search(query, o)
   if not o.click and not o.key then
     row.bg, row.radius, row.height = nil, nil, 40
     row.border, row.border_color = { 0, 0, 1, 0 }, "PromptBorder"
-    row[2].size = style.size.body + 1
+  else
+    row.gap = 10
+    row[1] = require("bone.nodes.icons").node("search", { size = 16, hl = "Dim" })
   end
+  row[2].size = style.size.body + 1
   return row
 end
 

@@ -13,6 +13,14 @@ local RANGES = {
 }
 local NO_MAX = 1000000000
 
+function M.format_int(n)
+  local s = tostring(math.floor(n + 0.5))
+  if math.abs(n) < 1000 then return s end
+  local sign, digits = s:match("^(-?)(%d+)$")
+  if not digits then return s end
+  return sign .. digits:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+end
+
 local function range_of(row)
   local min = row.min or ((tonumber(row.default) or 0) < 0 and -NO_MAX) or 0
   return min, row.max or NO_MAX
@@ -125,6 +133,45 @@ local function manifest_pages(titles, descs)
   return pages
 end
 
+local catalog_page = require("bone.catalog_page")
+require("bone.help_page")
+
+local NAV = {
+  { "Preferences",
+    { id = "appearance", label = "Appearance", icon = "palette", desc = "How bone looks on this computer." },
+    { id = "chat", label = "Chat", icon = "chat", desc = "How messages, reasoning and tool calls are shown." } },
+  { "Agent", at = 3,
+    { id = "providers", tab = "providers", label = "Models and providers", icon = "model", desc = "The services bone can use, and the models each one offers." },
+    { id = "tools", tab = "tools", label = "Tools", icon = "wrench", desc = "What the agent is allowed to use." },
+    { id = "compact", tab = "compact", label = "Compaction", icon = "compress", desc = "How long chats are shortened to free up memory." },
+    { id = "hooks", tab = "hooks", label = "Hooks", icon = "hook", desc = "Lua that runs at set points in a chat." } },
+  { "Plugins",
+    { id = "plugins", tab = "plugins", label = "Installed", icon = "layers", desc = "The plugins on this computer." } },
+  { "Activity" },
+  { "",
+    { id = "advanced", label = "Advanced", icon = "sliders", desc = "Input, timing and everything else." } },
+}
+
+function M.nav()
+  local out = {}
+  for _, base in ipairs(NAV) do
+    local group, pages = { unpack(base) }, {}
+    for name, spec in pairs(bone.ui.pages) do
+      if spec.group == base[1] then
+        pages[#pages + 1] = { id = name, tab = name, label = spec.title, icon = spec.icon or "plug", desc = spec.desc,
+          badge = spec.badge, order = spec.order or 100 }
+      end
+    end
+    table.sort(pages, function(a, b)
+      if a.order ~= b.order then return a.order < b.order end
+      return a.label < b.label
+    end)
+    for i, item in ipairs(pages) do table.insert(group, base.at and base.at + i - 1 or #group + 1, item) end
+    if #group > 1 then out[#out + 1] = group end
+  end
+  return out
+end
+
 local function tabs(titles, descs)
   local out = {
     { name = "general", title = "General" },
@@ -149,6 +196,11 @@ local function tabs(titles, descs)
     if not seen[p.name] then
       seen[p.name] = true
       out[#out + 1] = { name = p.name, title = p.title, page = p, section = p.name == "compact" and 1 or 3 }
+    end
+  end
+  for name, spec in pairs(bone.ui.pages) do
+    if not seen[name] then
+      out[#out + 1] = { name = name, title = spec.title, page = { name = name, title = spec.title, fields = {} }, section = spec.own and 1 or 3 }
     end
   end
   return out, fixed
@@ -384,14 +436,161 @@ function M.new(want, opts)
     return rows
   end
 
-  local function seek(list, from, dir)
+  local function seek(list, from, dir, pane)
+    local function skip(r) return r.kind == "header" or pane and r.pane ~= pane end
     local i = math.max(1, math.min(from, math.max(#list, 1)))
-    while list[i] and list[i].kind == "header" do i = i + dir end
+    while list[i] and skip(list[i]) do i = i + dir end
     if not list[i] then
       i = math.max(1, math.min(from, math.max(#list, 1)))
-      while list[i] and list[i].kind == "header" do i = i - dir end
+      while list[i] and skip(list[i]) do i = i - dir end
     end
     return list[i] and i or 1
+  end
+
+  local function leave()
+    local spec = st.host
+    st.host, st.page_view, st.detail, st.plugin_open, st.sel_id, st.moved = nil, nil, nil, nil, nil, nil
+    if spec then
+      spec.redraw = nil
+      if spec.leave then spec.leave() end
+    end
+  end
+
+  local function retab()
+    local names = {}
+    for name in pairs(bone.ui.pages) do names[#names + 1] = name end
+    table.sort(names)
+    for _, e in ipairs(bone.fs.list(bone.config_dir .. "/plugins") or {}) do names[#names + 1] = e.name end
+    local sign = table.concat(names, "/")
+    if sign == st.sign then return end
+    local again = st.sign ~= nil
+    st.sign = sign
+    if not again then return end
+    local here = st.tabs[st.tab]
+    st.tabs, st.tab = tabs(titles, descs), nil
+    for i, t in ipairs(st.tabs) do if t.name == here.name then st.tab = i end end
+    if not st.tab then
+      st.tabs[#st.tabs + 1] = here
+      st.tab = #st.tabs
+    end
+    load_plugins()
+  end
+
+  local function sync()
+    retab()
+    local spec = not st.installed and bone.ui.pages[st.tabs[st.tab].name] or nil
+    if spec == st.host then return end
+    leave()
+    st.host = spec
+    if spec then
+      spec.redraw = redraw
+      local arg = spec.arg or st.arg
+      spec.arg, st.arg, st.direct = nil, nil, (arg or "") ~= ""
+      st.focus = spec.enter and spec.enter(arg) or nil
+    end
+  end
+
+  local function plugin_detail(t, fields, used)
+    local settings = {}
+    for _, r in ipairs(fields) do
+      if r.kind == "field" and not used[r.name] then settings[#settings + 1] = r.name end
+    end
+    return { title = t.title, subtitle = "Plugin", sections = {
+      { title = #settings > 0 and "Settings" or nil, options = settings },
+      { title = "Manage", quiet = true, rows = {
+        { id = "plugin-updates", title = "Check for updates", go = true, press = function() opts.go("catalog") end },
+        { id = "plugin-remove", title = "Remove plugin", danger = true,
+          ask = "Remove " .. t.title .. "? It is moved to ~/.bone/plugins-backup.",
+          press = function()
+            require("bone.catalog").remove(t.name, function(ok, err)
+              if ok then return opts.reopen("plugins") end
+              st.note = { tostring(err), "ErrorMsg" }
+              redraw()
+            end)
+          end },
+      } },
+    } }
+  end
+
+  local function host_rows(t)
+    local view = st.host.view(st.query) or {}
+    local out, by, used = {}, {}, {}
+    local fields = field_rows(t.page)
+    for _, r in ipairs(fields) do
+      if r.kind == "field" then by[r.name] = r end
+    end
+    local quiet
+    local function put(row, pane)
+      row.pane, row.quiet = pane, quiet
+      out[#out + 1] = row
+    end
+    local function add(sections, pane)
+      for _, s in ipairs(sections or {}) do
+        quiet = s.quiet
+        if s.title then put({ kind = "header", label = s.title, desc = "" }, pane) end
+        if s.text then put({ kind = "header", label = s.text, desc = "", text = true }, pane) end
+        if s.chart then put({ kind = "header", label = "", desc = "", chart = s.chart }, pane) end
+        if s.empty and (s.always or #(s.rows or {}) == 0) then put({ kind = "header", label = s.empty, desc = "", empty = true }, pane) end
+        for _, option in ipairs(s.options or {}) do
+          local name = type(option) == "table" and option[1] or option
+          if by[name] then
+            if type(option) == "table" then
+              by[name].label, by[name].desc = option.title or by[name].label, option.desc or ""
+            end
+            used[name] = true
+            by[name].id = by[name].path
+            put(by[name], pane)
+          end
+        end
+        for _, item in ipairs(s.rows or {}) do
+          local row = {}
+          if item.plugin then
+            for _, p in ipairs(plugin_rows()) do
+              if p.name == t.name then row = p end
+            end
+            row.id = "plugin"
+          else
+            for k, v in pairs(item) do row[k] = v end
+            row.kind, row.type = "item", item.type or type(item.value)
+            row.id = item.id or item.title
+          end
+          row.label, row.desc = item.model and require("bone.models").pretty(item.model) or item.title, item.desc or ""
+          put(row, pane)
+        end
+      end
+    end
+    add(view.sections, "main")
+    if st.plugin_open then
+      for _, r in ipairs(out) do r.current = r.kind == "plugin" end
+    end
+    st.page_view = view
+    st.detail = st.plugin_open and plugin_detail(t, fields, used) or view.detail
+    if st.detail then
+      if st.detail.model then st.detail.title = require("bone.models").pretty(st.detail.model) end
+      add(st.detail.sections, "detail")
+    end
+    st.lit = st.moved or st.detail ~= nil or not view.overview
+    return out
+  end
+
+  local function place(list)
+    if not st.host then return list end
+    local here = list[st.sel]
+    local want_id = st.focus or st.sel_id
+    if st.focus or not st.sel_id or st.sel == st.sel_at and (here or {}).id ~= st.sel_id then
+      local at, current
+      for i, r in ipairs(list) do
+        if want_id and r.id == want_id then at = at or i end
+        if r.current then current = current or i end
+      end
+      st.sel = at or current or st.sel
+      if st.focus and at and list[at].set and type(list[at].value) ~= "boolean" and not list[at].choices then st.edit = tostring(list[at].value or "") end
+      st.focus = nil
+    end
+    st.sel = math.max(1, math.min(st.sel, math.max(#list, 1)))
+    st.sel = seek(list, st.sel, 1, (list[st.sel] or {}).pane)
+    st.sel_at, st.sel_id = st.sel, not st.page_view.loading and (list[st.sel] or {}).id or nil
+    return list
   end
 
   local function normalized(list)
@@ -434,6 +633,8 @@ function M.new(want, opts)
       return tool_rows()
     elseif t.name == "hooks" then
       return hook_rows()
+    elseif st.host then
+      return host_rows(t)
     end
     return field_rows(t.page)
   end
@@ -448,14 +649,15 @@ function M.new(want, opts)
   end
 
   local function rows()
+    sync()
     local at = st.tabs[st.tab]
-    M.last_tab = st.tabs[at.section or st.tab].name
+    M.last_tab = st.view or st.tabs[at.section or st.tab].name
     local where = st.tab .. ":" .. (st.prov and (st.prov.name or "+") or "")
     if st.search_where ~= where then
       st.query, st.search, st.search_where = "", false, where
     end
     local list = all_rows()
-    if st.query == "" then return normalized(list) end
+    if st.query == "" or st.host and (st.page_view.search or st.page_view.doc) then return normalized(place(list)) end
     local out = {}
     for _, r in ipairs(list) do
       local text, match = haystack(r), r.kind ~= "new"
@@ -481,6 +683,17 @@ function M.new(want, opts)
   end
 
   local function save(row, value)
+    if row.kind == "item" then
+      local err, focus = row.set(value)
+      if err then
+        st.note = { err, "ErrorMsg" }
+        if type(value) == "string" and not row.choices then st.edit = value end
+      elseif focus then
+        st.focus = focus
+        rows()
+      end
+      return redraw()
+    end
     if row.kind == "option" then
       local ok, e = pcall(function()
         bone.o[row.name] = value
@@ -648,9 +861,49 @@ function M.new(want, opts)
     end)
   end
 
+  local function press(row)
+    local function run()
+      st.focus = row.press()
+      if not st.closed then rows() end
+    end
+    if row.ask then st.ask = { text = row.ask, action = run } else run() end
+  end
+
+  local function into_detail()
+    for i, r in ipairs(rows()) do
+      if r.pane == "detail" and r.kind ~= "header" then
+        st.sel = i
+        return
+      end
+    end
+  end
+
+  local function back()
+    local list = rows()
+    for i, r in ipairs(list) do
+      if r.pane == "main" and r.current then st.sel = i end
+    end
+    if (list[st.sel] or {}).pane ~= "main" then st.sel = seek(list, 1, 1, "main") end
+    if not st.plugin_open and st.page_view.overview and st.detail and st.detail.close then st.detail.close() end
+    st.plugin_open = nil
+  end
+
   local function activate(row, space)
     if not row then
       return
+    end
+    if row.kind == "item" then
+      local flag = type(row.value) == "boolean"
+      if space and not flag then return end
+      if space or flag and not row.detail and not row.press then return save(row, not row.value) end
+      if row.detail then return into_detail() end
+      if row.press then return press(row) end
+      if row.choices then return save(row, next_choice(row)) end
+      if row.set then st.edit = tostring(row.value or "") end
+      return
+    elseif st.host and row.kind == "plugin" and not space then
+      st.plugin_open = true
+      return into_detail()
     end
     if row.kind == "provider" or row.kind == "new" then
       if space then
@@ -772,6 +1025,8 @@ function M.new(want, opts)
     local value = text
     if row.kind == "pfield" then
       return save_provider_field(row, text)
+    elseif row.kind == "item" then
+      return save(row, text)
     end
     if row.type == "integer" or row.type == "number" then
       value = text:match("^%-?%d*%.?%d*$") and tonumber(text) or nil
@@ -795,14 +1050,73 @@ function M.new(want, opts)
     if st.tabs[st.tab].name == "hooks" then load_hooks() end
   end
 
+  local MOVES = { up = -1, k = -1, wheelup = -1, down = 1, j = 1, wheeldown = 1, pageup = -10, pagedown = 10 }
+
+  local function host_key(k, list, row)
+    if st.host.on_key and not st.search and st.host.on_key(k, row) then return true end
+    local doc = st.page_view.doc
+    if doc then
+      if MOVES[k] then st.scroll = math.max(0, (st.scroll or 0) + MOVES[k] * (k:match("^wheel") and 3 or 1))
+      elseif k == "home" or k == "end" then st.scroll = k == "home" and 0 or math.huge
+      elseif k == "esc" or k == "q" then
+        st.scroll, st.focus = nil, doc.close()
+        rows()
+      end
+      return true
+    end
+    local pane = row and row.pane or "main"
+    if MOVES[k] or k == "home" or k == "end" then
+      local by, was = MOVES[k], st.sel
+      if not st.lit then
+        st.moved = by ~= -1 and k ~= "home"
+        return true
+      end
+      if by then st.sel = seek(list, st.sel + by, by < 0 and -1 or 1, pane)
+      else st.sel = seek(list, k == "home" and 1 or #list, k == "home" and 1 or -1, pane) end
+      local now = list[st.sel]
+      st.moved = st.sel ~= was or k == "end" or (by or -1) > 0
+      if now and now.pane == "main" then st.plugin_open = nil end
+      if now and now.select then now.select() end
+      return true
+    end
+    if st.search then return false end
+    local action = st.page_view and st.page_view.action
+    if action and action.key == k then
+      press(action)
+      return true
+    end
+    for i, r in ipairs(list) do
+      if r.key == k then
+        st.sel, st.moved = i, true
+        activate(r, false)
+        return true
+      end
+    end
+    if (k == "x" or k == "delete") and row and row.clear then
+      row.clear()
+      return true
+    elseif k == "esc" or k == "q" then
+      local up = pane == "detail" and not st.plugin_open and st.detail and st.detail.up
+      if up then
+        st.focus = up()
+        rows()
+      elseif pane == "detail" or st.plugin_open then back() else opts.close() end
+      return true
+    end
+    return false
+  end
+
   local function on_key(k)
     local list = rows()
     local row = list[st.sel]
     if st.edit then
-      if k == "enter" then
+      if k == "ctrl+s" or k == "enter" and not row.multiline then
         finish_edit(row)
+      elseif row.multiline and (k == "enter" or k == "shift+enter") then
+        st.edit = st.edit .. "\n"
       elseif k == "esc" then
-        st.edit = nil
+        st.edit, st.note = nil, nil
+        if row.cancel then row.cancel() end
       elseif allow_edit_key(row, st.edit, k) then
         st.edit = bone.text.edit(st.edit, k) or st.edit
       end
@@ -819,6 +1133,7 @@ function M.new(want, opts)
       return true
     end
     st.note = nil
+    local deep = st.host and (st.page_view.doc or row and row.pane == "detail")
     if st.search then
       if k == "esc" then
         st.query, st.search, st.sel = "", false, 1
@@ -833,13 +1148,14 @@ function M.new(want, opts)
         if q then st.query, st.sel = q, 1 end
         return true
       end
-    elseif k == "/" then
+    elseif k == "/" and not (st.host and st.page_view.doc) then
       st.search, st.sel = true, 1
       return true
-    elseif k == "esc" and st.query ~= "" then
+    elseif k == "esc" and st.query ~= "" and not deep then
       st.query, st.sel = "", 1
       return true
     end
+    if st.host and host_key(k, list, row) then return true end
     if st.tab > st.fixed and (k == "esc" or k == "q") then
       local page = st.tab
       st.tab = st.tabs[page].section
@@ -911,12 +1227,17 @@ function M.new(want, opts)
   load_plugins()
   load_tools()
   load_hooks()
+  if bone.settings.get("update.check") ~= false then catalog_page.load(600, redraw) else catalog_page.watch(redraw) end
   return {
     st = st,
     rows = rows,
     plugins = plugin_rows,
     on_key = on_key,
     activate = activate,
+    press = press,
+    back = back,
+    into_detail = into_detail,
+    leave = leave,
     edit_provider = function(name)
       st.prov, st.sel = { name = name }, 1
     end,
@@ -931,7 +1252,7 @@ function M.new(want, opts)
     paste = function(text)
       if st.edit then
         local row = rows()[st.sel]
-        local clean = (text or ""):gsub("[\r\n]", "")
+        local clean = row and row.multiline and (text or ""):gsub("\r\n?", "\n") or (text or ""):gsub("[\r\n]", "")
         if is_numeric(row) then
           local minus = st.edit == "" and clean:match("^%s*%-") and "-" or ""
           if row.type == "integer" then

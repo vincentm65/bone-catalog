@@ -75,7 +75,7 @@ local function node_window(p)
       direction = "column", block_input = true, on_click = place.close, on_secondary = place.close,
     }
     if place.full then
-      page.bg = "Normal"
+      page.bg = not place.clear and "Normal" or nil
       page[1] = content
       return page, true
     end

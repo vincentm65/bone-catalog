@@ -7,6 +7,7 @@
 local alive, window, serial = true, nil, 0
 local data, failure, loading, scroll, max_scroll, page = nil, nil, false, 0, 0, 1
 local mode = "current"
+local host
 
 -- Each category's color: a theme group's, linked so it follows the
 -- colorscheme. Without its background: groups such as DiffAdd carry one
@@ -168,17 +169,25 @@ local function close()
 end
 bone.plugin.on_shutdown(function() alive = false; close() end)
 
+local function visible()
+  return host ~= nil and host:active() or window ~= nil and bone.ui.is_open(window)
+end
+local function redraw()
+  if host and host:active() then host:update() elseif visible() then bone.ui.update(window, {}) end
+end
+
 local function load()
-  if not window or not bone.ui.is_open(window) then return end
+  if not visible() then return end
   serial = serial + 1
   local token, origin = serial, current()
-  data, failure, loading = nil, nil, true
+  if not host or data and data.session_id ~= origin then data = nil end
+  failure, loading = nil, true
   if not origin then failure, loading = "No conversation selected yet.", false; return end
   bone.rpc.call("context.get", { session_id = origin }, function(result, err)
-    if not alive or token ~= serial or current() ~= origin or not window or not bone.ui.is_open(window) then return end
+    if not alive or token ~= serial or current() ~= origin or not visible() then return end
     data, loading = result, false
     failure = err and (type(err) == "table" and err.message or tostring(err)) or nil
-    bone.ui.update(window, {})
+    redraw()
   end)
 end
 
@@ -435,6 +444,187 @@ local function open(request)
   })
   load()
 end
+local NAMES = { system = "System prompt", summary = "Earlier summary", user = "Your messages", assistant = "Replies",
+  reasoning = "Reasoning", calls = "Tool calls", results = "Tool results", definitions = "Tool definitions", images = "Images" }
+local ROLES = { system = { "system", "System prompt" }, user = { "user", "Your message" }, assistant = { "assistant", "Reply" }, tool = { "results", "Tool result" } }
+local VERBS = { read_file = "Read", write_file = "Wrote", edit_file = "Edited", shell = "Ran" }
+local WINDOWS = { 0, 32000, 64000, 128000, 200000, 256000, 400000, 1000000 }
+local picked, compacting, note
+
+local function message_title(m)
+  if m.call then
+    local name, rest = m.call:match("^(%S+)%s+(.+)$")
+    return VERBS[name] and VERBS[name] .. " " .. rest or m.call
+  end
+  return m.preview ~= "" and m.preview or m.name or (ROLES[m.role] or ROLES.user)[2]
+end
+
+local function pick(what)
+  picked = what
+  return what and "fact:Size" or nil
+end
+
+local function message_rows(d, limit, kind)
+  local rows = {}
+  for _, m in ipairs(d.largest) do
+    local role = ROLES[m.role] or ROLES.user
+    if #rows < limit and (not kind or role[1] == kind) then
+      rows[#rows + 1] = { id = "message:" .. m.index, title = message_title(m), desc = role[2], figure = num(tokens(m.bytes)),
+        current = not kind and picked == m.index, press = function() return pick(m.index) end }
+    end
+  end
+  return rows
+end
+
+local function facts(d, bytes)
+  local rows = {}
+  local function put(name, value) rows[#rows + 1] = { id = "fact:" .. name, title = name, right = value } end
+  put("Size", num(tokens(bytes)) .. " tokens")
+  put("Share of this chat", pct(d.bytes > 0 and bytes / d.bytes or 0))
+  return rows, put
+end
+
+local function chat_facts(d)
+  local rows, put = facts(d, d.bytes)
+  rows[2] = nil
+  local limit = tonumber(data.compact_limit) or 0
+  if limit > 0 then put("Compacts at", num(limit)) end
+  if mode == "current" and (d.messages ~= d.stored_messages or d.summarized > 0) then
+    put("Messages sent", d.messages .. " of " .. d.stored_messages)
+  end
+  if data.usage then
+    local input, cached = tonumber(data.usage.context_tokens or data.usage.input_tokens) or 0, tonumber(data.usage.cached_tokens) or 0
+    put("Provider counted", num(input))
+    if cached > 0 and input > 0 then put("Cached", pct(cached / input)) end
+  end
+  put("Bytes per token", data.calibrated and ("%.2f"):format(data.bytes_per_token) or "4 (estimate)")
+  for _, row in ipairs(rows) do row.id = "chat:" .. row.title end
+  return rows
+end
+
+local function side(d)
+  for _, m in ipairs(d.largest) do
+    if m.index == picked then
+      local rows, put = facts(d, m.bytes)
+      put("Message", "#" .. m.index)
+      return { icon = "chat", title = message_title(m), subtitle = (ROLES[m.role] or ROLES.user)[2], close = pick,
+        sections = { { rows = rows }, { title = "Starts with", empty = m.preview ~= "" and m.preview or "Nothing to show" } } }
+    end
+  end
+  for _, row in ipairs(d.rows) do
+    if row.key == picked then
+      local rows, put = facts(d, row.bytes)
+      put("Count", tostring(row.count))
+      local sections, list = { { rows = rows } }, {}
+      if row.key == "definitions" or row.key == "calls" or row.key == "results" then
+        for _, t in ipairs(d.tools) do
+          if t[row.key] > 0 then list[#list + 1] = t end
+        end
+        table.sort(list, function(a, b)
+          return a[row.key] == b[row.key] and a.name < b.name or a[row.key] > b[row.key]
+        end)
+        for i, t in ipairs(list) do list[i] = { id = "by-tool:" .. t.name, title = t.name, right = num(tokens(t[row.key])) } end
+        sections[2] = { title = "By tool", rows = list }
+      else
+        list = message_rows(d, 10, row.key)
+        if #list > 0 then sections[2] = { title = "Largest", rows = list } end
+      end
+      return { icon = "stack", title = NAMES[row.key], subtitle = "Part of this chat", close = pick, sections = sections }
+    end
+  end
+end
+
+local function compact()
+  local id = current()
+  if compacting or not id then return end
+  compacting, note = true, { text = "Compacting this chat…" }
+  redraw()
+  bone.request("session/compact", { session_id = id }, function(_, err)
+    if not alive then return end
+    compacting, note = false, err and { text = type(err) == "table" and err.message or tostring(err), bad = true } or { text = "Compacted" }
+    redraw()
+    load()
+  end)
+end
+
+local function window_row()
+  local now, choices, sizes = tonumber(bone.settings.get("context.window_tokens")) or 0, {}, {}
+  local list, known = {}, false
+  for _, v in ipairs(WINDOWS) do list[#list + 1], known = v, known or v == now end
+  if not known then list[#list + 1] = now end
+  table.sort(list)
+  for i, v in ipairs(list) do
+    choices[i] = v == 0 and "Unknown" or num(v)
+    sizes[choices[i]] = v
+  end
+  return { id = "window", title = "Context window", desc = "What the model can hold; providers do not say", choices = choices,
+    value = now == 0 and "Unknown" or num(now), set = function(choice)
+      bone.settings.set("context.window_tokens", sizes[choice], function(_, err)
+        note = err and { text = tostring(err), bad = true } or nil
+        redraw()
+      end)
+    end }
+end
+
+local function page_view()
+  local d = data and data[mode]
+  local view = {
+    overview = true, loading = loading and not data, note = note, chip = data and (data.title or data.session_id) or nil,
+    subtitle = mode == "request" and d and "What the last request sent, " .. ago(data.request_at) or nil,
+    hints = { { "1/2", "now/last" }, { "c", "compact" }, { "r", "refresh" } },
+    tabs = { items = { "Now", "Last request" }, on = mode == "current" and 1 or 2, pick = function(i) mode, picked = i == 1 and "current" or "request", nil end },
+  }
+  local options = { title = "Options", rows = { window_row() } }
+  if not d then
+    view.sections = { { title = "Breakdown", empty = failure or (loading or not data) and "Loading…" or "No request yet. Send a message first." }, options }
+    return view
+  end
+  local total, capacity, limit = tokens(d.bytes), tonumber(bone.settings.get("context.window_tokens")) or 0, tonumber(data.compact_limit) or 0
+  local scale = capacity > 0 and capacity or limit
+  local text = "tokens"
+  if scale > 0 then
+    text = ("of %s tokens, %s %s"):format(num(scale), pct(total / scale), capacity > 0 and "full" or "of the way to compacting")
+  end
+  local rows, stack = {}, {}
+  for _, row in ipairs(d.rows) do
+    if row.bytes > 0 then
+      local part = row.bytes / d.bytes
+      stack[#stack + 1] = { part = part * total / math.max(scale, total, 1), color = KIND[row.key].hl, label = NAMES[row.key] }
+      rows[#rows + 1] = { id = "kind:" .. row.key, title = NAMES[row.key], current = picked == row.key, press = function() return pick(row.key) end,
+        meter = { value = num(tokens(row.bytes)), part = part, color = KIND[row.key].hl } }
+    end
+  end
+  view.sections = {
+    { chart = { total = { value = num(total), text = text, bad = scale > 0 and total >= scale,
+      button = { label = compacting and "Compacting…" or "Compact this chat", press = compact } }, stack = stack } },
+    { title = "Breakdown", rows = rows, empty = "Nothing yet" },
+    { title = "Largest messages", rows = message_rows(d, 3), empty = "No messages yet" },
+    options,
+    { title = "This chat", rows = chat_facts(d) },
+  }
+  view.detail = picked and side(d) or nil
+  return view
+end
+
+if bone.ui.page then
+  host = bone.ui.page({
+    name = "context", title = "Context", group = "Activity", order = 2, icon = "gauge", desc = "What this chat sends to the model",
+    view = page_view,
+    enter = function(arg)
+      mode, picked, note = arg == "request" and "request" or "current", nil, nil
+      load()
+    end,
+    leave = function() serial = serial + 1 end,
+    on_key = function(k)
+      if k == "1" or k == "2" then mode, picked = k == "1" and "current" or "request", nil
+      elseif k == "c" then compact()
+      elseif k == "r" then load()
+      else return false end
+      return true
+    end,
+  })
+end
+
 for _, event in ipairs({ "chat/shown", "message/completed", "turn/finished", "session/compacted", "session/updated" }) do
   bone.on(event, function(ev)
     if event == "chat/shown" or ev.session_id == current() then load() end
@@ -443,6 +633,7 @@ end
 bone.cmd.create("context", function(c)
   local arg = (c.args or ""):match("^%s*(.-)%s*$")
   if arg ~= "" and arg ~= "request" then bone.notify("Usage: /context [request]", "error"); return end
+  if host then return host:open(arg == "request" and arg or nil) end
   open(arg == "request")
 end, { desc = "show what fills the conversation's context", complete = function()
   return { { value = "request", desc = "inspect the last observed model request" } }

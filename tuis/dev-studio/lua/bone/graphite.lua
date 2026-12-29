@@ -10,7 +10,7 @@ local dark = {
   gutter = "#555555",
   blue = "#4c8dff",
   green = "#5fd08a", yellow = "#f0b84a", orange = "#f0b84a", red = "#ff6b6b",
-  cyan = "#9ccfdd",
+  cyan = "#9ccfdd", purple = "#a78bfa",
   bubble = "#1a1a1a", code = "#141414",
   selection = "#363636", marked = "#1d3560",
   diff_add = "#7ee787", diff_add_bg = "#172b23", diff_del = "#ff7b72", diff_del_bg = "#34212a",
@@ -23,7 +23,7 @@ local light = {
   gutter = "#a3a3a3",
   blue = "#1f63d8",
   green = "#1a7f45", yellow = "#946200", orange = "#946200", red = "#d1242f",
-  cyan = "#1b6b80",
+  cyan = "#1b6b80", purple = "#6d4fd1",
   bubble = "#f0f0f0", code = "#f5f5f5",
   selection = "#dedede", marked = "#cfe0ff",
   diff_add = "#116329", diff_add_bg = "#dafbe1", diff_del = "#a40e26", diff_del_bg = "#ffebe9",
@@ -62,6 +62,10 @@ function M.apply(name)
   hl("ToolDone", { fg = p.green })
   hl("ToolCard", { bg = p.panel })
   hl("Success", { fg = p.green })
+  hl("Purple", { fg = p.purple })
+  hl("ContextAssistant", { fg = p.green })
+  hl("ContextResults", { fg = p.red })
+  hl("ContextDefinitions", { fg = p.purple })
   hl("DiffAdd", { fg = p.diff_add, bg = p.diff_add_bg })
   hl("DiffDelete", { fg = p.diff_del, bg = p.diff_del_bg })
   hl("InputAdded", { fg = p.diff_add, bg = p.panel })

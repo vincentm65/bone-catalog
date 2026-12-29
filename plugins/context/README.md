@@ -17,6 +17,8 @@ the conversation.
 - In the desktop app, click **Current** or **Last request**, **Refresh** or
   **Close**, and scroll the page. The same keys still work.
 
+In the Dev Studio library it is the Context page of settings.
+
 The dashboard shows:
 
 - **The total** and a meter split by category: system prompt, compaction

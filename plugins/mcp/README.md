@@ -66,6 +66,8 @@ pinned read-only tool runs alongside others as before.
 
 ## /mcp
 
+In the Dev Studio library this is the MCP servers page of settings.
+
 Servers on the left, the selected one on the right: its state, endpoint or
 command, last error and its first tools. Under them, how tools are loaded and
 how many tokens of definitions each request carries.

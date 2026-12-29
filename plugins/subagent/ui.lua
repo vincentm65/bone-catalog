@@ -12,7 +12,7 @@ local FIELDS = {
   { "model", "Model", "model ID on that provider" },
   { "tools", "Allowed tools", "comma-separated names · * all tools · none no tools" },
 }
-local id, st
+local id, st, page
 
 local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
@@ -23,6 +23,9 @@ local function message(err)
 end
 
 local function redraw()
+  if page and page:active() then
+    return page:update()
+  end
   if id and bone.ui.is_open(id) then
     bone.ui.update(id, {})
   end
@@ -97,23 +100,22 @@ local function open_field(name, key)
   st.note = nil
 end
 
-local function accept()
-  local inp = st.input
+local function apply(inp)
   local spec = st.agents[inp.name]
   local value = inp.value
   if inp.key == "tools" then
     local list, err = parse_tools(value)
     if err then
-      return note(err, true)
+      return err
     end
     spec.tools = list
   elseif inp.key == "rename" or inp.key == "new" then
     value = trim(value)
     if not value:match("^[%w][%w_-]*$") or #value > 64 then
-      return note("names are letters, digits, - and _ (start with a letter or digit)", true)
+      return "names are letters, digits, - and _ (start with a letter or digit)"
     end
     if st.agents[value] and value ~= inp.name then
-      return note("there is already an agent named " .. value, true)
+      return "there is already an agent named " .. value
     end
     if inp.key == "new" then
       st.agents[value] = {}
@@ -128,12 +130,19 @@ local function accept()
   save(inp.key == "new" and ("created " .. value) or "saved")
 end
 
-local function pick_provider(name)
+local function accept()
+  local err = apply(st.input)
+  if err then
+    note(err, true)
+  end
+end
+
+local function pick_provider(name, inherit, choose)
   bone.model.list(function(list, err)
     if err then
       return note(message(err), true)
     end
-    local items = { { name = "", model = "use the session's provider" } }
+    local items = { { name = "", model = inherit } }
     for _, p in ipairs(list or {}) do
       items[#items + 1] = p
     end
@@ -141,12 +150,20 @@ local function pick_provider(name)
       prompt = "provider for " .. name,
       format = function(p) return p.name == "" and "(inherit)" or (p.name .. "  " .. (p.model or "")) end,
       on_choice = function(p)
-        if p and st.agents[name] then
-          st.agents[name].provider = p.name ~= "" and p.name or nil
-          save("saved")
+        if p then
+          choose(p.name ~= "" and p.name or nil)
         end
       end,
     })
+  end)
+end
+
+local function pick_for(name)
+  pick_provider(name, "use the session's provider", function(provider)
+    if st.agents[name] then
+      st.agents[name].provider = provider
+      save("saved")
+    end
   end)
 end
 
@@ -235,7 +252,7 @@ local function fields(name)
       hint = editing and ((key == "system" and "enter newline · ctrl+s save" or "enter save") .. " · ctrl+u clear · esc cancel")
         or (f[3] .. " · enter edit · x inherit"),
       on_press = function()
-        if key == "provider" then pick_provider(name) else open_field(name, key) end
+        if key == "provider" then pick_for(name) else open_field(name, key) end
         redraw()
       end,
       on_key = function(k)
@@ -317,8 +334,132 @@ local function open(arg)
   id = bone.ui.popup({ title = "Subagents", view = view, on_key = on_key, width = 104, height = 28 })
 end
 
+local function save_default(key, value)
+  local function after(_, err)
+    note(err and ("not saved: " .. message(err)) or "saved", err ~= nil)
+  end
+  if value == nil or trim(value) == "" then
+    bone.settings.reset("subagent." .. key, after)
+  else
+    bone.settings.set("subagent." .. key, key == "system" and value or trim(value), after)
+  end
+end
+
+local function default_fields()
+  local rows = {}
+  for i = 2, #FIELDS do
+    local key, label = FIELDS[i][1], FIELDS[i][2]
+    rows[#rows + 1] = {
+      id = "default:" .. key, title = label, field = true, multiline = key == "system",
+      value = bone.settings.get("subagent." .. key) or "",
+      empty = ({ system = "Built-in instructions", provider = "The chat's provider", model = "The provider's model", tools = "All tools" })[key],
+      press = key == "provider" and function()
+        pick_provider("every agent", "use the chat's provider", function(provider) save_default(key, provider) end)
+      end or nil,
+      set = function(value)
+        if key == "tools" then
+          local _, err = parse_tools(value)
+          if err then return err end
+        end
+        save_default(key, value)
+      end,
+      clear = function() save_default(key) end,
+    }
+  end
+  return { icon = "fork", title = "Defaults", subtitle = "Every agent", sections = { { rows = rows } } }
+end
+
+local function agent_detail(name)
+  local spec, rows = st.agents[name], {}
+  for _, f in ipairs(FIELDS) do
+    local key = f[1]
+    rows[#rows + 1] = {
+      id = "field:" .. key, title = f[2], field = true, multiline = key == "system",
+      value = key == "tools" and tools_text(spec.tools) or spec[key] or "", empty = "Uses the default",
+      press = key == "provider" and function() pick_for(name) end or nil,
+      set = function(value) return apply({ name = name, key = key, value = value }) end,
+      clear = function()
+        spec[key] = nil
+        save("cleared (inherits the default)")
+      end,
+    }
+  end
+  return { icon = "fork", title = name, subtitle = "Subagent", sections = {
+    { rows = rows },
+    { title = "Manage", quiet = true, rows = {
+      { id = "rename", title = "Rename", key = "r", go = true, value = name,
+        set = function(value) return apply({ name = name, key = "rename", value = value }) end },
+      { id = "delete", title = "Delete agent", key = "d", hint = "delete", danger = true, ask = "Delete " .. name .. "?",
+        press = function()
+          st.agents[name], st.sel_name = nil, nil
+          save("deleted " .. name)
+        end },
+    } },
+  } }
+end
+
+local function page_view()
+  local options = { title = "Options", rows = {
+    { id = "defaults", title = "Defaults for every agent", desc = "Provider, model and tools when an agent sets none",
+      go = true, detail = true, current = st.defaults, select = function() st.defaults, st.closed = true, false end },
+    { plugin = true, title = "Subagents plugin", desc = "All its options, updates and removal" },
+  } }
+  if st.failed then
+    return { note = { text = st.failed, bad = true }, sections = { options }, detail = st.defaults and default_fields() or nil }
+  end
+  local name, list = current()
+  local rows = {}
+  for _, n in ipairs(list) do
+    rows[#rows + 1] = { id = "agent:" .. n, title = n, desc = st.agents[n].description, icon = "fork", go = true, detail = true,
+      current = n == name and not st.defaults,
+      select = function() st.sel_name, st.defaults, st.closed = n, false, false end }
+  end
+  if st.adding then
+    rows[#rows + 1] = { id = "new", title = "New agent name", icon = "fork", value = st.adding,
+      set = function(value)
+        local err = apply({ name = "", key = "new", value = value })
+        if not err then st.adding, st.defaults, st.closed = nil, false, false end
+        return err
+      end,
+      cancel = function() st.adding = nil end }
+  end
+  local detail
+  if st.defaults then detail = default_fields() elseif name then detail = agent_detail(name) end
+  if st.closed then detail = nil end
+  if detail then detail.close = function() st.closed = true end end
+  return {
+    note = st.note,
+    action = { label = "New agent", icon = "plus", key = "n", hint = "new", press = function()
+      st.adding = ""
+      return "new"
+    end },
+    sections = { { title = "Your agents", rows = rows, empty = "No agents yet. Create one, then the model can hand it work." }, options },
+    detail = detail,
+  }
+end
+
+if bone.ui.page then
+  page = bone.ui.page({
+    name = "subagent", title = "Subagents", group = "Agent", order = 1, icon = "fork",
+    desc = "Agents that bone can hand work to.", view = page_view,
+    enter = function(arg)
+      local agents, err = load()
+      st = { agents = agents or {}, sel = 1, failed = err }
+      if agents and arg and arg ~= "" then
+        if agents[arg] then
+          st.sel_name = arg
+        else
+          st.adding = arg
+          return "new"
+        end
+      end
+    end,
+  })
+end
+
 bone.cmd.create("subagents", function(c)
-  open(trim((c.args or ""):gsub("^add%s*", "")))
+  local arg = trim((c.args or ""):gsub("^add%s*", ""))
+  if page then page:open(arg) else open(arg) end
 end, { desc = "Create and tune named subagents: prompt, provider, model, tools" })
 
 -- A subagent call in the chat. Starting one is drawn as the agent at work

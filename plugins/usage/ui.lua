@@ -288,12 +288,16 @@ local function setup_colors()
   define("UsageValue", { link = "MdBold" })
 end
 
-local function heat(v, max)
+local function heat_level(v, max)
   v = tonumber(v) or 0
   if v <= 0 or max <= 0 then
-    return "UsageHeat0"
+    return 0
   end
-  return "UsageHeat" .. math.max(1, math.min(4, math.ceil(math.sqrt(v / max) * 4)))
+  return math.max(1, math.min(4, math.ceil(math.sqrt(v / max) * 4)))
+end
+
+local function heat(v, max)
+  return "UsageHeat" .. heat_level(v, max)
 end
 
 -- Sections: each returns a list of lines no wider than w. -------------------
@@ -808,6 +812,88 @@ local function parse_range(s)
   end
 end
 
+local function fetch(st, redraw, refresh)
+  st.focus = nil
+  st.gen = st.gen + 1
+  local gen = st.gen
+  local r = span(st.period, st.custom)
+  st.loading, st.err = true, nil
+  local results, pending, failed = {}, 0, nil
+  local session_id = (bone.chat.session() or {}).session_id
+  local qs = queries(r, session_id, st.filters)
+  -- Activity ignores the period, but follows model/session filters.
+  local f = st.filters
+  local day = ymd(os.time()) .. ":" .. (f.session and f.session[1] or "") .. ":" .. (f.model and table.concat(f.model, "\0") or "")
+  if not refresh and st.daily_day == day then
+    results.daily, qs.daily = st.daily_rows, nil
+  end
+  for _ in pairs(qs) do
+    pending = pending + 1
+  end
+  for name, sql in pairs(qs) do
+    local params = { r.from, r.to }
+    if name == "prev" then
+      params = { r.prev_from, r.prev_to }
+    elseif name == "daily" then
+      params = { 0, os.time() + DAY }
+    elseif name == "conversation" then
+      params = { session_id }
+    end
+    if name ~= "conversation" then
+      -- Numbered placeholders leave gaps when only one filter is active.
+      if f.session or (f.model and name ~= "tools") then params[3] = f.session and f.session[1] or "" end
+      if f.model and name ~= "tools" then params[4], params[5] = f.model[1], f.model[2] end
+    end
+    bone.request("store/query", { sql = sql, params = params }, function(res, err)
+      if gen ~= st.gen then
+        return
+      end
+      pending = pending - 1
+      if err then
+        failed = failed or (type(err) == "table" and err.message or tostring(err))
+      else
+        results[name] = res.rows or {}
+      end
+      if pending > 0 then
+        return
+      end
+      st.loading = false
+      if failed then
+        st.err = failed
+        return redraw()
+      end
+      local data = {
+        conversation = results.conversation and {
+          totals = results.conversation[1] or {}, current = true,
+          tools = { { "", (results.conversation[1] or {})[7], (results.conversation[1] or {})[8] } },
+        },
+        totals = results.totals[1] or {},
+        prev = results.prev and results.prev[1],
+        series = {},
+        models = results.models,
+        punch = results.punch,
+        daily = {},
+        sessions = results.sessions,
+        tools = results.tools,
+        filtered = f.session or f.model,
+        model_filter = f.model,
+      }
+      for _, row in ipairs(results.series) do
+        data.series[tostring(row[1])] = { row[2], row[3] }
+        data.series_first = data.series_first or tostring(row[1])
+      end
+      for _, row in ipairs(results.daily) do
+        if (tonumber(row[2]) or 0) > 0 then
+          data.daily[tostring(row[1])] = tonumber(row[2])
+        end
+      end
+      st.daily_rows, st.daily_day = results.daily, day
+      st.data, st.span, st.updated = data, r, os.time()
+      redraw()
+    end)
+  end
+end
+
 local function open(period, custom)
   setup_colors()
   local st = { period = period, custom = custom, scroll = 0, gen = 0, filters = {} }
@@ -843,87 +929,7 @@ local function open(period, custom)
     if desktop() then pcall(bone.gui.scroll, BODY, "top") end
   end
 
-  local function load(refresh)
-    st.focus = nil
-    st.gen = st.gen + 1
-    local gen = st.gen
-    local r = span(st.period, st.custom)
-    st.loading, st.err = true, nil
-    local results, pending, failed = {}, 0, nil
-    local session_id = (bone.chat.session() or {}).session_id
-    local qs = queries(r, session_id, st.filters)
-    -- Activity ignores the period, but follows model/session filters.
-    local f = st.filters
-    local day = ymd(os.time()) .. ":" .. (f.session and f.session[1] or "") .. ":" .. (f.model and table.concat(f.model, "\0") or "")
-    if not refresh and st.daily_day == day then
-      results.daily, qs.daily = st.daily_rows, nil
-    end
-    for _ in pairs(qs) do
-      pending = pending + 1
-    end
-    for name, sql in pairs(qs) do
-      local params = { r.from, r.to }
-      if name == "prev" then
-        params = { r.prev_from, r.prev_to }
-      elseif name == "daily" then
-        params = { 0, os.time() + DAY }
-      elseif name == "conversation" then
-        params = { session_id }
-      end
-      if name ~= "conversation" then
-        -- Numbered placeholders leave gaps when only one filter is active.
-        if f.session or (f.model and name ~= "tools") then params[3] = f.session and f.session[1] or "" end
-        if f.model and name ~= "tools" then params[4], params[5] = f.model[1], f.model[2] end
-      end
-      bone.request("store/query", { sql = sql, params = params }, function(res, err)
-        if gen ~= st.gen then
-          return
-        end
-        pending = pending - 1
-        if err then
-          failed = failed or (type(err) == "table" and err.message or tostring(err))
-        else
-          results[name] = res.rows or {}
-        end
-        if pending > 0 then
-          return
-        end
-        st.loading = false
-        if failed then
-          st.err = failed
-          return redraw()
-        end
-        local data = {
-          conversation = results.conversation and {
-            totals = results.conversation[1] or {}, current = true,
-            tools = { { "", (results.conversation[1] or {})[7], (results.conversation[1] or {})[8] } },
-          },
-          totals = results.totals[1] or {},
-          prev = results.prev and results.prev[1],
-          series = {},
-          models = results.models,
-          punch = results.punch,
-          daily = {},
-          sessions = results.sessions,
-          tools = results.tools,
-          filtered = f.session or f.model,
-          model_filter = f.model,
-        }
-        for _, row in ipairs(results.series) do
-          data.series[tostring(row[1])] = { row[2], row[3] }
-          data.series_first = data.series_first or tostring(row[1])
-        end
-        for _, row in ipairs(results.daily) do
-          if (tonumber(row[2]) or 0) > 0 then
-            data.daily[tostring(row[1])] = tonumber(row[2])
-          end
-        end
-        st.daily_rows, st.daily_day = results.daily, day
-        st.data, st.span, st.updated = data, r, os.time()
-        redraw()
-      end)
-    end
-  end
+  local function load(refresh) fetch(st, redraw, refresh) end
 
   local function header(w)
     local r = st.span or span(st.period, st.custom)
@@ -1215,19 +1221,278 @@ local function open(period, custom)
   return id
 end
 
+local MODEL_COLORS = { "Primary", "Purple", "Success", "Notice", "ErrorMsg", "ToolPath" }
+local FEW = 5
+local page, ps
+
+local function whole(n)
+  n = math.floor((tonumber(n) or 0) + 0.5)
+  if n >= 1e6 then return num(n) end
+  return (tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
+end
+
+local function count(n, word)
+  return whole(n) .. " " .. word .. (tonumber(n) == 1 and "" or "s")
+end
+
+local function range_label(r)
+  if r.from == 0 then return "Everything recorded" end
+  local last = r.to - 1
+  local fmt = os.date("%Y", r.from) == os.date("%Y") and "%b %d" or "%b %d %Y"
+  local function day(t) return (os.date(fmt, t):gsub(" 0", " ")) end
+  if r.to - r.from <= 3600 then return day(r.from) .. os.date(", %H:%M", r.from) .. " to " .. os.date("%H:%M", r.to) end
+  return ymd(r.from) == ymd(last) and day(r.from) or day(r.from) .. " to " .. day(last)
+end
+
+local function reload(refresh)
+  fetch(ps, function() page:update() end, refresh)
+end
+
+local function show_period(period)
+  ps.period, ps.custom, ps.picked = period, nil, nil
+  reload()
+end
+
+local function show_range(range)
+  ps.custom, ps.picked = range, nil
+  reload()
+end
+
+local function filter(kind, value)
+  ps.filters[kind], ps.picked = value, nil
+  reload()
+end
+
+local function clear()
+  ps.filters = {}
+  show_range(nil)
+end
+
+local function pick(what)
+  ps.picked = what
+  return what and "fact:1" or nil
+end
+
+local function fact_rows(list)
+  for i, fact in ipairs(list) do list[i] = { id = "fact:" .. i, title = fact[1], right = fact[2] } end
+  return list
+end
+
+local function summary(d, r)
+  local t = d.totals
+  local spent, calls, days = (tonumber(t[2]) or 0) + (tonumber(t[3]) or 0), tonumber(t[1]) or 0, math.max(tonumber(t[6]) or 1, 1)
+  local tool_calls, failed = 0, 0
+  for _, row in ipairs(d.tools) do
+    tool_calls, failed = tool_calls + (tonumber(row[2]) or 0), failed + (tonumber(row[3]) or 0)
+  end
+  local hourly = r.bucket == "hour"
+  return { cards = {
+    { label = "Tokens", value = num(spent), note = hourly and "in and out" or num(spent / days) .. " a day" },
+    { label = "Cached", value = ("%.0f%%"):format(pct(t[4], t[2]) or 0), note = "of input" },
+    { label = "Requests", value = whole(calls), note = hourly and num(spent / math.max(calls, 1)) .. " tokens each" or whole(calls / days) .. " a day" },
+    { label = "Tool calls", value = whole(tool_calls), note = tool_calls > 0 and ("%.1f%% failed"):format(failed * 100 / tool_calls) or "none" },
+  } }, spent, tool_calls
+end
+
+local function day_bars(d, r)
+  local out, any, now = {}, false, os.time()
+  local today = ({ hour = os.date("%H"), day = ymd(now), week = ymd(monday(now)), month = os.date("%Y-%m") })[r.bucket]
+  for _, b in ipairs(buckets(r, d.series_first)) do
+    local value = tonumber((d.series[b.key] or {})[1]) or 0
+    local label = not ps.custom and ps.period == "week" and os.date("%a", parse_date(b.key)) or b.label
+    any = any or value > 0
+    out[#out + 1] = { label = label, value = value, current = b.key == today and (r.bucket ~= "hour" or not ps.custom),
+      tip = b.label .. " · " .. num(value) .. " tokens", press = function() show_range(bucket_range(r, b.key)) end }
+  end
+  return any and { bars = out } or nil
+end
+
+local function hour_grid(d)
+  local grid, max, by_hour = {}, 0, {}
+  for _, row in ipairs(d.punch) do
+    local day, hour, value = ((tonumber(row[1]) or 0) + 6) % 7, tonumber(row[2]) or 0, tonumber(row[3]) or 0
+    grid[day * 24 + hour], max, by_hour[hour] = value, math.max(max, value), (by_hour[hour] or 0) + value
+  end
+  if max == 0 then return nil, "No activity" end
+  local best = 0
+  local rows = {}
+  for hour = 0, 23 do if (by_hour[hour] or 0) > (by_hour[best] or 0) then best = hour end end
+  for day = 0, 6 do
+    local cells = {}
+    for hour = 0, 23 do cells[hour + 1] = heat_level(grid[day * 24 + hour], max) end
+    rows[day + 1] = { label = WEEKDAYS[day + 1], cells = cells }
+  end
+  return { grid = { rows = rows, axis = { [1] = "0", [7] = "6", [13] = "12", [19] = "18" } } },
+    ("Busiest from %02d:00 to %02d:00"):format(best, (best + 1) % 24)
+end
+
+local function day_grid(d)
+  local weeks, now = 53, os.time()
+  local start, today, max, axis, rows = noon_plus(monday(now), -7 * (weeks - 1)), ymd(now), 0, {}, {}
+  for _, value in pairs(d.daily) do max = math.max(max, value) end
+  for week = 0, weeks - 1 do
+    local t = noon_plus(start, week * 7)
+    if os.date("*t", t).day <= 7 then axis[week + 1] = os.date("%b", t) end
+  end
+  for day = 0, 6 do
+    local cells = {}
+    for week = 0, weeks - 1 do
+      local key = ymd(noon_plus(start, week * 7 + day))
+      cells[week + 1] = key <= today and heat_level(d.daily[key], max) or nil
+    end
+    rows[day + 1] = { label = day % 2 == 0 and WEEKDAYS[day + 1] or "", cells = cells }
+  end
+  local streak, best, active = streaks(d.daily)
+  return { grid = { rows = rows, axis = axis, press = function(day, week)
+    local from = midnight(noon_plus(start, (week - 1) * 7 + day - 1))
+    show_range({ from = from, to = midnight(from, -1) })
+  end } }, ("%d day streak · best %d · %s"):format(streak, best, count(active, "active day"))
+end
+
+local function side(d)
+  local kind, name = tostring(ps.picked):match("^(%w+):(.*)$")
+  if kind == "tool" then
+    for _, t in ipairs(d.tools) do
+      if t[1] == name then
+        local calls, failed = tonumber(t[2]) or 0, tonumber(t[3]) or 0
+        return { icon = "wrench", title = name, subtitle = "Tool", close = pick, sections = { { rows = fact_rows({ { "Calls", whole(calls) },
+          { "Failed", failed > 0 and ("%s (%.1f%%)"):format(whole(failed), failed * 100 / calls) or "None" },
+          { "Average output", t[4] and num(t[4]) .. " characters" or "Unknown" } }) } } }
+      end
+    end
+  end
+  for _, m in ipairs(d.models) do
+    if kind == "model" and m[1] .. "/" .. m[2] == name then
+      local on = ps.filters.model ~= nil
+      return { icon = "model", model = m[2], title = m[2], subtitle = m[1], close = pick, sections = {
+        { rows = fact_rows({ { "Requests", whole(m[3]) }, { "Input", num(m[4]) }, { "Output", num(m[5]) },
+          { "Cached", ("%.0f%% of input"):format(pct(m[6], m[4]) or 0) } }) },
+        { title = "Filter", rows = { { id = "only", title = on and "Show every model" or "Show only this model", go = true,
+          press = function() filter("model", not on and { m[1], m[2] } or nil) end } } } } }
+    end
+  end
+end
+
+local function page_view()
+  local d, r, f = ps.data, ps.span or span(ps.period, ps.custom), ps.filters
+  local on = 0
+  for i, p in ipairs(PERIODS) do if not ps.custom and ps.period == p then on = i end end
+  local titles = {}
+  for i, p in ipairs(PERIODS) do titles[i] = TITLES[p] end
+  local filtered = ps.custom or next(f)
+  local view = {
+    overview = true, loading = not d, note = ps.err and { text = ps.err, bad = true } or nil,
+    subtitle = range_label(r) .. (f.session and ", one chat" or ", all chats"),
+    tabs = { items = titles, on = on, pick = function(i) show_period(PERIODS[i]) end },
+    hints = { { "1-5", "period" }, { "r", "refresh" }, filtered and { "c", "clear" } or nil },
+  }
+  if not d then
+    view.sections = { { empty = ps.err or "Loading…" } }
+    return view
+  end
+  local out, cards, spent, tool_calls = {}, summary(d, r)
+  local function put(section) out[#out + 1] = section end
+  local only = {}
+  local function chosen(id, title, desc, press)
+    only[#only + 1] = { id = "only:" .. id, title = title, desc = desc, button = { label = "Clear", press = press }, press = press }
+  end
+  if ps.custom then chosen("range", range_label(r), "Dates", function() show_range(nil) end) end
+  if f.model then chosen("model", f.model[2], "Model, " .. f.model[1], function() filter("model", nil) end) end
+  if f.session then chosen("session", f.session[2], "Chat", function() filter("session", nil) end) end
+  if #only > 0 then put({ title = "Showing only", rows = only }) end
+  put({ chart = cards })
+  put({ title = "Tokens per " .. r.bucket, chart = day_bars(d, r), empty = "No requests in this period" })
+  if out[#out].chart then out[#out].empty = nil end
+
+  local models = {}
+  for i, m in ipairs(d.models) do
+    local used, id = (tonumber(m[4]) or 0) + (tonumber(m[5]) or 0), "model:" .. m[1] .. "/" .. m[2]
+    models[i] = { id = id, title = m[2], model = m[2], current = ps.picked == id, press = function() return pick(id) end,
+      meter = { value = num(used), part = spent > 0 and used / spent or 0, color = MODEL_COLORS[(i - 1) % #MODEL_COLORS + 1] } }
+  end
+  put({ title = "Models", rows = models, empty = "None" })
+  local tools = {}
+  for i, t in ipairs(d.tools) do
+    if i > FEW and not ps.all then break end
+    local id = "tool:" .. t[1]
+    tools[i] = { id = id, title = t[1], current = ps.picked == id, press = function() return pick(id) end,
+      meter = { value = whole(t[2]), part = tool_calls > 0 and (tonumber(t[2]) or 0) / tool_calls or 0, color = "Muted" } }
+  end
+  if #d.tools > FEW then
+    tools[#tools + 1] = { id = "all-tools", title = ps.all and "Fewer tools" or ("All %d tools"):format(#d.tools), go = true,
+      press = function() ps.all = not ps.all end }
+  end
+  put({ title = "Tools", rows = tools, empty = d.model_filter and "Tool calls are not recorded by model, so these are for every model" or "No tool calls in this period",
+    always = d.model_filter and true or nil })
+
+  local chats = {}
+  for _, s in ipairs(d.sessions) do
+    chats[#chats + 1] = { id = "chat:" .. s[5], title = (tostring(s[1]):gsub("%s+", " ")), figure = num(s[3]),
+      desc = (tostring(s[2] or ""):match("[^/]+$") or "") .. " · " .. count(s[4], "request"),
+      press = function() filter("session", { s[5], s[1] }) end }
+  end
+  put({ title = "Busiest chats", rows = chats, empty = "None" })
+  local chart, text = hour_grid(d)
+  put({ title = "Hours", chart = chart, empty = text, always = true })
+  chart, text = day_grid(d)
+  put({ title = "All activity", chart = chart, empty = text, always = true })
+  local totals = {}
+  for _, m in ipairs(metrics(d, r)) do
+    totals[#totals + 1] = { id = "total:" .. m[1], title = m[1], desc = m[4], figure = m[2] .. (m[3] and "  " .. m[3] or "") }
+  end
+  put({ title = r.prev_from and "Compared with the period before" or "Totals", rows = totals })
+  if d.conversation then
+    local mine = metrics(d.conversation, { bucket = "day" })
+    put({ title = "This chat", rows = { { id = "this-chat", title = "Tokens, all time", figure = mine[1][2],
+      desc = mine[5][2] .. " requests · " .. mine[7][2] .. " tool calls" } } })
+  end
+  put({ title = "Options", rows = { { id = "dates", title = "Dates", desc = "First and last day to show", key = "t", hint = "dates",
+    value = (r.from > 0 and ymd(r.from) or "") .. ".." .. ymd(r.to - 1), set = function(value)
+      local range = parse_range(value)
+      if not range then return "dates: YYYY-MM-DD..YYYY-MM-DD, start on or before end" end
+      show_range(range)
+    end } } })
+  view.sections, view.detail = out, ps.picked and side(d) or nil
+  return view
+end
+
+if bone.ui.page then
+  page = bone.ui.page({
+    name = "usage", title = "Usage", group = "Activity", order = 1, icon = "chart", desc = "Tokens, models and tools",
+    view = page_view,
+    enter = function(arg)
+      ps = { period = arg and arg.period or "week", custom = arg and arg.custom, filters = {}, gen = 0 }
+      reload()
+    end,
+    leave = function() ps.gen = ps.gen + 1 end,
+    on_key = function(k)
+      if k:match("^[1-5]$") then show_period(PERIODS[tonumber(k)])
+      elseif k == "c" then clear()
+      elseif k == "r" then reload(true)
+      else return false end
+      return true
+    end,
+  })
+end
+
+local function show(period, custom)
+  if page then return page:open({ period = period, custom = custom }) end
+  return open(period, custom)
+end
+
 local function run(c)
   local arg = (c.args or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if arg == "" then
-    return open("week")
+    return show("week")
   end
   for _, p in ipairs(PERIODS) do
     if arg == p then
-      return open(p)
+      return show(p)
     end
   end
   local custom = parse_range(arg)
   if custom then
-    return open("week", custom)
+    return show("week", custom)
   end
   bone.notify("usage: use today, week, month, year, all or YYYY-MM-DD..YYYY-MM-DD", "error")
 end

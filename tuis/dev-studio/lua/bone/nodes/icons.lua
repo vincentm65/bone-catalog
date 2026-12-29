@@ -50,6 +50,10 @@ local shapes = {
   back = { { "poly", { 9.5, 4, 5.5, 8, 9.5, 12 } } },
   fork = { { "circle", 4.5, 4, 1.5 }, { "circle", 11.5, 4, 1.5 }, { "circle", 8, 12.2, 1.5 },
     { "poly", { 4.5, 5.5, 4.5, 8, 11.5, 8, 11.5, 5.5 } }, { "line", 8, 8, 8, 10.7 } },
+  shrink = { { "rect", 2.5, 3, 11, 10, 1.5 }, { "rect", 7.5, 7.5, 6, 5.5, 1 } },
+  expand = { { "poly", { 9.5, 3, 13, 3, 13, 6.5 } }, { "poly", { 6.5, 13, 3, 13, 3, 9.5 } }, { "line", 13, 3, 9, 7 }, { "line", 3, 13, 7, 9 } },
+  gauge = { { "rect", 2.5, 5.5, 11, 5, 1 }, { "line", 6, 5.5, 6, 10.5 }, { "line", 9, 5.5, 9, 10.5 } },
+  bag = { { "poly", { 3, 5.5, 13, 5.5, 12.2, 13.5, 3.8, 13.5 }, true }, { "poly", { 5.8, 5.5, 5.8, 4, 6.8, 2.8, 9.2, 2.8, 10.2, 4, 10.2, 5.5 } } },
   attach = { { "poly", { 10.5, 5.5, 6, 10, 6, 11.2, 7, 12, 8, 12, 13, 7, 13.5, 5.5, 13, 4, 12, 3, 10.5, 2.5,
     9, 3, 4, 8, 3, 9.5, 3, 11, 3.6, 12.4, 5, 13.3, 6.5, 13.5, 8, 13 } } },
 }
@@ -66,7 +70,7 @@ local function draw_list(list, k, color, width)
   for _, s in ipairs(list) do
     local kind = s[1]
     if kind == "circle" then
-      out[#out + 1] = d.circle({ x = s[2] * k, y = s[3] * k, r = s[4] * k, stroke = color, width = width })
+      out[#out + 1] = d.circle({ x = s[2] * k, y = s[3] * k, r = s[4] * k + width / 2, stroke = color, width = width })
     elseif kind == "dot" then
       local fill = color
       if not tostring(color):match("^#") then
@@ -77,7 +81,8 @@ local function draw_list(list, k, color, width)
     elseif kind == "line" then
       out[#out + 1] = d.line({ x1 = s[2] * k, y1 = s[3] * k, x2 = s[4] * k, y2 = s[5] * k, color = color, width = width })
     elseif kind == "rect" then
-      out[#out + 1] = d.rect({ x = s[2] * k, y = s[3] * k, w = s[4] * k, h = s[5] * k, radius = (s[6] or 0) * k,
+      out[#out + 1] = d.rect({ x = s[2] * k - width / 2, y = s[3] * k - width / 2, w = s[4] * k + width, h = s[5] * k + width,
+        radius = (s[6] or 0) * k + width / 2,
         stroke = color, width = width })
     elseif kind == "poly" then
       local pts = {}
@@ -94,7 +99,7 @@ function M.node(name, o)
   local size = o.size or 16
   local k = size / 16
   local color = o.hl or "Dim"
-  local width = (o.width or 1.5) * math.max(0.85, k)
+  local width = (o.width or 1.4) * math.max(0.85, k)
   local key = table.concat({ name, size, color, width }, "|")
   local node = {
     width = size, height = size, shrink = 0,

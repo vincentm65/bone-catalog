@@ -1,10 +1,10 @@
 """theme-dev-studio: a chat turn in the Dev Studio library, its command menu
-(/menu) as it opens and searched for that chat, its model picker (/model) and
-settings, help, catalog and plugin dialogs."""
+(/menu) as it opens and searched for that chat, its model picker (/model), and
+its settings with the help, catalog and plugin pages inside them."""
 
 from pathlib import Path
 
-PACKAGES = ["dev-studio", "mcp", "subagent"]
+PACKAGES = ["dev-studio", "mcp", "subagent", "usage", "context"]
 SETTINGS = {
     "catalog": {"url": str(Path(__file__).resolve().parents[2])},
     "subagent": {"agents": {"reviewer": {"description": "Review patches"}}},
@@ -53,29 +53,42 @@ def play(u):
     u.keys("Escape")
     u.wait_gone("Models and providers")
 
-    for command, title, text in [
-        ("help", "Help", "Commands"),
-        ("mcp", "MCP servers", "No MCP servers"),
-        ("subagents", "Subagents", "Review patches"),
-        ("catalog", "Catalog", "Installed"),
+    for command, text in [
+        ("help", "/attach"),
+        ("mcp", "No servers yet"),
+        ("subagents reviewer", "Allowed tools"),
+        ("usage", "Tokens per day"),
+        ("context", "Largest messages"),
+        ("catalog", "Search the catalog"),
     ]:
         u.type("/" + command)
-        u.wait(("◆  " if u.front == "tui" else "") + title)
+        u.wait("Models and providers")
         u.wait(text)
         u.snap(command)
-        if command == "subagents":
+        if command == "subagents reviewer":
             u.keys("n")
             u.wait("New agent name")
             u.snap("plugin text entry")
             u.keys("Escape")
             u.wait_gone("New agent name")
         elif command == "catalog":
-            u.keys("Enter")
-            u.wait("permissions")
-            u.wait("Installed")
-            u.snap("catalog confirmation")
-            u.keys("Escape", "Tab")
+            u.wait("Ask User")
+            u.keys("2")
             u.wait("Dev Studio")
             u.snap("catalog libraries")
         u.keys("Escape")
-        u.wait_gone(text)
+        u.wait_gone("Models and providers")
+
+    u.type("/subagents")
+    u.wait("Agents that bone can hand work to.")
+    u.keys("End", "Space")
+    u.wait_gone("Agents that bone can hand work to.")
+    u.snap("the subagent plugin turned off")
+    u.keys("Escape")
+    u.wait_gone("Models and providers")
+    u.type("/config")
+    u.wait("Models and providers")
+    sidebar = "\n".join(line.split("│")[0] for line in u.screen().splitlines())
+    assert "Subagents" not in sidebar, u.screen()
+    assert "MCP servers" in sidebar, u.screen()
+    u.snap("the settings without the subagent page")

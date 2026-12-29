@@ -22,7 +22,7 @@ local STEPS = {
 local MODES = { auto = "on", on = "off", off = "auto" }
 local WIDTH, HEIGHT = 104, 26
 local SHOWN = 10 -- a server's tools named beside it; enter shows them all
-local id, st
+local id, st, page
 local observe
 
 local function read_config()
@@ -40,14 +40,20 @@ local function read_config()
   return data
 end
 
+local function visible()
+  return page ~= nil and page:active() or id ~= nil and bone.ui.is_open(id)
+end
+
 local function redraw()
-  if id and bone.ui.is_open(id) then
+  if page and page:active() then
+    page:update()
+  elseif visible() then
     bone.ui.update(id, {})
   end
 end
 
 local function note(text, bad)
-  if not (id and bone.ui.is_open(id)) then -- /mcp-add, or a reply after the popup closed
+  if not visible() then -- /mcp-add, or a reply after the popup closed
     return text and bone.notify("mcp: " .. text, bad and "error" or nil)
   end
   st.note = text and { text = text, bad = bad } or nil
@@ -129,7 +135,10 @@ refresh = function()
       return
     end
     if list then observe(list) end
-    st.servers = merged(list)
+    st.servers, st.loaded = merged(list), true
+    for i, s in ipairs(st.servers) do
+      if s.name == st.pick then st.sel, st.pick = i, nil end
+    end
     st.sel = math.max(1, math.min(st.sel, #st.servers))
     local cur = st.servers[st.sel]
     if st.signing and cur and cur.name == st.signing.name and cur.state == "ready" then
@@ -152,7 +161,7 @@ refresh = function()
     end
     if busy then
       bone.defer(1000, function()
-        if id and bone.ui.is_open(id) then
+        if visible() then
           refresh()
         end
       end)
@@ -240,7 +249,9 @@ local function add(name, target, header, env)
     end
     data.mcpServers[name] = { command = table.remove(argv, 1), args = argv, env = env and next(env) and env or nil }
   end
+  if st then st.pick = name end
   save(data, "added " .. name)
+  return true
 end
 
 local function change(s, fn, done)
@@ -650,7 +661,215 @@ bone.on("paste", function(ev)
   end
 end)
 
-bone.cmd.create("mcp", function()
+local STATUS = { ready = "Connected", idle = "Starts on first use", starting = "Connecting…", disabled = "Turned off",
+  auth = "Needs you to sign in", failed = "Failed to start" }
+local FEW = 4
+
+local function plural(n, word)
+  return n .. " " .. word .. (n == 1 and "" or "s")
+end
+
+local function show_server(i)
+  st.sel, st.closed, st.all, st.tool, st.draft, st.filter = i, false, false, nil, nil, ""
+end
+
+local function server_line(s)
+  local n = #tools_of(s)
+  if s.state == "failed" and s.error then return brief(s.error, 160) end
+  return (STATUS[s.state] or s.state) .. ((s.state == "ready" or s.state == "idle") and n > 0 and " · " .. plural(n, "tool") or "")
+end
+
+local function tool_rows(s, tools, full)
+  local rows = {}
+  for i = 1, full and #tools or math.min(#tools, FEW) do
+    local t = tools[i]
+    rows[i] = { id = "tool:" .. t.name, title = t.name, desc = full and brief(t.description, 160) or nil, tool = t,
+      right = t.state == "pin" and "pinned" or nil, value = t.state ~= "off",
+      set = function(on) set_tool(s, t, on and "on" or "off") end,
+      press = function()
+        st.tool = t.name
+        return "tool-on"
+      end }
+  end
+  return rows
+end
+
+local function tool_page(s, t)
+  local about, args = { s.name }, {}
+  if t.read_only then about[2] = "read-only" end
+  if t.tokens then about[#about + 1] = tok(t.tokens) .. " tokens" end
+  for _, a in ipairs(type(t.args) == "table" and t.args or {}) do
+    args[#args + 1] = { id = "arg:" .. a.name, title = a.name, right = (a.type or "any") .. (a.required and " · required" or "") }
+  end
+  local text = brief(t.description, 600)
+  return { icon = "wrench", title = t.name, subtitle = table.concat(about, " · "),
+    up = function()
+      st.tool = nil
+      return "tool:" .. t.name
+    end,
+    sections = {
+      { empty = text ~= "" and text or "No description" },
+      { title = "Use", rows = {
+        { id = "tool-on", title = "On", desc = "The agent can call this tool", value = t.state ~= "off",
+          set = function(on) set_tool(s, t, on and "on" or "off") end },
+        { id = "tool-pin", title = "Always loaded", desc = "Even when tools load on demand", value = t.state == "pin",
+          set = function(on) set_tool(s, t, on and "pin" or "on") end },
+      } },
+      { title = "Arguments", rows = args, empty = "None" },
+    } }
+end
+
+local function draft_page()
+  local d = st.draft
+  local web = d.target:match("^https?://") ~= nil
+  local function field(key, title, empty, after)
+    return { id = "draft:" .. key, title = title, field = true, value = d[key], empty = empty, set = function(value)
+      d[key] = value:match("^%s*(.-)%s*$")
+      if key == "name" and not d.name:match("^[%w_%-]+$") then return "names are letters, digits, _ and -" end
+      return nil, after and d[after] == "" and "draft:" .. after or nil
+    end }
+  end
+  return { icon = "server", title = d.name ~= "" and d.name or "New server", subtitle = "MCP server", sections = {
+    { rows = {
+      field("name", "Name", "Letters, digits, _ and -", "target"),
+      field("target", "Command or address", "A command with its arguments, or an https:// URL"),
+      web and field("header", "Authorization header", "Blank: sign in with OAuth") or field("env", "Environment", "KEY=value KEY2=value"),
+    } },
+    { title = "Finish", quiet = true, rows = {
+      { id = "draft-add", title = "Add this server", go = true, press = function()
+        local env, err = {}, nil
+        if d.name == "" or d.target == "" then return note("give a name, and a command or a URL", true) end
+        if not web and d.env ~= "" then env, err = parse_env(d.env) end
+        if not env then return note(err, true) end
+        if add(d.name, d.target, web and d.header or "", env) == true then st.draft, st.closed, st.note = nil, false, nil end
+      end },
+      { id = "draft-cancel", title = "Cancel", press = function() st.draft, st.note = nil, nil end },
+    } },
+  } }
+end
+
+local function server_page(s)
+  local tools = tools_of(s)
+  for _, t in ipairs(tools) do
+    if t.name == st.tool then return tool_page(s, t) end
+  end
+  local sections = {}
+  if st.all then
+    local info, cost = st.info, nil
+    if info and (tonumber(info.tokens) or 0) > 0 then
+      cost = "All servers: " .. (info.on_demand and tok(info.sent) .. " of " or "") .. tok(info.tokens) .. " tokens a request"
+        .. (info.on_demand and ", the rest on demand" or "")
+    end
+    sections[1] = { empty = cost, always = true, rows = { { id = "filter", title = "Find a tool", field = true, value = st.filter, empty = "Name or description",
+      set = function(value) st.filter = value end, clear = function() st.filter = "" end } } }
+    sections[2] = { title = tools_title(s, tools), rows = tool_rows(s, filtered(tools), true), empty = "No tool matches" }
+    return { icon = "server", title = s.name, subtitle = "All " .. plural(#tools, "tool"), sections = sections,
+      up = function()
+        st.all, st.filter = false, ""
+        return "all-tools"
+      end }
+  end
+  if st.signing and st.signing.name == s.name then
+    sections[1] = { title = "Sign in", empty = "Approve in the browser. If it is on another machine, paste the address it ends up on.", always = true, rows = {
+      { id = "auth-code", title = "Address after signing in", field = true, value = "", empty = "Paste it here", set = function(value)
+        bone.request("mcp/auth_code", { name = s.name, code = value }, function(_, err)
+          note(err and message(err) or "checking the sign-in…", err ~= nil)
+          refresh()
+        end)
+      end },
+      bone.clipboard and { id = "auth-copy", title = "Copy the sign-in address", go = true, press = function()
+        bone.clipboard.copy(st.signing.url)
+        note("copied the sign-in address")
+      end } or { id = "auth-url", title = st.signing.url },
+      { id = "auth-cancel", title = "Cancel sign-in", press = function() st.signing = nil end },
+    } }
+  elseif s.state == "failed" and s.error then
+    sections[1] = { title = "Problem", empty = s.error }
+  end
+  if #tools > 0 or s.state == "ready" then
+    local rows = tool_rows(s, tools)
+    if #tools > 0 then
+      rows[#rows + 1] = { id = "all-tools", title = "All " .. plural(#tools, "tool"), key = "t", go = true, press = function()
+        st.all = true
+        return "tool:" .. tools[1].name
+      end }
+    end
+    sections[#sections + 1] = { title = "Tools", rows = rows, empty = "No tools reported" }
+  end
+  local manage = { title = "Manage", quiet = true, rows = {} }
+  local function put(row) manage.rows[#manage.rows + 1] = row end
+  if s.url and not s.signed_in and s.state ~= "disabled" then
+    put({ id = "sign-in", title = "Sign in", key = "s", go = true, press = function() sign_in(s) end })
+  end
+  if s.state ~= "disabled" then
+    put({ id = "reconnect", title = "Reconnect", key = "r", go = true, press = function() request("mcp/reconnect", s.name, "reconnecting " .. s.name) end })
+  end
+  if s.signed_in then
+    put({ id = "sign-out", title = "Sign out", key = "o", go = true, press = function() request("mcp/sign_out", s.name, "signed out of " .. s.name) end })
+  end
+  put({ id = "remove", title = "Remove server", key = "d", hint = "remove", danger = true, ask = "Remove " .. s.name .. " from mcp.json?",
+    press = function()
+      change(s, function(all)
+        all[s.name] = nil
+        if s.signed_in then bone.request("mcp/sign_out", { name = s.name }) end
+      end, "removed " .. s.name)
+    end })
+  sections[#sections + 1] = manage
+  return { icon = "server", title = s.name, subtitle = "MCP server · " .. (s.state == "ready" and "connected" or (STATES[s.state] or STATES.failed)[3]), sections = sections }
+end
+
+local function page_view()
+  local rows = {}
+  for i, s in ipairs(st.servers) do
+    rows[i] = { id = "server:" .. s.name, title = s.name, desc = server_line(s), bad = s.state == "failed", icon = "server",
+      go = true, detail = true, current = i == st.sel and not st.draft, select = function() show_server(i) end,
+      set = function(on)
+        change(s, function(all) all[s.name].disabled = (not on) or nil end, (on and "enabled " or "disabled ") .. s.name)
+      end }
+    if s.state == "auth" then
+      rows[i].button = { label = "Sign in", press = function()
+        show_server(i)
+        sign_in(s)
+      end }
+    else
+      rows[i].value = s.state ~= "disabled"
+    end
+  end
+  local s, side = st.servers[st.sel], nil
+  if st.draft then side = draft_page() elseif s and not st.closed then side = server_page(s) end
+  if side then side.close = function() st.closed, st.draft = true, nil end end
+  return {
+    loading = not st.loaded, note = st.note, detail = side, hints = st.all and { { "p", "pin" } } or nil,
+    action = { label = "Add server", icon = "plus", key = "a", hint = "add", press = function()
+      st.draft, st.note = { name = "", target = "", header = "", env = "" }, nil
+      return "draft:name"
+    end },
+    sections = {
+      { title = "Servers", rows = rows, empty = st.loaded and "No servers yet. Add one to give bone more tools." or "Loading…" },
+      { title = "Options", options = {
+        { "on_demand", desc = "Give the model a tool search in place of every tool" }, { "on_demand_above" }, { "max_output" } } },
+    },
+  }
+end
+
+if bone.ui.page then
+  page = bone.ui.page({
+    name = "mcp", title = "MCP servers", group = "Agent", order = 2, icon = "server", desc = "Outside tools that bone can use.",
+    view = page_view,
+    enter = function(arg)
+      st = { servers = {}, sel = 1, view = "servers", filter = "", pick = arg }
+      refresh()
+    end,
+    on_key = function(k, row)
+      if k ~= "p" or not row or not row.tool then return false end
+      set_tool(st.servers[st.sel], row.tool, row.tool.state == "pin" and "on" or "pin")
+      return true
+    end,
+  })
+end
+
+bone.cmd.create("mcp", function(c)
+  if page then return page:open(c.args ~= "" and c.args or nil) end
   if id and bone.ui.is_open(id) then
     return bone.ui.close(id)
   end

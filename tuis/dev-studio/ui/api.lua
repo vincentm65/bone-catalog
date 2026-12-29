@@ -92,3 +92,30 @@ function bone.ui.select(items, opts)
   return handle
 end
 
+bone.ui.pages = {}
+
+function bone.ui.page(spec)
+  assert(type(spec) == "table" and type(spec.name) == "string" and type(spec.view) == "function",
+    "bone.ui.page{ name, title, view }")
+  local pages, handle = bone.ui.pages, {}
+  spec.title = spec.title or spec.name
+  pages[spec.name] = spec
+  bone.plugin.on_shutdown(function()
+    if pages[spec.name] == spec then pages[spec.name] = nil end
+  end)
+  function handle:open(arg)
+    spec.arg = arg
+    bone.cmd("config " .. spec.name)
+  end
+  function handle:update()
+    if spec.redraw then spec.redraw() end
+  end
+  function handle:close()
+    require("bone.config").close()
+  end
+  function handle:active()
+    return spec.redraw ~= nil
+  end
+  return handle
+end
+
