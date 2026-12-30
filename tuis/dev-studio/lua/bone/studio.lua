@@ -509,25 +509,6 @@ local function suggest(ctx)
   return out
 end
 
-local function plain(spans)
-  for _, s in ipairs(spans) do
-    local name = s.hl or s[2] or "Normal"
-    local group = "StudioPlain" .. name
-    local hl, current = bone.hl.get(name) or {}, bone.hl.get(group) or {}
-    if current.fg ~= hl.fg or current.bold ~= hl.bold then bone.hl.set(group, { fg = hl.fg, bold = hl.bold }) end
-    if s.fill then s.hl = group else s[2] = group end
-  end
-  return spans
-end
-
-local prompt = ui.prompt
-if prompt then
-  local prefix, top = prompt.prefix, prompt.top
-  prompt.background, prompt.continuation = "Normal", { { "  ", "Normal" } }
-  prompt.prefix = function(ctx) return plain(prefix(ctx)) end
-  prompt.top = function(ctx) return plain(top(ctx)) end
-end
-
 ui.box, ui.win = frame, window
 ui.windows.select, ui.windows.catalog = picker, catalog
 ui.suggestions = suggest

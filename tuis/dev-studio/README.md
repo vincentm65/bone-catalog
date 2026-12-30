@@ -25,7 +25,7 @@ settings window.
   it, or press Tab or shift+Tab to reach it, and settings open with their list of
   pages in the sidebar's place. Esc goes back to the sidebar. A window too narrow
   for both shows settings alone.
-* The message box has the conversation's background. Menus and the `/` list have
+* The message box has the chat sidebar's background. Menus and the `/` list have
   a different one, so they stand out from the chat.
 * In the terminal, Usage and Context are the full dashboards with the keys of
   their popups, except that left returns to the list of pages and right does
