@@ -399,7 +399,7 @@
     "name": "dev-studio",
     "title": "Dev Studio",
     "kind": "tui",
-    "version": "1.5.2",
+    "version": "1.5.3",
     "description": "Shared dialogs for both apps, grouped menus, full-page settings, a desktop chat menu, light and dark themes and accent colors",
     "min_bone_version": "3.0.17",
     "capabilities": [],
@@ -446,7 +446,7 @@
       },
       {
         "path": "lua/bone/config.lua",
-        "sha256": "5e8002bba07c99a45b9eab0be5f71d3a49f222d2af246daf16a761175ec9dfd8"
+        "sha256": "c866a4eb8899b17e4f457ba605384b7b70e7afda55e0fae6a15b9fc84821f478"
       },
       {
         "path": "lua/bone/desktop/help.lua",
@@ -542,7 +542,7 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "0345fcc5a72f59e2528f1fa04b78c55a5fd3b3ba9316ae607cb3ed077f2b65fb"
+        "sha256": "b7f49c1d1d2bc617f0c8523f37e54372181a90f02288895ec27f05813bc1c2f6"
       },
       {
         "path": "tui/defaults.lua",

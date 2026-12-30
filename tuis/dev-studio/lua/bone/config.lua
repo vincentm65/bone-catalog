@@ -473,7 +473,7 @@ function M.open(want, keep, option, arg)
     else
       if aside and not r.meter and (wrap ~= false or width(label[1]) + width(r.desc) + spans_width(value_of(r, st, w)) + 3 <= w) then left[#left + 1] = { r.desc, r.bad and "ErrorMsg" or on and "Normal" or "Dim" } end
       if r.meter then table.insert(left, 2, { "■ ", charts.hl(r.meter.color) }) end
-      right = r.icon and r.detail and r.value == nil and not r.button and not r.right and {} or value_of(r, st, w - width(label[1]) - 5)
+      right = r.icon and r.detail and r.value == nil and not r.button and not r.right and {} or value_of(r, st, w - math.max(at or 0, width(label[1])) - 5)
       wrap = wrap and not aside and #right == 0 and width(label[1]) + width(r.desc) + 5 > w
       if #right > 0 then table.insert(right, 1, { "  ", "Normal" })
       elseif not aside and not wrap and r.desc ~= "" then
@@ -500,7 +500,7 @@ function M.open(want, keep, option, arg)
   local function draw_row(r, i, w, at)
     local lead, on = lead_of(r, i)
     local label = label_of(r)
-    local room = w - width(label) - 5
+    local room = w - math.max(at or 0, width(label)) - 5
     local right
     if on and st.edit then
       local text = r.type == "secret" and ("•"):rep(#st.edit) or st.edit
@@ -513,7 +513,9 @@ function M.open(want, keep, option, arg)
     local left = { lead, { label, "Normal" } }
     right[#right + 1] = { " ", "Normal" }
     local out, short = beside(left, right, w, at and at + 2), false
-    if level == 1 or r.kind == "pfield" then
+    if r.plain then
+      short = false
+    elseif level == 1 or r.kind == "pfield" then
       short = note ~= ""
     else
       for _, more in ipairs(note ~= "" and bone.text.wrap({ { note, note_hl } }, math.max(1, w - 4)) or {}) do
@@ -533,18 +535,23 @@ function M.open(want, keep, option, arg)
     if r.kind == "option" and r.group then return GROUPS[math.floor(r.group / 100)][1] end
   end
 
-  local function draw_list(order, list, w, room, detail)
+  local function in_chin(r)
+    return r.kind ~= "header" and not (r.error or r.bad or r.icon or r.term or r.keys or r.meter or r.field)
+  end
+
+  local function draw_list(order, list, w, room, detail, chin)
     local columns, at = 0, nil
     for _, i in ipairs(order) do
       local r = list[i]
       if detail ~= false and r and r.kind ~= "header" and not (r.icon or r.term or r.keys or r.meter) then
-        at = math.max(at or 0, math.min(width(label_of(r)) + 3, math.floor(w * 0.6)))
+        at = math.max(at or 0, math.min(width(label_of(r)) + 3, math.max(math.floor(w * 0.6), chin and w - 16 or 0)))
       end
       if st.host and r and (r.icon or r.field or r.term or r.keys) then
         columns = math.max(columns, math.min(width(r.label) + (r.field and 3 or 4), math.floor(w * 0.4)))
       end
     end
     if detail == nil then hits.at = at end
+    if chin then hits.detail_at = at end
     local function build()
       local lines, first, last, mark, cut = {}, nil, nil, nil, false
       local before, gap
@@ -569,6 +576,7 @@ function M.open(want, keep, option, arg)
           lines[#lines + 1] = { { "  " .. truncate(r.label, w - 2), "Dim" } }
         elseif r.kind ~= "header" then
           local drawn, short
+          if chin and in_chin(r) then r = setmetatable({ desc = "", plain = true }, { __index = r }) end
           if r.kind == "item" then drawn, short = draw_item(r, i, w, columns, detail, at) else drawn, short = draw_row(r, i, w, at) end
           if i == st.sel then first, last, cut = #lines + 1, #lines + #drawn, short and (detail == nil or r.kind == "pfield") and (not st.host or st.lit) end
           if r.current then mark = #lines + 1 end
@@ -609,19 +617,49 @@ function M.open(want, keep, option, arg)
   end
 
   local function draw_split(list, w, room)
-    local lw = math.max(22, math.min(34, math.floor(w * 0.4)))
+    local lw = math.max(22, math.min(34, math.floor(w * 0.38)))
     local rw = math.max(1, w - lw - 3)
     local source = st.detail.row
     local main, detail = {}, { { kind = "header", named = true, label = st.detail.title or source and label_of(source) or "" } }
+    local chin = st.view ~= "catalog"
     local about = source and note_of(source) or table.concat({ st.detail.subtitle, st.detail.note }, " · ")
+    local text, titled = {}, false
+    if chin and source and source.kind ~= "provider" and not source.error and about ~= "" then text[1], about = about, "" end
     if about ~= "" then detail[2] = { kind = "header", label = about, text = true } end
     for i, r in ipairs(list) do
-      local column = r.pane == "detail" and detail or main
-      column[#column + 1] = i
+      titled = titled or r.pane == "detail" and r.kind == "header" and not r.text
+      if chin and r.text and r.pane == "detail" and not titled then
+        text[#text + 1] = r.label
+      else
+        local column = r.pane == "detail" and detail or main
+        column[#column + 1] = i
+      end
     end
     if st.side and rw < 16 and #main > 0 then return (draw_list(main, list, w, room, false)) end
+    local foot = {}
+    if chin then
+      local function wrapped(words) return words ~= "" and bone.text.wrap({ { words, "Normal" } }, math.max(1, math.min(w - 4, 100))) or {} end
+      local row, tall = list[st.sel] or {}, 0
+      local inside = row.pane == "detail"
+      local note = inside and in_chin(row) and note_of(row) or ""
+      local first = true
+      for i, r in ipairs(list) do first = first and (i >= st.sel or r.pane ~= "detail" or r.kind == "header") end
+      foot = wrapped(note == "" and first and table.concat(text, " ") or note)
+      for _, r in ipairs(inside and list or {}) do
+        if r.pane == "detail" and in_chin(r) then tall = math.max(tall, #wrapped((note_of(r)))) end
+      end
+      tall = math.min(math.max(tall, #foot), math.max(1, math.floor(room * 0.4)))
+      if #foot > tall then table.insert(foot[tall], { " …", "Dim" }) end
+      for n = #foot, tall + 1, -1 do foot[n] = nil end
+      for n = 1, tall do
+        foot[n] = foot[n] or {}
+        table.insert(foot[n], 1, { "  ", "Normal" })
+      end
+      if tall > 0 then table.insert(foot, 1, { { ("─"):rep(w), "PopupBorder" } }) end
+      room = room - #foot
+    end
     local left = #main > 0 and draw_list(main, list, lw, room, false) or { { { st.query ~= "" and "  No matches" or "  Nothing here", "Dim" } } }
-    local right, _, cut = draw_list(detail, list, rw, room, true)
+    local right, _, cut = draw_list(detail, list, rw, room, true, chin)
     local out = {}
     for n = 1, room do
       local line = fit(left[n] or {}, lw)
@@ -630,7 +668,8 @@ function M.open(want, keep, option, arg)
       line.row, line.detail = left[n] and left[n].row, right[n] and right[n].row
       out[n] = line
     end
-    return out, lw, cut
+    for _, line in ipairs(foot) do out[#out + 1] = line end
+    return out, lw, cut and not chin
   end
 
   local read
@@ -879,6 +918,10 @@ function M.open(want, keep, option, arg)
       local row = rows()[hit[at]]
       local on_value = at == "row" and ev.popup_col >= hits.value and row.kind ~= "provider" and row.kind ~= "new"
       if row.select then row.select() end
+      if at == "detail" and hits.detail_at and ev.popup_col < hits.split + hits.detail_at + 3 and in_chin(row) and not row.press and (row.type or "nil") ~= "nil" then
+        bone.ui.update(id, {})
+        return true
+      end
       if row.tick ~= nil and at == "row" and ev.popup_col <= hits.left + 6 then
         page.on_key("space")
       elseif again or on_value or not row.select and row.kind ~= "paction" then
