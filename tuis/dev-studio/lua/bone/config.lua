@@ -1,7 +1,7 @@
 local M = {}
 
 local width = bone.text.width
-local PAGE, SPLIT_PAGE, PEEK = 44, 56, 30
+local PAGE, SPLIT_PAGE, PEEK, COLUMN = 44, 56, 30, 112
 local SPLIT_PEEK = { plugins = 41, catalog = 41 }
 local SIDE = { Normal = "StudioSide", Dim = "StudioSideDim", Primary = "StudioSideAccent" }
 local STEPS = { up = -1, k = -1, wheelup = -1, down = 1, j = 1, wheeldown = 1, pageup = -10, pagedown = 10, home = -math.huge, ["end"] = math.huge }
@@ -68,6 +68,11 @@ local function ends(left, right, w)
   local out = fit(left, room)
   for _, s in ipairs(fit(right, w - room)) do out[#out + 1] = s end
   return out
+end
+
+local function near(left, right, w, at)
+  local to = math.max(at or 0, spans_width(left)) + spans_width(right)
+  return fit(ends(left, right, math.min(w, to)), w)
 end
 
 local function selected_hl(group)
@@ -439,9 +444,9 @@ function M.open(want, keep, option, arg)
     return { current and "› " or "  ", "Dim" }, false
   end
 
-  local function beside(left, right, w)
+  local function beside(left, right, w, at)
     local gap = #right > 0 and not right[1][1]:find("^ ") and 1 or 0
-    if spans_width(left) + gap + spans_width(right) <= w then return { ends(left, right, w) } end
+    if spans_width(left) + gap + spans_width(right) <= w then return { at and near(left, right, w, math.max(at, spans_width(left) + gap)) or ends(left, right, w) } end
     if #right < 2 or spans_width(right) <= (level == 1 and 12 or 4) then
       table.insert(right, 1, { " ", "Normal" })
       return { ends(left, right, w) }
@@ -450,11 +455,11 @@ function M.open(want, keep, option, arg)
     return { fit(left, w), fit(right, w) }
   end
 
-  local function draw_item(r, i, w, column, wrap)
+  local function draw_item(r, i, w, column, wrap, at)
     local lead, on = lead_of(r, i)
     local label = { r.label, r.danger and "ErrorMsg" or r.solid and "Primary" or "Normal" }
     local aside = r.icon or r.term or r.keys
-    if (aside or r.field or on and st.edit) and not r.meter then label[1] = label[1] .. (" "):rep(math.max(2, column - width(r.label))) end
+    if (aside or r.field or on and st.edit) and not r.meter then label[1] = label[1] .. (" "):rep(math.max(2, (r.field and at or column) - width(r.label))) end
     local left, right = { lead, label }, {}
     if r.tick ~= nil then table.insert(left, 2, r.tick and { "■ ", "Primary" } or { "□ ", "Dim" }) end
     if on and st.edit then
@@ -472,11 +477,12 @@ function M.open(want, keep, option, arg)
       wrap = wrap and not aside and #right == 0 and width(label[1]) + width(r.desc) + 5 > w
       if #right > 0 then table.insert(right, 1, { "  ", "Normal" })
       elseif not aside and not wrap and r.desc ~= "" then
-        right[1] = { truncate(r.desc, math.max(1, w - width(label[1]) - 5)), r.bad and "ErrorMsg" or "Dim" }
+        right[1] = { truncate(r.desc, math.max(1, w - math.max(at or 0, width(label[1]) + 2) - 3)), r.bad and "ErrorMsg" or "Dim" }
+        if at then table.insert(right, 1, { "  ", "Normal" }) end
       end
       right[#right + 1] = { " ", "Normal" }
     end
-    local out = beside(left, right, w)
+    local out = beside(left, right, w, not aside and not r.meter and (r.figure == "✓" and 0 or at) or nil)
     if on then
       for _, line in ipairs(out) do
         for _, s in ipairs(line) do s[2] = selected_hl(s[2]) end
@@ -491,7 +497,7 @@ function M.open(want, keep, option, arg)
     return out, not r.field and r.desc ~= "" and (not aside or width(label[1]) + width(r.desc) + spans_width(right) + 2 > w)
   end
 
-  local function draw_row(r, i, w)
+  local function draw_row(r, i, w, at)
     local lead, on = lead_of(r, i)
     local label = label_of(r)
     local room = w - width(label) - 5
@@ -506,7 +512,7 @@ function M.open(want, keep, option, arg)
     local note, note_hl = note_of(r)
     local left = { lead, { label, "Normal" } }
     right[#right + 1] = { " ", "Normal" }
-    local out, short = beside(left, right, w), false
+    local out, short = beside(left, right, w, at and at + 2), false
     if level == 1 or r.kind == "pfield" then
       short = note ~= ""
     else
@@ -528,13 +534,17 @@ function M.open(want, keep, option, arg)
   end
 
   local function draw_list(order, list, w, room, detail)
-    local columns = 0
+    local columns, at = 0, nil
     for _, i in ipairs(order) do
       local r = list[i]
+      if detail ~= false and r and r.kind ~= "header" and not (r.icon or r.term or r.keys or r.meter) then
+        at = math.max(at or 0, math.min(width(label_of(r)) + 3, math.floor(w * 0.6)))
+      end
       if st.host and r and (r.icon or r.field or r.term or r.keys) then
         columns = math.max(columns, math.min(width(r.label) + (r.field and 3 or 4), math.floor(w * 0.4)))
       end
     end
+    if detail == nil then hits.at = at end
     local function build()
       local lines, first, last, mark, cut = {}, nil, nil, nil, false
       local before, gap
@@ -559,7 +569,7 @@ function M.open(want, keep, option, arg)
           lines[#lines + 1] = { { "  " .. truncate(r.label, w - 2), "Dim" } }
         elseif r.kind ~= "header" then
           local drawn, short
-          if r.kind == "item" then drawn, short = draw_item(r, i, w, columns, detail) else drawn, short = draw_row(r, i, w) end
+          if r.kind == "item" then drawn, short = draw_item(r, i, w, columns, detail, at) else drawn, short = draw_row(r, i, w, at) end
           if i == st.sel then first, last, cut = #lines + 1, #lines + #drawn, short and (detail == nil or r.kind == "pfield") and (not st.host or st.lit) end
           if r.current then mark = #lines + 1 end
           for _, line in ipairs(drawn) do
@@ -667,7 +677,7 @@ function M.open(want, keep, option, arg)
     local wide = beside_w >= (split and SPLIT_PAGE or PAGE) or st.side and beside_w >= (SPLIT_PEEK[st.view] or PEEK)
     if st.screen and not st.side then wide = beside_w >= 112 end
     local left = wide and nav_w + 1 or 0
-    local w = full - left
+    local w = st.screen and full - left or math.min(COLUMN, full - left)
     local page_w = w - 4
 
     if st.side and not wide then
@@ -709,7 +719,7 @@ function M.open(want, keep, option, arg)
       out[head_at] = {}
       if about ~= "" and h >= 14 then
         if view.chip and width(about) + 2 + width(view.chip) > page_w then out[#out + 1] = fit({ { view.chip, "Normal" } }, page_w)
-        else out[#out + 1] = ends({ { about, "Dim" } }, view.chip and { { view.chip, "Normal" } } or {}, page_w) end
+        else out[#out + 1] = near({ { about .. "   ", "Dim" } }, view.chip and { { view.chip, "Normal" } } or {}, page_w) end
       end
       if h >= 12 or st.search or st.query ~= "" then
         out[#out + 1] = fit((view.search or not wide and (st.search or st.query ~= "")) and search_line(view.search) or {}, page_w)
@@ -731,7 +741,8 @@ function M.open(want, keep, option, arg)
         for i in ipairs(list) do order[i] = i end
         body, count, cut = draw_list(order, list, page_w, room)
       end
-      out[head_at] = ends(head, #choice > 0 and choice or { { count or "", "Dim" } }, page_w)
+      head[#head + 1] = { "   ", "Dim" }
+      out[head_at] = near(head, #choice > 0 and choice or { { count or "", "Dim" } }, page_w)
       for i = 1, room do
         local line = body[i] or {}
         out[#out + 1] = fit(line, page_w)
@@ -741,9 +752,9 @@ function M.open(want, keep, option, arg)
       out[#out + 1] = fit(status(list[st.sel], cut, page_w), page_w)
       out[#out + 1] = fit(hint_spans(hints(st, tab, list[st.sel], nested(list), direct), page_w), page_w)
     end
-    hits.side, hits.left = left, left
+    hits.side, hits.left, hits.right = left, left, left + w
     hits.split = list_w and left + list_w + 3
-    hits.value = hits.split and hits.split - 8 or full - 14
+    hits.value = hits.split and hits.split - 8 or hits.at and left + hits.at + 3 or left + w - 14
     local lines = bone.ui.box(out, { title = "Settings", width = w, flat = true })
     if wide then
       hits.nav = draw_nav(nav_w, #lines)
@@ -752,6 +763,7 @@ function M.open(want, keep, option, arg)
         for _, s in ipairs(hits.nav[i] or {}) do joined[#joined + 1] = s end
         joined[#joined + 1] = { "│", st.side and "WinSeparatorFocus" or "WinSeparator" }
         for _, s in ipairs(line) do joined[#joined + 1] = s end
+        joined[#joined + 1] = { (" "):rep(full - left - w), "Normal" }
         for k = 1, math.max(#line, #joined) do line[k] = joined[k] end
       end
     end
@@ -855,7 +867,7 @@ function M.open(want, keep, option, arg)
       return true
     end
     local hit = hits[ev.popup_row - 1] or st.screen and {}
-    if not hit then return end
+    if not hit or ev.popup_col <= hits.left or ev.popup_col > hits.right then return end
     if st.screen then
       st.side = false
       if st.screen.click then st.screen.click(ev.popup_row - 2, ev.popup_col - 1 - hits.left) end

@@ -159,9 +159,14 @@ local markdown = require("bone.desktop.markdown")
 local plugin_icon = require("bone.plugin_icon")
 local theme = require("bone.desktop.theme")
 local settings_page = require("bone.settings_page")
-local PAGE, SIDE, PANE, NARROW, BESIDE, ROOM, TIGHT = 1180, 26, 400, 640, 860, 380, 480
+local SIDE, PANE, NARROW, BESIDE, ROOM, TIGHT = 24, 400, 640, 860, 380, 480
 local WINDOW = { width = 1180, height = 800, nav = 230, pane = 350, bar = 46 }
 local shown
+
+local function chat_column()
+  local chat = require("bone.nodes.window")
+  return chat.max_width - chat.chat_scrollbar_inset, chat.chat_scrollbar_inset
+end
 
 M.windowed = bone.plugin.carried("bone.settings_windowed") or false
 bone.plugin.carry("bone.settings_windowed", function() return M.windowed end)
@@ -728,10 +733,11 @@ function M.open(want, keep, option, arg)
     return selected
   end
 
-  local function scroller(name, width, side, fill)
-    local items = {}
+  local function scroller(name, side, fill)
+    local items, width, inset = {}, chat_column()
+    if side ~= SIDE or M.windowed then inset = 0 end
     local function put(node)
-      items[#items + 1] = { direction = "row", padding = { 0, side },
+      items[#items + 1] = { direction = "row", justify = "center", padding = { 0, side + inset, 0, side },
         { direction = "column", grow = 1, width = 0, max_width = width, node } }
       return #items
     end
@@ -773,7 +779,7 @@ function M.open(want, keep, option, arg)
     st.direct = nil
     local doc = shown_view.doc
     if doc then
-      return scroller(view .. ":doc:" .. doc.title, 820, beside and SIDE or 14, function(put)
+      return scroller(view .. ":doc:" .. doc.title, beside and SIDE or 14, function(put)
         put(h1(doc.title, nil, { left = widgets.icon_button("back", "Back (esc)", function()
           page.on_key("esc")
           refresh()
@@ -806,11 +812,11 @@ function M.open(want, keep, option, arg)
       return pane_rows(put, list, "detail", (beside and pane_width or room) - 60)
     end
     if side and not beside and (list[st.sel] or {}).pane == "detail" then
-      return scroller(view .. ":detail", PAGE, 14, detail_rows)
+      return scroller(view .. ":detail", 14, detail_rows)
     end
     local main_width = room - (side and beside and pane_width or 0)
     tight = main_width < TIGHT
-    local main = scroller(view, PAGE, beside and SIDE or 14, function(put)
+    local main = scroller(view, beside and SIDE or 14, function(put)
       local right = { direction = "row", align = "center", gap = 10, shrink = 0 }
       if shown_view.chip then
         right[#right + 1] = style.finish({ direction = "row", align = "center", gap = 7, height = 25, padding = { 0, 11 }, radius = 13,
@@ -836,13 +842,13 @@ function M.open(want, keep, option, arg)
         box.id, box.height, box.margin = "settings-page-search", 34, { 20, 10, 0, 10 }
         put(box)
       end
-      return pane_rows(put, list, "main", main_width - (beside and 72 or 48))
+      return pane_rows(put, list, "main", math.min(chat_column() - 20, main_width - (beside and 82 or 48)))
     end)
     if not (side and beside) then return main end
     return { grow = 1, height = 0, direction = "row",
       { grow = 1, width = 0, direction = "column", main },
       style.finish({ width = pane_width, shrink = 0, direction = "column", bg = "Sidebar", border = { 0, 0, 0, 1 }, border_color = widgets.row_line(),
-        radius = M.windowed and { 0, 0, 9, 0 } or nil, scroller(view .. ":detail", PAGE, 20, detail_rows) }) }
+        radius = M.windowed and { 0, 0, 9, 0 } or nil, scroller(view .. ":detail", 20, detail_rows) }) }
   end
 
   local function remove(r)
@@ -887,8 +893,8 @@ function M.open(want, keep, option, arg)
     for _, r in ipairs(all) do if r.name == name then open = r end end
     local function close_pane() on_key("esc") refresh() end
     local beside = room >= BESIDE
-    if open and not beside then return scroller("plugin:" .. name, PAGE, 14, plugin_page(open, close_pane)) end
-    local left = scroller("plugins", PAGE, room >= BESIDE and SIDE or 14, function(put)
+    if open and not beside then return scroller("plugin:" .. name, 14, plugin_page(open, close_pane)) end
+    local left = scroller("plugins", room >= BESIDE and SIDE or 14, function(put)
       put(h1("Installed", ("%d plugin%s"):format(#all, #all == 1 and "" or "s"), {
         right = solid_button("Browse catalog", "plus", function() go("catalog") refresh() end) }))
       put(h2("Plugins"))
@@ -910,7 +916,7 @@ function M.open(want, keep, option, arg)
     return { grow = 1, height = 0, direction = "row",
       { grow = 1, width = 0, direction = "column", left },
       style.finish({ width = pane_width, shrink = 0, direction = "column", bg = "Sidebar", border = { 0, 0, 0, 1 }, border_color = widgets.row_line(),
-        scroller("plugin:" .. name, PAGE, 22, plugin_page(open, close_pane)) }) }
+        scroller("plugin:" .. name, 22, plugin_page(open, close_pane)) }) }
   end
 
   local function main_page(room, pane_width)
@@ -923,10 +929,10 @@ function M.open(want, keep, option, arg)
     st.sel = math.max(1, math.min(st.sel, math.max(#list, 1)))
     if t.section == 3 then
       for _, r in ipairs(page.plugins()) do
-        if r.name == t.name then return scroller(view, PAGE, room >= BESIDE and SIDE or 14, plugin_page(r)) end
+        if r.name == t.name then return scroller(view, room >= BESIDE and SIDE or 14, plugin_page(r)) end
       end
     end
-    return scroller(view .. (st.prov and ":provider" or ""), PAGE, room >= BESIDE and SIDE or 14, function(put)
+    return scroller(view .. (st.prov and ":provider" or ""), room >= BESIDE and SIDE or 14, function(put)
       if st.prov then
         put(h1(st.prov.new and "New provider" or require("bone.models").title(st.prov.name), here.label, {
           left = widgets.icon_button("back", "Back (esc)", function() page.on_key("esc") refresh() end, { box = 28, size = 16 }) }))
