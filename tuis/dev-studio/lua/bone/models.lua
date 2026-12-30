@@ -202,11 +202,11 @@ function M.pick()
     footer = "type to filter or name a model to add · enter switch · del remove · esc close",
     question = function(match)
       if match.create then
-        return trim(match.create) .. " is not in the provider's list · enter add anyway · esc back"
+        return trim(match.create) .. " is not in the provider's list", "add anyway"
       end
       local it = match.item
-      if it.provider and not it.current and M.missing_key(by_name[it.provider]) and it.provider ~= (here or {}).name then
-        return it.provider .. " has no API key · enter switch anyway · esc cancel"
+      if it.provider and not it.current and not is_gui() and M.missing_key(by_name[it.provider]) and it.provider ~= (here or {}).name then
+        return it.provider .. " has no API key", "switch anyway"
       end
     end,
   })

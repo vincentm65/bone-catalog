@@ -21,8 +21,6 @@ local overlaid = false
 local last_win_w = nil
 local auto_closed = false
 local last_docked = nil
-local catalog_id = nil
-local suppress_catalog_keep = false
 local last_archived = nil
 local last_right = nil
 local st = {
@@ -47,8 +45,8 @@ end
 
 local folder = chats.folder
 
-local function under()
-  return overlaid and "InputBackground" or ((bone.hl.get("Sidebar") or {}).bg and "Sidebar" or "Panel")
+local function under(over)
+  return over and "InputBackground" or ((bone.hl.get("Sidebar") or {}).bg and "Sidebar" or "Panel")
 end
 
 local function sid(item)
@@ -284,13 +282,8 @@ local function touch(id)
 end
 
 local function close_catalog()
-  local id = catalog_id
-  catalog_id = nil
-  suppress_catalog_keep = true
-  if id then bone.ui.close(id) end
   local ok, dcat = pcall(require, "bone.desktop.catalog")
   if ok and dcat and dcat.close then dcat.close() end
-  suppress_catalog_keep = false
 end
 
 local function archive_chat(id, title)
@@ -664,7 +657,7 @@ local function row(i)
           if at then open_menu(r, at.x + at.w / 2, at.y + at.h - 6) end
         end, id) }
       title[#title + 1] = { position = "absolute", right = 0, top = 4, direction = "row",
-        bg = style.alpha(under(), "ff", "bg") or under(), opacity = ctx_row and 1 or 0, group_hover = { opacity = 1 }, actions }
+        bg = style.alpha(under(overlaid), "ff", "bg") or under(overlaid), opacity = ctx_row and 1 or 0, group_hover = { opacity = 1 }, actions }
     end
   end
   local tip = TIPS[status.state]
@@ -749,16 +742,42 @@ local function project_menu()
   }
 end
 
-local function capped_width(win_w)
+function M.capped_width(win_w)
   if not win_w then return M.width end
   return math.max(0, math.min(M.width, win_w - 48, math.max(180, math.floor(win_w * 0.72))))
 end
 
 local function docks(win_w)
-  return win_w - capped_width(win_w) >= M.chat_min
+  return win_w - M.capped_width(win_w) >= M.chat_min
 end
 
 local grab
+
+function M.handle(id, changed)
+  return {
+    position = "absolute", top = 0, bottom = 0, right = 0, width = 6, z = 1, cursor = "col-resize",
+    on_press = function(pos) grab = 6 - pos.x end,
+    on_drag = function(pos)
+      local left = (bone.gui.rect(id) or { x = 0 }).x
+      local w = math.floor(pos.x - left + (grab or 3))
+      local max_w = last_win_w and math.min(M.max_width, math.max(M.min_width, last_win_w - 48)) or M.max_width
+      if last_win_w and not overlaid then
+        max_w = math.min(max_w, math.max(M.min_width, last_win_w - M.chat_min))
+      end
+      w = math.max(M.min_width, math.min(max_w, w))
+      if w ~= M.width then M.width = w changed() end
+    end,
+    on_release = function() bone.state.save("sidebar-width", M.width) end,
+  }
+end
+
+function M.dock(card)
+  local g = bone.hl.get("Sidebar")
+  card.bg = (g and g.bg) and "Sidebar" or "Panel"
+  table.insert(card, #card, { position = "absolute", top = 0, bottom = 0, right = 0, width = 1,
+    bg = style.alpha("WinSeparator", "ff", "fg", "PromptBorder") })
+  return style.finish(card)
+end
 
 function M.node(ctx)
   local win_w = ctx and ctx.width
@@ -783,26 +802,11 @@ function M.node(ctx)
     overlaid = false
     return nil, 0
   end
-  local card_w = capped_width(win_w)
+  local card_w = M.capped_width(win_w)
   overlaid = win_w ~= nil and (win_w - card_w < M.chat_min)
   local inner = M.content()
   inner.width = card_w - (overlaid and 2 or 1)
-  local handle = {
-    position = "absolute", top = 0, bottom = 0, right = 0, width = 6, z = 1, cursor = "col-resize",
-    on_press = function(pos) grab = 6 - pos.x end,
-    on_drag = function(pos)
-      local left = (bone.gui.rect(CARD) or { x = 0 }).x
-      local w = math.floor(pos.x - left + (grab or 3))
-      local max_w = last_win_w and math.min(M.max_width, math.max(M.min_width, last_win_w - 48)) or M.max_width
-      if last_win_w and not overlaid then
-        max_w = math.min(max_w, math.max(M.min_width, last_win_w - M.chat_min))
-      end
-      w = math.max(M.min_width, math.min(max_w, w))
-      if w ~= M.width then M.width = w redraw() end
-    end,
-    on_release = function() bone.state.save("sidebar-width", M.width) end,
-  }
-  local card = { id = CARD, width = card_w, overflow = "hidden", direction = "row", inner, handle }
+  local card = { id = CARD, width = card_w, overflow = "hidden", direction = "row", inner, M.handle(CARD, redraw) }
   if overlaid then
     local below = bone.gui.window_info().titlebar and require("bone.nodes.titlebar").height or 0
     card.position, card.left, card.top, card.bottom, card.z = "absolute", M.inset, M.inset + below, M.inset, 8
@@ -815,11 +819,57 @@ function M.node(ctx)
     })
     return widgets.card(card), 0, backdrop
   end
-  local g = bone.hl.get("Sidebar")
-  card.bg = (g and g.bg) and "Sidebar" or "Panel"
-  table.insert(card, #card, { position = "absolute", top = 0, bottom = 0, right = 0, width = 1,
-    bg = style.alpha("WinSeparator", "ff", "fg", "PromptBorder") })
-  return style.finish(card), card_w
+  return M.dock(card), card_w
+end
+
+function M.frame(o, fill)
+  local icons = require("bone.nodes.icons")
+  local muted = group("Muted", "Dim")
+  local jobs = #chats.jobs()
+  local out = {
+    id = o.id, on_key = o.on_key,
+    direction = "column", padding = { o.over and 10 or math.max(10, require("bone.nodes.titlebar").offset()), 8, 0, 8 }, gap = 1,
+  }
+  local top = { direction = "row", align = "center", gap = 4, margin = { 0, 0, 8, 0 }, shrink = 0, o.search }
+  top[#top + 1] = o.filter or { width = 28, shrink = 0 }
+  top[#top + 1] = widgets.icon_button("compose", "New chat", function()
+    o.leave()
+    bone.gui.focus(nil)
+    bone.action("new_session")
+  end, { box = 28, size = 16, hl = muted, radius = style.radius.md, id = o.id .. "-new" })
+  out[1] = top
+  for _, tab in ipairs({ { "chats", "chat", "Chats" }, { "running", "terminal", "Processes" }, { "config", "sliders", "Config" } }) do
+    local on = o.page == tab[1]
+    out[#out + 1] = widgets.press({
+      id = o.id .. "-tab:" .. tab[1],
+      direction = "row", align = "center", gap = 10, height = 30, shrink = 0, padding = { 0, 8 }, radius = style.radius.md,
+      icons.node(tab[2], { hl = on and "Normal" or "Dim" }),
+      { text = tab[3], size = style.size.body, hl = on and "Normal" or muted, grow = 1 },
+      tab[1] == "running" and jobs > 0 and { text = tostring(jobs), size = style.size.micro, font = "mono", hl = "Dim" } or nil,
+    }, function() if not on then o.go(tab[1]) end end)
+  end
+  fill(out)
+  local user = os.getenv("USER") or os.getenv("USERNAME") or ""
+  out[#out + 1] = style.finish({
+    direction = "row", align = "center", gap = 10, height = 48, shrink = 0, padding = { 0, 2, 0, 4 },
+    margin = { 0, -8, 0, -8 }, border = { 1, 0, 0, 0 }, border_color = "WinSeparator",
+    { width = 0, padding = { 0, 4 } },
+    user ~= "" and style.finish({
+      width = 24, height = 24, radius = 12, border = 1, border_color = "PromptBorder", bg = "Selection",
+      justify = "center", align = "center",
+      { text = user:sub(1, 1):upper(), size = style.size.micro, medium = true, hl = "Normal" },
+    }) or nil,
+    { text = user, size = style.size.body, hl = muted, grow = 1, wrap = false, text_overflow = "ellipsis" },
+    widgets.icon_button(o.corner[1], o.corner[2], o.corner[3],
+      { box = 28, size = 16, hl = muted, radius = style.radius.md, id = o.id .. "-" .. o.corner[1] }),
+    { width = 4 },
+  })
+  local clear, solid = style.alpha(under(o.over), "00", "bg"), style.alpha(under(o.over), "ff", "bg")
+  if clear and solid then
+    out[#out + 1] = { position = "absolute", left = 0, right = 0, bottom = 48, height = 28, z = 1,
+      gradient = { clear, solid }, radius = o.over and { 0, 0, style.radius.round - 1, style.radius.round - 1 } or nil }
+  end
+  return out
 end
 
 function M.content()
@@ -847,117 +897,69 @@ function M.content()
   bone.gui.invalidate(running and 1000 or (60 - os.time() % 60) * 1000)
   local icons = require("bone.nodes.icons")
   local muted = group("Muted", "Dim")
-  local function nav(icon, name, on, click, count)
-    return widgets.press({
-      direction = "row", align = "center", gap = 10, height = 30, padding = { 0, 8 }, radius = style.radius.md,
-      icons.node(icon, { hl = on and "Normal" or "Dim" }),
-      { text = name, size = style.size.body, hl = on and "Normal" or muted, grow = 1 },
-      count and { text = tostring(count), size = style.size.micro, font = "mono", hl = "Dim" } or nil,
-    }, click)
+  local function config()
+    close_catalog()
+    st.context = nil
+    require("bone.config").open(nil, take_keys)
   end
-  local out = {
-    id = ID, on_key = on_key,
-    direction = "column", padding = { overlaid and 10 or math.max(10, require("bone.nodes.titlebar").offset()), 8, 0, 8 }, gap = 1,
-  }
-  out[#out + 1] = {
-    direction = "row", align = "center", gap = 4, margin = { 0, 0, 8, 0 },
-    style.finish({
-      direction = "row", align = "center", gap = 8, height = 34, padding = { 0, 6, 0, 10 },
-      grow = 1, width = 0,
-      bg = "InputBackground", radius = style.radius.md, border = 1,
-      border_color = bone.gui.focused() == SEARCH and style.primary("80") or "PromptBorder",
-      cursor = "text", on_click = function() close_catalog() bone.gui.focus(SEARCH) end,
-      icons.node("search", { hl = "Dim", size = 15 }),
-      {
-        id = SEARCH, grow = 1, width = 0, size = style.size.body, hl = "Normal", on_key = on_key,
-        text_input = {
-          placeholder = "Search", value = st.query,
-          on_change = function(text)
-            close_catalog()
-            last_archived = nil
-            if st.page ~= "chats" then st.page = "chats" end
-            st.query, st.sel = text, 1
-            compute(true)
-            bone.gui.scroll("sessions-list", "top")
-            redraw()
-          end,
-        },
+  local search = style.finish({
+    direction = "row", align = "center", gap = 8, height = 34, padding = { 0, 6, 0, 10 },
+    grow = 1, width = 0,
+    bg = "InputBackground", radius = style.radius.md, border = 1,
+    border_color = bone.gui.focused() == SEARCH and style.primary("80") or "PromptBorder",
+    cursor = "text", on_click = function() close_catalog() bone.gui.focus(SEARCH) end,
+    icons.node("search", { hl = "Dim", size = 15 }),
+    {
+      id = SEARCH, grow = 1, width = 0, size = style.size.body, hl = "Normal", on_key = on_key,
+      text_input = {
+        placeholder = "Search", value = st.query,
+        on_change = function(text)
+          close_catalog()
+          last_archived = nil
+          if st.page ~= "chats" then st.page = "chats" end
+          st.query, st.sel = text, 1
+          compute(true)
+          bone.gui.scroll("sessions-list", "top")
+          redraw()
+        end,
       },
-      M.width >= 236 and st.query == "" and widgets.keycap(keylabel.for_action("sessions")) or nil,
-    }),
-    st.page == "chats" and widgets.icon_button("folder", "Filter by project", function()
-      close_catalog()
-      st.context = nil
-      st.menu = not st.menu
-      redraw()
-    end, { box = 28, size = 15, hl = st.project and "Normal" or muted, radius = style.radius.md,
-      tooltip = "Filter by project", id = "sidebar-projects-button" }) or nil,
-    widgets.icon_button("compose", "New chat", function()
-      close_catalog()
-      st.context = nil
-      bone.gui.focus(nil)
-      bone.action("new_session")
-    end, { box = 28, size = 16, hl = muted, radius = style.radius.md, id = "sidebar-new" }),
-  }
-  out[#out + 1] = nav("chat", "Chats", st.page == "chats", function()
-    close_catalog()
-    if st.page ~= "chats" then switch_page() end
-  end)
-  out[#out + 1] = nav("terminal", "Processes", st.page == "running", function()
-    close_catalog()
-    if st.page ~= "running" then switch_page() end
-  end, #jobs > 0 and #jobs or nil)
-  out[#out + 1] = nav("layers", "Catalog", false, function()
-    if catalog_id then
-      close_catalog()
-      take_keys()
-      redraw()
-      return
-    end
-    catalog_id = require("bone.catalog").open(function()
-      catalog_id = nil
-      if not suppress_catalog_keep then take_keys() end
-    end)
-  end)
-  if st.page == "chats" then
-    out[#out + 1] = project_filter()
-  end
-  nodes.append(out, bone.gui.slots.nodes("sidebar.top"))
-  out[#out + 1] = {
-    id = "sessions-list", grow = 1, padding = { 0, 0, 8, 0 },
-    scrollbar = { width = 4, inset = 1, show = "hover" },
-    list = {
-      count = #st.rows, estimate = ROW.card,
-      key = st.page .. ":" .. st.version
-        .. (st.context and (":ctx:" .. tostring(st.context.id)) or "")
-        .. (st.menu and ":menu" or ""),
-      item = row,
     },
-  }
-  nodes.append(out, bone.gui.slots.nodes("sidebar.bottom"))
-  local user = os.getenv("USER") or os.getenv("USERNAME") or ""
-  out[#out + 1] = style.finish({
-    direction = "row", align = "center", gap = 10, height = 48, shrink = 0, padding = { 0, 2, 0, 4 },
-    margin = { 0, -8, 0, -8 }, border = { 1, 0, 0, 0 }, border_color = "WinSeparator",
-    { width = 0, padding = { 0, 4 } },
-    user ~= "" and style.finish({
-      width = 24, height = 24, radius = 12, border = 1, border_color = "PromptBorder", bg = "Selection",
-      justify = "center", align = "center",
-      { text = user:sub(1, 1):upper(), size = style.size.micro, medium = true, hl = "Normal" },
-    }) or nil,
-    { text = user, size = style.size.body, hl = muted, grow = 1, wrap = false, text_overflow = "ellipsis" },
-    widgets.icon_button("gear", "Settings", function()
-      close_catalog()
-      st.context = nil
-      require("bone.config").open(nil, take_keys)
-    end, { box = 28, size = 16, hl = muted, radius = style.radius.md, id = "sidebar-settings" }),
-    { width = 4 },
+    M.width >= 236 and st.query == "" and widgets.keycap(keylabel.for_action("sessions")) or nil,
   })
-  local clear, solid = style.alpha(under(), "00", "bg"), style.alpha(under(), "ff", "bg")
-  if clear and solid then
-    out[#out + 1] = { position = "absolute", left = 0, right = 0, bottom = 48, height = 28, z = 1,
-      gradient = { clear, solid }, radius = overlaid and { 0, 0, style.radius.round - 1, style.radius.round - 1 } or nil }
-  end
+  local filter = st.page == "chats" and widgets.icon_button("folder", "Filter by project", function()
+    close_catalog()
+    st.context = nil
+    st.menu = not st.menu
+    redraw()
+  end, { box = 28, size = 15, hl = st.project and "Normal" or muted, radius = style.radius.md,
+    tooltip = "Filter by project", id = "sidebar-projects-button" }) or nil
+  local out = M.frame({
+    id = ID, on_key = on_key, over = overlaid, page = st.page, search = search, filter = filter,
+    corner = { "gear", "Settings", config },
+    leave = function() close_catalog() st.context = nil end,
+    go = function(to)
+      if to ~= "config" then return switch_page() end
+      require("bone.desktop.settings").windowed = false
+      config()
+    end,
+  }, function(out)
+    if st.page == "chats" then
+      out[#out + 1] = project_filter()
+    end
+    nodes.append(out, bone.gui.slots.nodes("sidebar.top"))
+    out[#out + 1] = {
+      id = "sessions-list", grow = 1, padding = { 0, 0, 8, 0 },
+      scrollbar = { width = 4, inset = 1, show = "hover" },
+      list = {
+        count = #st.rows, estimate = ROW.card,
+        key = st.page .. ":" .. st.version
+          .. (st.context and (":ctx:" .. tostring(st.context.id)) or "")
+          .. (st.menu and ":menu" or ""),
+        item = row,
+      },
+    }
+    nodes.append(out, bone.gui.slots.nodes("sidebar.bottom"))
+  end)
   out[#out + 1] = st.page == "chats" and project_menu() or nil
   return out
 end
@@ -986,6 +988,11 @@ function M.open()
   chats.fetch_shells(function() compute() redraw() end)
   chats.fetch_active(function() compute() redraw() end)
   redraw()
+end
+
+function M.show(page)
+  if not open then M.open() end
+  if st.page ~= page then switch_page() end
 end
 
 M.close = close

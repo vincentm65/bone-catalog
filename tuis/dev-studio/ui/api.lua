@@ -42,6 +42,13 @@ function bone.ui.select(items, opts)
     end
   end
 
+  local function choose(match)
+    local text, enter
+    if opts.question then text, enter = opts.question(match) end
+    st.ask = text and { text = text, enter = enter, match = match } or nil
+    if st.ask then bone.ui.update(id, {}) else finish(match) end
+  end
+
   local function on_key(k)
     if st.ask then
       if k == "enter" then finish(st.ask.match)
@@ -59,10 +66,7 @@ function bone.ui.select(items, opts)
       local step = st.rows or 8
       st.sel = math.max(1, math.min(#list, st.sel + (k == "pageup" and -step or step)))
     elseif k == "enter" then
-      if list[st.sel] then
-        local text = opts.question and st.rows and opts.question(list[st.sel])
-        if text then st.ask = { text = text, match = list[st.sel] } else finish(list[st.sel]) end
-      end
+      if list[st.sel] then choose(list[st.sel]) end
     elseif k == "esc" or k == "ctrl+c" then
       finish(nil)
     elseif k == "delete" and opts.on_delete then
@@ -76,7 +80,7 @@ function bone.ui.select(items, opts)
     return true
   end
 
-  local page = { st = st, opts = opts, matches = matches, finish = finish }
+  local page = { st = st, opts = opts, matches = matches, finish = finish, choose = choose }
   local spec = bone.ui.windows.select(page)
   spec.on_key = spec.on_key or on_key
   id = bone.ui.popup(spec)

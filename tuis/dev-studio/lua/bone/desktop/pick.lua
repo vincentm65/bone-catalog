@@ -12,7 +12,7 @@ local function mark(r)
     return { width = 18, height = 18, shrink = 0, direction = "row", justify = "center", align = "center",
       image = { path = r.image, width = 64, height = 64, fit = "contain" } }
   end
-  return r.icon and icons.node(r.icon, { size = 16, hl = "Dim" }) or nil
+  return r.icon and icons.node(r.icon, { size = 16, hl = "Dim", margin = { 0, 1 } }) or nil
 end
 
 local function choice(r, on, click, extra)
@@ -43,7 +43,18 @@ function M.select(page)
 
   local function close() page.finish(nil) end
 
+  local function question()
+    local ask, o = st.ask, { size = style.size.body, padding = { 4, 14 } }
+    return { direction = "column", fit = true, grow = 1, gap = 14, padding = 10,
+      place = { width = place.width or 620, top = place.top or 130, above = place.above, shift = place.shift, dim = not place.above, close = close },
+      { text = ask.text, hl = "Normal", size = style.size.body + 1 },
+      { direction = "row", justify = "end", gap = 10,
+        widgets.button("Back", function() st.ask = nil bone.ui.update(page.id, {}) end, false, false, o),
+        widgets.button(ask.enter:sub(1, 1):upper() .. ask.enter:sub(2), function() page.finish(ask.match) end, true, false, o) } }
+  end
+
   local function node()
+    if st.ask then return question() end
     local list = page.matches()
     st.sel = math.max(1, math.min(st.sel, math.max(#list, 1)))
     local tall = not place.above
@@ -63,12 +74,12 @@ function M.select(page)
       items[#items + 1] = note(#st.items == 0 and (opts.empty or "Nothing to pick") or "No matches", { 4, 4 })
     end
     for i, m in ipairs(list) do
-      local r = m.row or { title = m.text:gsub("^%s+", ""), icon = m.create and opts.row and "plus" or nil }
+      local r = m.row or { title = m.text:gsub("^[%s+]+", ""), icon = m.create and "plus" or nil }
       if m.section and m.section ~= (list[i - 1] or {}).section then
         items[#items + 1] = { text = m.section, hl = "Dim", size = style.size.small, height = 34, padding = { 11, 10, 5, 10 }, wrap = false }
       end
       local remove = opts.on_delete and not m.create and function() st.armed = nil opts.on_delete(m.item, m.index) end
-      local row = choice(r, i == st.sel, function() page.finish(m) end,
+      local row = choice(r, i == st.sel, function() page.choose(m) end,
         remove and st.armed == m.item and widgets.delete_button(opts.footer, remove) or nil)
       row.on_secondary = remove and function() st.armed = m.item bone.ui.update(page.id, {}) end or nil
       if r.pin then
@@ -79,12 +90,15 @@ function M.select(page)
       end
     end
     local footer = not opts.place and (opts.footer == nil and "↑↓ move · enter open · esc close" or opts.footer)
-    local out = { direction = "column", fit = true, grow = 1, head, rule(),
-      widgets.list("select:" .. page.id, items, selected, { estimate = 34, fit = true, scrollbar = { width = 4, inset = 1, show = "hover" }, footer = footer and hints(footer) or nil }) }
+    local top, above = rule(), list[1] and not list[1].section and 5 or 0
+    top.margin = { 0, 4, above, 4 }
+    local out = { direction = "column", fit = true, grow = 1, head, top,
+      widgets.list("select:" .. page.id, items, selected, { estimate = 34, fit = true, scrollbar = { width = 4, inset = 1, show = "hover" } }),
+      footer and widgets.footer(hints(footer)) or nil }
     out.place = { width = place.width or 620, height = place.height or 520, top = place.top or 130, above = place.above,
       shift = place.shift, dim = tall, close = close }
     if not footer then
-      out.place.rows = { fixed = head.height + 1 + (#pinned > 0 and 11 + 34 * #pinned or 0), height = 34 }
+      out.place.rows = { fixed = head.height + 1 + above + (#pinned > 0 and 11 + 34 * #pinned or 0), height = 34 }
     end
     if #pinned > 0 then
       local line = rule()

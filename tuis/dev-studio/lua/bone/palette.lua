@@ -69,13 +69,13 @@ local function settings()
   return out
 end
 
-function M.open()
+function M.open(only_settings)
   local chats = require("bone.chats")
-  local fixed = commands()
+  local fixed = only_settings and {} or commands()
   for _, it in ipairs(settings()) do fixed[#fixed + 1] = it end
   local picker = bone.ui.select(fixed, {
-    title = "Command menu",
-    placeholder = "Search commands, settings and chats",
+    title = only_settings and "Settings" or "Command menu",
+    placeholder = only_settings and "Search settings" or "Search commands, settings and chats",
     place = { width = 620, height = 480, top = 130 },
     format = function(it) return it.text end,
     row = function(it) return it.row end,
@@ -87,6 +87,7 @@ function M.open()
       bone.api.open_session(it.chat)
     end,
   })
+  if only_settings then return picker end
   chats.fetch_list(function(all)
     chats.fetch_stats(function(stats)
       local found, items = {}, { unpack(fixed) }

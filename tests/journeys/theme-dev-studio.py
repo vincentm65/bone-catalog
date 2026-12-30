@@ -1,6 +1,7 @@
 """theme-dev-studio: a chat turn in the Dev Studio library, its command menu
 (/menu) as it opens and searched for that chat, its model picker (/model), and
 its settings with the help, catalog and plugin pages inside them. In the
+desktop app also the Config button of the chat sidebar and the way back. In the
 terminal also the Config tab of the chat sidebar, and the pages that are a list
 beside its details, with a plugin that has no version."""
 
@@ -30,8 +31,6 @@ def play(u):
     chats = "CHATS" if u.front == "tui" else "Chats"
     u.type("first question")
     u.wait("studio reply")
-    if u.front == "gui":
-        u.wait("2 lines")
     u.snap("the first turn")
     u.type("/menu")
     u.wait("Search commands, settings and chats")
@@ -64,7 +63,7 @@ def play(u):
         ("mcp", "No servers yet"),
         ("subagents reviewer", "Allowed tools"),
         ("usage", "Tokens per day"),
-        ("context", "Largest messages"),
+        ("context", "Tool costs"),
         ("catalog", "Search the catalog"),
     ]:
         # In the terminal the two dashboards take the whole width.
@@ -80,6 +79,21 @@ def play(u):
             u.snap("plugin text entry")
             u.keys("Escape")
             u.wait_gone("New agent name")
+        elif command == "usage" and u.front == "gui":
+            u.keys("Left")
+            u.wait("Tokens per hour")
+            u.keys("w")
+            u.wait("Tokens per day")
+            u.keys("t", "C-u")
+            u.type("2026-12-22..2026-12-23", enter=False)
+            u.wait("2026-12-22..2026-12-23")
+            u.snap("the dates while typing them")
+            u.keys("Enter")
+            u.wait("No requests in this period")
+        elif command == "context" and u.front == "gui":
+            u.keys("Tab")
+            u.wait("What the last request sent")
+            u.snap("the last request")
         elif command == "catalog":
             u.wait("Ask User")
             u.keys("2")
@@ -173,6 +187,25 @@ def play(u):
         u.snap("the command list")
         u.keys("Escape", "C-u")
         u.wait_gone("provider and model, plugins")
+
+    else:
+        u.keys("C-o")
+        u.wait("Processes")
+        u.snap("the chat sidebar")
+        u.click("Config")
+        u.wait("Models and providers")
+        u.snap("settings from the Config button")
+        u.click("Processes")
+        u.wait_gone("Models and providers")
+        u.wait("Nothing running in the background")
+        u.click("Config")
+        u.wait("Models and providers")
+        u.click("Chats")
+        u.wait_gone("Models and providers")
+        u.wait("Active")
+        u.snap("back in the chats")
+        u.keys("C-o")
+        u.wait_gone("Processes")
 
     u.type("/subagents")
     u.wait("Agents that bone can hand work to.")

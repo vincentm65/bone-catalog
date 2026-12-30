@@ -661,8 +661,8 @@ function M.new(want, opts)
     else
       local own = {}
       for k, v in pairs(r) do own[k] = v end
-      own.id, own.title, own.desc, own.group = r.id .. ":value", "Value", "", nil
-      sections[1] = { title = "Set it", raw = { own } }
+      own.id, own.title, own.desc, own.group, own.current = r.id .. ":value", "Value", "", nil, nil
+      sections[1] = { raw = { own } }
     end
     if r.default ~= nil and r.value ~= r.default then
       sections[2] = { rows = { { id = "reset", title = "Reset to default", press = function() reset(r) end } } }
@@ -759,13 +759,13 @@ function M.new(want, opts)
       if not gui and not st.providers then return out end
       for _, p in ipairs(st.providers or {}) do
         out[#out + 1] = {
-          kind = "provider", name = p.name, label = p.name, model = p.model, url = p.base_url,
+          kind = "provider", name = p.name, label = require("bone.models").title(p.name), model = p.model, url = p.base_url,
           current = p.current, in_use = p.current, added = p.added, id = "provider:" .. p.name,
           desc = p.added and "added in /config (or /setup)" or "from core.lua or a plugin",
         }
         if p.current then first = out[#out] end
       end
-      out[#out + 1] = { kind = "new", label = "+ New provider" }
+      out[#out + 1] = { kind = "new", label = said("+ New provider", "New provider") }
       if gui then return out end
       out[#out].id, out[#out].desc = "new", "Any service with an OpenAI-compatible API, or a type from a plugin."
       return split(out, provider_detail, first)

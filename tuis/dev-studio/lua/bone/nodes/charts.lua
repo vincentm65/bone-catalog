@@ -52,11 +52,15 @@ local function bars(list, room)
   return row
 end
 
-local function total(t)
-  return { direction = "row", align = "center", gap = 10, padding = { 0, 10 }, margin = { 28, 0, 0, 0 },
-    { text = t.value, hl = "Normal", bold = true, size = 26, wrap = false, shrink = 0 },
-    { text = t.text, hl = t.bad and "WarningMsg" or "Dim", size = BODY + 1, grow = 1, width = 0, padding = { 7, 0, 0, 0 }, wrap = false, text_overflow = "ellipsis" },
-    t.button and widgets.quiet_button(t.button.label, t.button.press) or nil }
+local function total(t, room)
+  local button = t.button and widgets.quiet_button(t.button.label, t.button.press) or nil
+  local under = button and room < 520
+  return { direction = "column", gap = 10, padding = { 0, 10 }, margin = { 28, 0, 0, 0 },
+    { direction = "row", align = "center", gap = 10,
+      { text = t.value, hl = "Normal", bold = true, size = 26, wrap = false, shrink = 0 },
+      { text = t.text, hl = t.bad and "WarningMsg" or "Dim", size = BODY + 1, grow = 1, width = 0, padding = { 7, 0, 0, 0 }, wrap = true },
+      not under and button or nil },
+    under and { direction = "row", button } or nil }
 end
 
 local function stack(parts, room)
@@ -105,7 +109,7 @@ function M.node(chart, room)
   if chart.cards then return cards(chart.cards, room) end
   if chart.bars then return bars(chart.bars, room) end
   if chart.grid then return grid(chart.grid, room) end
-  return { direction = "column", total(chart.total), stack(chart.stack, room) }
+  return { direction = "column", total(chart.total, room), stack(chart.stack, room) }
 end
 
 return M

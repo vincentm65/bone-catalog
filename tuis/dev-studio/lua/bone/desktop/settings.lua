@@ -38,7 +38,7 @@ local NUM_SPECS = {
 
 local LABELS = {
   timeoutlen = "Key sequence timeout",
-  accent = "Accent colour",
+  accent = "Accent color",
   font_size = "Text size",
   font = "Code font",
   font_sans = "Text font",
@@ -46,7 +46,7 @@ local LABELS = {
   font_sans_italic = "Italic text font",
   widget_radius = "Buttons and fields",
   window_radius = "Windows",
-  titlebar = "Title bar in bone's colours",
+  titlebar = "Title bar in bone's colors",
 }
 
 local DESCS = {
@@ -159,7 +159,7 @@ local markdown = require("bone.desktop.markdown")
 local plugin_icon = require("bone.plugin_icon")
 local theme = require("bone.desktop.theme")
 local settings_page = require("bone.settings_page")
-local PAGE, NAV_WIDTH, PANE, NARROW, BESIDE = 660, 256, 400, 640, 860
+local PAGE, SIDE, PANE, NARROW, BESIDE, ROOM, TIGHT = 1180, 26, 400, 640, 860, 380, 480
 local WINDOW = { width = 1180, height = 800, nav = 230, pane = 350, bar = 46 }
 local shown
 
@@ -271,7 +271,7 @@ function M.open(want, keep, option, arg)
   end
   local id, paste_event
   local field, field_row, fields = nil, nil, 0
-  local narrow_page = false
+  local narrow_page, tight = false, false
   local view, back, detail, drop, menu = "appearance", nil, nil, nil, false
   local page, st
 
@@ -576,11 +576,13 @@ function M.open(want, keep, option, arg)
     end
     if desc ~= "" then desc = desc:sub(1, 1):upper() .. desc:sub(2) end
     local danger = r.kind == "paction" and (r.action == "delete" or r.action == "undo")
+    local wrap = r.pane == "detail" or not st.host and st.tab > st.fixed
+    local below = on and st.edit and (wrap or tight) and edit_node(r, true) or nil
     return widgets.setting({
       id = "settings-row:" .. i, title = label_of(r), desc = r.error or (desc ~= "" and desc or nil),
-      desc_hl = r.error and "ErrorMsg" or nil, danger = danger, on = on or st.host and r.current, last = last,
+      desc_hl = r.error and "ErrorMsg" or nil, danger = danger, on = on, current = st.host and r.current, wrap = wrap, last = last,
       icon = r.icon or (r.kind == "plugin" and not st.host and plugin_icon(r.name)) or nil,
-      controls = { control(r, i, on) }, click = on_click(i),
+      controls = not below and { control(r, i, on) } or nil, below = below, click = on_click(i),
       go = r.kind == "go" or r.kind == "page" or r.kind == "plugin" or r.kind == "provider" or r.kind == "new",
     })
   end
@@ -606,7 +608,7 @@ function M.open(want, keep, option, arg)
 
   local function solid_button(label, icon, click)
     return widgets.press(style.finish({ direction = "row", align = "center", gap = 7, height = 30, padding = { 0, 12 }, shrink = 0,
-      radius = style.radius.sm, bg = style.primary(), hover = { opacity = 0.85 },
+      radius = style.radius.sm, bg = style.solid(), hover = { bg = style.solid_hover() },
       icon and icons.node(icon, { size = 14, hl = style.on_primary() }) or nil,
       { text = label, size = SIZE + 1, medium = true, color = style.on_primary(), wrap = false } }), click, nil, false)
   end
@@ -633,11 +635,12 @@ function M.open(want, keep, option, arg)
     local color = charts.fill(m.color)
     return widgets.press(style.finish({
       id = "settings-row:" .. i, direction = "row", align = "center", gap = 10, min_height = 39, padding = { 6, 10 },
-      border = { 1, 0, last and 1 or 0, 0 }, border_color = widgets.row_line(), bg = (i == st.sel and st.lit or r.current) and style.hover() or nil,
+      border = { 1, 0, last and 1 or 0, 0 }, border_color = widgets.row_line(), bg = r.current and "PanelSelected" or i == st.sel and st.lit and style.hover() or nil,
+      hover = r.current and { bg = "PanelSelected" } or nil,
       { width = 10, height = 10, radius = 2, shrink = 0, margin = { 0, 4, 0, 0 }, bg = color },
       { text = r.label, size = SIZE + 1, medium = true, hl = "Normal", grow = 1, width = 0, wrap = false, text_overflow = "ellipsis" },
       { text = m.value, size = SIZE, font = "mono", hl = "Normal", wrap = false },
-      { text = ("%d%%"):format(math.floor(m.part * 100 + 0.5)), size = SIZE, font = "mono", hl = "Muted", width = 38, text_align = "right", wrap = false },
+      { text = m.part > 0 and m.part < 0.005 and "<1%" or ("%d%%"):format(math.floor(m.part * 100 + 0.5)), size = SIZE, font = "mono", hl = "Muted", width = 38, text_align = "right", wrap = false },
       { width = 120, height = 5, radius = 3, shrink = 0, bg = charts.track(),
         { width = m.part > 0 and math.max(4, 120 * math.min(1, m.part)) or 0, height = 5, radius = 3, bg = color } },
     }), on_click(i))
@@ -645,15 +648,18 @@ function M.open(want, keep, option, arg)
 
   local function term_node(r, i, last)
     local lead = { text = r.label, size = SIZE, font = "mono", hl = "Normal", width = 130, shrink = 0, wrap = false, text_overflow = "ellipsis" }
+    local stack = r.keys and tight
     if r.keys then
-      lead = { direction = "row", flex_wrap = true, gap = 4, row_gap = 4, align = "center", width = 220, shrink = 0 }
+      lead = { direction = "row", flex_wrap = true, gap = 4, row_gap = 4, align = "center", width = not stack and 220 or nil, shrink = 0 }
       for _, key in ipairs(r.keys) do lead[#lead + 1] = widgets.keycap(key) end
     end
     return widgets.press(style.finish({
-      id = "settings-row:" .. i, direction = "row", align = "center", gap = 14, min_height = 40, padding = { 6, 10 },
+      id = "settings-row:" .. i, direction = stack and "column" or "row", align = not stack and "center" or nil, gap = stack and 5 or 14,
+      min_height = 40, padding = { stack and 9 or 6, 10 },
       border = { 1, 0, last and 1 or 0, 0 }, border_color = widgets.row_line(), bg = i == st.sel and st.lit and style.hover() or nil,
       lead,
-      { text = r.desc, size = SIZE + 1, hl = "Muted", grow = 1, width = 0, wrap = r.keys and true or false, text_overflow = "ellipsis" },
+      { text = r.desc, size = SIZE + 1, hl = "Muted", grow = not stack and 1 or nil, width = not stack and 0 or nil,
+        wrap = r.keys and true or false, text_overflow = not r.keys and "ellipsis" or nil },
       r.context and { text = r.context:sub(1, 1):upper() .. r.context:sub(2), size = SIZE, hl = "Dim", wrap = false } or nil,
     }), on_click(i))
   end
@@ -666,9 +672,9 @@ function M.open(want, keep, option, arg)
         solid_button(r.label, nil, act(i, function() page.press(r) end)) }
     end
     if r.meter then return meter_node(r, i, last) end
-    local controls = {}
+    local controls, below = {}, nil
     if i == st.sel and st.edit then
-      controls[1] = edit_node(r)
+      if r.pane == "detail" or tight then below = edit_node(r, true) else controls[1] = edit_node(r) end
     else
       if r.right then controls[#controls + 1] = { text = r.right, size = SMALL, font = "mono", hl = "Dim", wrap = false } end
       if r.figure then controls[#controls + 1] = { text = r.figure, size = SIZE, font = "mono", hl = "Muted", wrap = false } end
@@ -687,7 +693,7 @@ function M.open(want, keep, option, arg)
     end
     return widgets.setting({
       id = "settings-row:" .. i, title = r.label, desc = r.desc ~= "" and r.desc or nil, desc_hl = r.bad and "ErrorMsg" or nil,
-      icon = r.icon, danger = r.danger, on = i == st.sel and st.lit or r.current, last = last, go = r.go, controls = controls, click = on_click(i),
+      icon = r.icon, danger = r.danger, on = i == st.sel and st.lit, current = r.current, wrap = r.pane == "detail", last = last, go = r.go, controls = controls, below = below, click = on_click(i),
     })
   end
 
@@ -725,14 +731,16 @@ function M.open(want, keep, option, arg)
   local function scroller(name, width, side, fill)
     local items = {}
     local function put(node)
-      items[#items + 1] = { direction = "row", justify = "center", padding = { 0, side },
+      items[#items + 1] = { direction = "row", padding = { 0, side },
         { direction = "column", grow = 1, width = 0, max_width = width, node } }
       return #items
     end
     put({ height = 44 })
     local selected = fill(put)
     put({ height = 72 })
-    return widgets.list("settings:" .. id .. ":" .. name, items, selected, { estimate = 50 })
+    local list = "settings:" .. id .. ":" .. name
+    if st.edit and selected then bone.gui.scroll_item(list, selected, "nearest") end
+    return widgets.list(list, items, selected, { estimate = 50 })
   end
 
   local function pane_rows(put, list, pane, wide)
@@ -765,7 +773,7 @@ function M.open(want, keep, option, arg)
     st.direct = nil
     local doc = shown_view.doc
     if doc then
-      return scroller(view .. ":doc:" .. doc.title, 820, beside and 26 or 14, function(put)
+      return scroller(view .. ":doc:" .. doc.title, 820, beside and SIDE or 14, function(put)
         put(h1(doc.title, nil, { left = widgets.icon_button("back", "Back (esc)", function()
           page.on_key("esc")
           refresh()
@@ -801,7 +809,8 @@ function M.open(want, keep, option, arg)
       return scroller(view .. ":detail", PAGE, 14, detail_rows)
     end
     local main_width = room - (side and beside and pane_width or 0)
-    local main = scroller(view, 1180, beside and 26 or 14, function(put)
+    tight = main_width < TIGHT
+    local main = scroller(view, PAGE, beside and SIDE or 14, function(put)
       local right = { direction = "row", align = "center", gap = 10, shrink = 0 }
       if shown_view.chip then
         right[#right + 1] = style.finish({ direction = "row", align = "center", gap = 7, height = 25, padding = { 0, 11 }, radius = 13,
@@ -878,8 +887,8 @@ function M.open(want, keep, option, arg)
     for _, r in ipairs(all) do if r.name == name then open = r end end
     local function close_pane() on_key("esc") refresh() end
     local beside = room >= BESIDE
-    if open and not beside then return scroller("plugin:" .. name, PAGE, 24, plugin_page(open, close_pane)) end
-    local left = scroller("plugins", open and 1000 or 760, 36, function(put)
+    if open and not beside then return scroller("plugin:" .. name, PAGE, 14, plugin_page(open, close_pane)) end
+    local left = scroller("plugins", PAGE, room >= BESIDE and SIDE or 14, function(put)
       put(h1("Installed", ("%d plugin%s"):format(#all, #all == 1 and "" or "s"), {
         right = solid_button("Browse catalog", "plus", function() go("catalog") refresh() end) }))
       put(h2("Plugins"))
@@ -889,7 +898,7 @@ function M.open(want, keep, option, arg)
         local chosen = open and r.name == name or not open and i == st.sel
         local at = put(widgets.setting({
           title = r.label, desc = r.error or (r.desc ~= "" and r.desc:sub(1, 1):upper() .. r.desc:sub(2) or nil),
-          desc_hl = r.error and "ErrorMsg" or nil, icon = plugin_icon(r.name), on = chosen, last = i == #all, go = true,
+          desc_hl = r.error and "ErrorMsg" or nil, icon = plugin_icon(r.name), current = chosen, last = i == #all, go = true,
           controls = { widgets.switch(r.on, act(not open and i or nil, function() page.activate(r, true) end)) },
           click = act(nil, function() open_plugin(r) end),
         }))
@@ -905,6 +914,7 @@ function M.open(want, keep, option, arg)
   end
 
   local function main_page(room, pane_width)
+    tight = room < TIGHT
     if view == "plugins" then return plugins_page(room, pane_width) end
     local here = current_page()
     local list = page.rows()
@@ -913,12 +923,12 @@ function M.open(want, keep, option, arg)
     st.sel = math.max(1, math.min(st.sel, math.max(#list, 1)))
     if t.section == 3 then
       for _, r in ipairs(page.plugins()) do
-        if r.name == t.name then return scroller(view, PAGE, 24, plugin_page(r)) end
+        if r.name == t.name then return scroller(view, PAGE, room >= BESIDE and SIDE or 14, plugin_page(r)) end
       end
     end
-    return scroller(view .. (st.prov and ":provider" or ""), PAGE, 24, function(put)
+    return scroller(view .. (st.prov and ":provider" or ""), PAGE, room >= BESIDE and SIDE or 14, function(put)
       if st.prov then
-        put(h1(st.prov.new and "New provider" or st.prov.name, here.label, {
+        put(h1(st.prov.new and "New provider" or require("bone.models").title(st.prov.name), here.label, {
           left = widgets.icon_button("back", "Back (esc)", function() page.on_key("esc") refresh() end, { box = 28, size = 16 }) }))
         put({ height = 24 })
       elseif view == "search" then
@@ -943,45 +953,55 @@ function M.open(want, keep, option, arg)
     refresh()
   end
 
-  local function navigation(width, windowed)
+  local function search_field(key)
     local searching = view == "search"
     local search = widgets.search_box(searching and st.query or "", {
-      typing = searching and st.search, key = "/", placeholder = "Search settings",
+      typing = searching and st.search, key = key, placeholder = "Search settings",
       clear = function() go(back or "appearance") refresh() end,
       click = function() if not (searching and st.search) then start_search() end refresh() end,
     })
-    search.id, search.height, search.margin = "settings-search", 34, nil
-    local list = { grow = 1, height = 0, direction = "column", overflow = "scroll", id = "settings-nav",
+    search.id, search.height, search.margin, search.padding = "settings-search", 34, nil, { 0, 6, 0, 10 }
+    search.gap, search.radius, search[2].size = 8, style.radius.md, SIZE
+    return search
+  end
+
+  local function navigation(width, windowed, docked)
+    local sidebar = require("bone.desktop.sidebar")
+    local search = search_field(width >= 236 and "/" or nil)
+    local list = { grow = 1, height = 0, direction = "column", overflow = "scroll", id = "settings-nav", padding = { 0, 0, 8, 0 },
       scrollbar = { width = 4, inset = 1, show = "hover" } }
     for _, group in ipairs(sections()) do
-      list[#list + 1] = { height = (group[1] == "" and 26 or 46) - (windowed and 5 or 0), shrink = 0, direction = "row", align = "center",
-        padding = windowed and { 16, 10, 5, 10 } or { 20, 10, 6, 10 }, { text = group[1], hl = "Dim", size = SMALL } }
+      list[#list + 1] = group[1] == "" and { height = 14, shrink = 0 }
+        or { height = 42, shrink = 0, direction = "row", align = "center", padding = { 12, 10, 2, 10 },
+          { text = group[1], hl = "Dim", size = SMALL, medium = true, wrap = false } }
       for i = 2, #group do
         local it = group[i]
-        list[#list + 1] = widgets.nav({ id = "settings-nav:" .. it.id, icon = it.icon, label = it.label, height = windowed and 30 or nil,
-          right = it.badge and it.badge() and style.finish({ height = 19, padding = { 0, 7 }, radius = 10, bg = style.primary("26"), direction = "row", align = "center",
-            { text = tostring(it.badge()), size = SMALL, font = "mono", hl = "Primary" } }) or nil,
-          on = it.id == view or (view == "fonts" and it.id == "appearance"), click = function() go(it.id) refresh() end })
+        local on = it.id == view or (view == "fonts" and it.id == "appearance")
+        list[#list + 1] = widgets.press({
+          id = "settings-nav:" .. it.id, direction = "row", align = "center", gap = 8, height = 32, shrink = 0, margin = { 1, 0 },
+          padding = { 0, 10 }, radius = style.radius.md, bg = on and "PanelSelected" or nil,
+          { text = it.label, size = SIZE, hl = "Normal", grow = 1, width = 0, wrap = false, text_overflow = "ellipsis" },
+          it.badge and it.badge() and { text = tostring(it.badge()), size = style.size.micro, font = "mono", hl = "Primary" } or nil,
+        }, function() go(it.id) refresh() end, nil, not on)
       end
     end
-    local user = os.getenv("USER") or os.getenv("USERNAME") or ""
-    return style.finish({
-      width = width, shrink = 0, direction = "column", padding = { 12, 10, 0, 10 }, bg = "Sidebar", radius = windowed and { 0, 0, 0, 9 } or nil,
-      border = { 0, 1, 0, 0 }, border_color = widgets.row_line(),
-      not windowed and { direction = "row", align = "center", shrink = 0, margin = { 0, 0, 8, 0 },
-        { grow = 1, width = 0, direction = "column", widgets.nav({ id = "settings-back", icon = "back", label = "Back to chat", click = close }) },
-        { margin = { 0, 4, 0, 0 }, widgets.icon_button("shrink", "Show in a window", resize, { box = 28, size = 16, id = "settings-shrink" }) } } or nil,
-      search, list,
-      not windowed and style.finish({
-        direction = "row", align = "center", gap = 11, height = 48, shrink = 0, padding = { 0, 18 }, margin = { 0, -10 },
-        border = { 1, 0, 0, 0 }, border_color = widgets.row_line(),
-        user ~= "" and style.finish({ width = 26, height = 26, radius = 13, border = 1, border_color = "PromptBorder", bg = "PanelSelected",
-          direction = "row", justify = "center", align = "center",
-          { text = user:sub(1, 1):upper(), size = SMALL, hl = "Normal" } }) or nil,
-        { text = user, size = SIZE + 1, hl = "Muted", grow = 1, width = 0, wrap = false, text_overflow = "ellipsis" },
-        icons.node("gear", { size = 17, hl = "Muted" }),
-      }) or nil,
-    })
+    if windowed then
+      return style.finish({ width = width, shrink = 0, direction = "column", padding = { 12, 8, 0, 8 }, bg = "Sidebar", radius = { 0, 0, 0, 9 },
+        border = { 0, 1, 0, 0 }, border_color = widgets.row_line(), search, list })
+    end
+    search.grow, search.width = 1, 0
+    local inner = sidebar.frame({
+      id = "settings-side", page = "config", search = search, leave = close,
+      corner = { "shrink", "Show in a window", resize },
+      go = function(to) close() sidebar.show(to) end,
+    }, function(out) out[#out + 1] = list end)
+    if not docked then
+      inner.bg = "Sidebar"
+      return inner
+    end
+    inner.width = width - 1
+    return sidebar.dock({ id = "settings-dock", width = width, shrink = 0, overflow = "hidden", direction = "row",
+      inner, sidebar.handle("settings-dock", refresh) })
   end
 
   local function drop_node(height)
@@ -1046,23 +1066,29 @@ function M.open(want, keep, option, arg)
             { grow = 1, width = 0, direction = "column", main_page(w - WINDOW.nav, WINDOW.pane), toast() } } }),
         drop and drop_node(height) or nil }
     end
-    local narrow = width < NARROW
+    local side = require("bone.desktop.sidebar").capped_width(width)
+    local narrow = width < NARROW or width - side < ROOM
+    side = narrow and 0 or side
     local root = { id = "settings-page", grow = 1, direction = narrow and "column" or "row", place = { full = true } }
     if narrow then
-      local here = current_page()
+      local here, finder = current_page(), nil
+      if view == "search" and not menu then
+        finder = search_field()
+        finder.grow, finder.width = 1, 0
+      end
       root[1] = style.finish({ direction = "row", align = "center", gap = 8, height = 44, shrink = 0, padding = { 0, 10 }, bg = "Sidebar",
         widgets.icon_button("back", "Back to chat", close, { box = 28, size = 16 }),
-        widgets.dropdown(here and here.label or "Search", function() menu = not menu refresh() end, { id = "settings-menu" }) })
+        finder or widgets.dropdown(here and here.label or "Search", function() menu = not menu refresh() end, { id = "settings-menu" }) })
       if menu then
         root[2] = navigation(width)
         root[2].grow, root[2].height = 1, 0
         return root
       end
     else
-      root[1] = navigation(NAV_WIDTH)
+      root[1] = navigation(side, false, true)
     end
     root[#root + 1] = { grow = 1, width = not narrow and 0 or nil, height = narrow and 0 or nil, direction = "column",
-      main_page(narrow and width or width - NAV_WIDTH, PANE), toast() }
+      main_page(width - side, PANE), toast() }
     root[#root + 1] = drop and drop_node((ctx.height or 0) + 28) or nil
     return root
   end

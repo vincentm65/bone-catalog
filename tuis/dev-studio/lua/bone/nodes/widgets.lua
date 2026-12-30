@@ -3,13 +3,13 @@ local style = require("bone.nodes.style")
 local extend = M.extend
 
 function M.button(label, click, primary, on, o)
-  local fill = primary and style.primary() or "Selection"
+  local fill = primary and style.solid() or "Selection"
   local ink = primary and style.on_primary() or nil
   return style.finish(M.press(extend({
     text = label, size = style.size.body, medium = true, hl = "Normal",
     color = ink, bg = fill, radius = style.radius.lg, padding = { 7, 14 },
     border = 1, border_color = on and (primary and "PromptBorder" or "Muted") or "transparent",
-    transition = style.motion.slow, hover = { opacity = 0.85 },
+    transition = style.motion.slow, hover = primary and { bg = style.solid_hover() } or { opacity = 0.85 },
   }, o), click, nil, false))
 end
 
@@ -36,7 +36,7 @@ function M.stepper(value, down, up)
     direction = "row", align = "center", height = 30, shrink = 0, bg = "InputBackground",
     border = 1, border_color = "PromptBorder", radius = style.radius.sm, overflow = "hidden",
     key("−", down),
-    { min_width = 54, height = 28, padding = { 0, 8 }, direction = "row", justify = "center", align = "center",
+    { min_width = 72, height = 28, padding = { 0, 8 }, direction = "row", justify = "center", align = "center",
       border = { 0, 1, 0, 1 }, border_color = "PromptBorder",
       { text = value, size = style.size.body + 1, hl = "Normal", wrap = false } },
     key("+", up),
@@ -85,34 +85,28 @@ function M.row_line()
 end
 
 function M.setting(o)
-  local node = {
-    id = o.id, direction = "row", align = "center", gap = 14, min_height = o.desc and 55 or 46, padding = { 7, 10 },
-    border = { 1, 0, o.last and 1 or 0, 0 }, border_color = M.row_line(), bg = o.on and style.hover() or nil,
-    o.icon and require("bone.nodes.icons").node(o.icon, { size = 18, hl = "Dim" }) or o.mark or nil,
-    {
-      direction = "column", grow = 1, width = 0, gap = 1,
-      { text = o.title, size = style.size.body + 1, medium = not o.danger, hl = o.danger and "ErrorMsg" or "Normal",
-        wrap = false, text_overflow = "ellipsis" },
-      o.desc and { text = o.desc, size = style.size.body, hl = o.desc_hl or "Dim", wrap = false, text_overflow = "ellipsis" } or nil,
-    },
-  }
-  local right = { direction = "row", align = "center", gap = 10, shrink = 0 }
+  local wrap, overflow = o.wrap or false, not o.wrap and "ellipsis" or nil
+  local title = { text = o.title, size = style.size.body + 1, medium = not o.danger, hl = o.danger and "ErrorMsg" or "Normal",
+    wrap = wrap, text_overflow = overflow }
+  local desc = o.desc and { text = o.desc, size = style.size.body, hl = o.desc_hl or "Dim", wrap = wrap, text_overflow = overflow } or nil
+  local right = { direction = "row", align = "center", gap = 10, shrink = wrap and 1 or 0 }
   for _, c in ipairs(o.controls or {}) do right[#right + 1] = c end
   if o.go then right[#right + 1] = require("bone.nodes.icons").node("chevron_right", { size = 14, hl = "Dim" }) end
-  if #right > 0 then node[#node + 1] = right end
+  local head = title
+  if wrap then
+    title.grow, title.width, title.min_width = 1, 0, 110
+    head = { direction = "row", align = "center", gap = 14, title, #right > 0 and right or nil }
+  end
+  local node = {
+    id = o.id, direction = "row", align = "center", gap = 14, min_height = o.desc and 55 or 46, padding = { 7, 10 },
+    border = { 1, 0, o.last and 1 or 0, 0 }, border_color = M.row_line(), bg = o.current and "PanelSelected" or o.on and style.hover() or nil,
+    hover = o.current and { bg = "PanelSelected" } or nil,
+    o.icon and require("bone.nodes.icons").node(o.icon, { size = 18, hl = "Dim" }) or o.mark or nil,
+    { direction = "column", grow = 1, width = 0, gap = wrap and 4 or 1, head, desc,
+      o.below and { direction = "column", padding = { 5, 0, 3, 0 }, o.below } or nil },
+  }
+  if #right > 0 and not wrap then node[#node + 1] = right end
   return o.click and M.press(node, o.click) or style.finish(node)
-end
-
-function M.nav(o)
-  local muted = (bone.hl.get("Muted") or {}).fg and "Muted" or "Dim"
-  return M.press({
-    id = o.id, direction = "row", align = "center", gap = 11, height = o.height or 32, shrink = 0, padding = { 0, 10 },
-    radius = style.radius.sm, bg = o.on and style.alpha("Normal", "12", "fg", "PanelSelected") or nil,
-    require("bone.nodes.icons").node(o.icon, { size = 16, hl = o.on and "Primary" or "Dim" }),
-    { text = o.label, size = style.size.body + 1, hl = o.on and "Normal" or muted, grow = 1, width = 0,
-      wrap = false, text_overflow = "ellipsis" },
-    o.right,
-  }, o.click, nil, not o.on)
 end
 
 local entry, search, field, hints, segmented = M.entry, M.search_box, M.field, M.hints, M.segmented
@@ -127,6 +121,7 @@ function M.entry(on, children, click)
   local row = entry(on, children, click)
   row.bg, row.radius, row.min_height = on and "PanelSelected" or nil, style.radius.sm, 34
   row.justify = "center"
+  if on then row.hover = { bg = "PanelSelected" } end
   return row
 end
 

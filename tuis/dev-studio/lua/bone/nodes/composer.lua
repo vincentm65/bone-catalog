@@ -12,6 +12,17 @@ local keylabel = require("bone.keylabel")
 
 local SUGGESTIONS = 8
 
+local all = menu.all
+function menu.all(text)
+  local items, argument = all(text)
+  if text ~= "/" then return items, argument end
+  local out = {}
+  for _, it in ipairs(items) do
+    if it.name == it.base then out[#out + 1] = it end
+  end
+  return out, argument
+end
+
 local function slot(name, ctx) return bone.gui.slots.nodes(name, ctx) end
 
 local function attachments()
@@ -78,7 +89,7 @@ local function suggestions()
     }, function() menu.selected = i; menu.complete() end, nil, false))
   end
   local keys = widgets.hints("↑↓ move · enter run · tab complete · esc close")
-  keys.height, keys.padding, keys.margin = 36, { 0, 14 }, { 6, -6, 0, -6 }
+  keys.padding, keys.margin = { 8, 14 }, { 6, -6, 0, -6 }
   keys.border, keys.border_color = { 1, 0, 0, 0 }, "WinSeparator"
   list[#list + 1] = style.finish(keys)
   return { position = "absolute", left = 0, right = 0, bottom = "100%", z = 5, padding = { 0, 0, 6, 0 }, list }
@@ -125,15 +136,12 @@ local function toolbar(opts, running, empty, has_ghost)
   if u.model and u.model ~= "" and not compact then
     local full_name = require("bone.models").label(u.provider, u.model)
     local provider_prefix = (u.provider and u.provider ~= "") and (full_name .. " · ") or ""
-    local logo = require("bone.desktop.logos").path(u.provider, style.dark())
     local button = style.finish({
-      direction = "row", align = "center", gap = 7, height = 26, padding = { 0, 11 }, radius = 13,
-      border = 1, border_color = "PromptBorder",
+      direction = "row", align = "center", gap = 6, height = 28, padding = { 0, 8 }, radius = style.radius.md,
       shrink = 1, min_width = 56, id = not opts.chat and "composer-model" or nil,
       tooltip = provider_prefix .. "Switch the model (/model); " .. keylabel.for_action("next_model") .. " for the next",
-      logo and { width = 15, height = 15, shrink = 0, image = { path = logo, width = 64, height = 64, fit = "contain" } }
-        or icons.node("model", { size = 13, hl = "Dim" }),
-      { text = require("bone.models").pretty(u.model), size = style.size.small, hl = muted, wrap = false, text_overflow = "ellipsis", shrink = 1 },
+      icons.node("model", { size = 13, hl = "Dim" }),
+      { text = u.model, size = style.size.small, hl = muted, wrap = false, text_overflow = "ellipsis", shrink = 1 },
       icons.node("chevron_down", { size = 12, hl = "Dim" }),
     })
     bar[#bar + 1] = widgets.press(button, function() if opts.on_focus then opts.on_focus() end require("bone.models").pick() end)
@@ -179,6 +187,8 @@ local function toolbar(opts, running, empty, has_ghost)
     }
   end
   local fg = (bone.hl.get("Normal") or {}).fg and "Normal" or "InputText"
+  local fill = style.alpha(fg, "ff", "fg", "#ededed")
+  local ink = style.alpha("Normal", "ff", "bg", "#000000")
   if running then
     bar[#bar + 1] = widgets.press(style.finish({
       width = 30, height = 30, radius = 15, border = 1, border_color = "PromptBorder", shrink = 0,
@@ -188,10 +198,10 @@ local function toolbar(opts, running, empty, has_ghost)
     }), function() stop(session) end, nil, false)
   end
   bar[#bar + 1] = widgets.press(style.finish({
-    width = 30, height = 30, radius = 15, bg = style.primary(), justify = "center", align = "center", shrink = 0,
-    opacity = empty and 0.5 or 1, tooltip = "Send (enter)", id = not opts.chat and "composer-send" or nil,
+    width = 30, height = 30, radius = 15, bg = fill, justify = "center", align = "center", shrink = 0,
+    opacity = empty and 0.3 or 1, tooltip = "Send (enter)", id = not opts.chat and "composer-send" or nil,
     hover = not empty and { opacity = 0.85 } or nil,
-    icons.node("arrow_up", { size = 15, hl = style.on_primary(), width = 2 }),
+    icons.node("arrow_up", { size = 15, hl = ink, width = 2 }),
   }), function()
     if opts.chat then if opts.on_focus then opts.on_focus() end return end
     if not empty then bone.action("submit") end

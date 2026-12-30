@@ -8,7 +8,6 @@ M.chrome = {
   border = 1,
   border_color = "PromptBorder",
   radius = 10,
-  shadow = style.shadow.card,
   pad = 8,
   z = 20,
 }
@@ -22,7 +21,7 @@ local function card(p, extra)
   local node = {
     position = "absolute", left = p.x, top = p.y, width = p.w, height = p.h, z = c.z + p.z,
     bg = c.bg, border = c.border, border_color = c.border_color, radius = c.radius,
-    shadow = c.shadow, overflow = "hidden", block_input = true,
+    shadow = c.shadow or style.shadow.card, overflow = "hidden", block_input = true,
   }
   if style.plain then
     node.radius = 0

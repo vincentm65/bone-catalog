@@ -36,9 +36,18 @@ function M.hints(text, w)
   return spans
 end
 
-local function paint(out, raised)
-  local bg = raised and (bone.hl.get("InputBackground") or {}).bg or (bone.hl.get("Normal") or {}).bg
-  local prefix = raised and "StudioMenu" or "Studio"
+local function lift(bg)
+  return (bg:gsub("%x%x", function(v)
+    local n = tonumber(v, 16)
+    return ("%02x"):format(n < 128 and n + 12 or n - 12)
+  end))
+end
+
+local function paint(out, raised, popup)
+  local input, panel = (bone.hl.get("InputBackground") or {}).bg, (bone.hl.get("Panel") or {}).bg
+  local lifted = popup and not panel and input and input:match("^#%x%x%x%x%x%x$")
+  local bg = lifted and lift(input) or raised and (panel or input) or (bone.hl.get("Normal") or {}).bg
+  local prefix = popup and "StudioPopup" or raised and "StudioMenu" or "Studio"
   local seen = {}
   for _, row in ipairs(out) do
     for _, s in ipairs(type(row) == "table" and row or {}) do
@@ -46,9 +55,9 @@ local function paint(out, raised)
         local name = s.hl or s[2] or "Normal"
         if name == "SettingsTabCurrent" then name = "Selection" end
         if not seen[name] then
-          local hl = bone.hl.get(name) or {}
+          local hl = bone.hl.get(lifted and name == "Dim" and "Muted" or name) or {}
           seen[name] = name
-          if bg and (not hl.bg or hl.bg == "reset" or name == "Normal") and not hl.reverse and not name:match("^Studio") then
+          if bg and (not hl.bg or hl.bg == "reset" or name == "Normal" or raised and hl.bg == input) and not hl.reverse and not name:match("^Studio") then
             local group = prefix .. name
             local current = bone.hl.get(group) or {}
             if current.bg ~= bg or current.fg ~= hl.fg or current.bold ~= hl.bold then
@@ -98,7 +107,7 @@ local function frame(lines, opts)
   local w = width(out[#out][1][1])
   out[#out] = nil
   table.insert(out, 2, { { "  " .. ("─"):rep(math.max(0, w - 4)) .. "  ", "PopupBorder" } })
-  paint(out, not opts.flat)
+  paint(out, not opts.flat, not opts.flat)
   framed[out] = opts.width or true
   return out
 end
@@ -126,6 +135,7 @@ function M.side_colors()
   for name, style in pairs({
     StudioSide = { fg = get("Normal").fg, bg = bg },
     StudioSideDim = { fg = get("Dim").fg, bg = bg },
+    StudioSideRule = { fg = get("PopupBorder").fg, bg = bg },
     StudioSideAccent = { fg = primary, bg = bg, bold = true },
     StudioSideTab = { fg = get("Normal").fg, bg = bg, bold = true },
     StudioSideLine = { fg = primary, bg = bg },
@@ -165,6 +175,11 @@ end
 
 local function add_tab(rows, w)
   side.row = nil
+  M.side_colors()
+  for _, line in ipairs(rows) do
+    local span = type(line) == "table" and line[1]
+    if type(span) == "table" and span.fill == "─" then span.hl = "StudioSideRule" end
+  end
   for i = 1, math.min(2, #rows) do
     local line = rows[i]
     if type(line) == "table" and line[4] and line[4][1] == "Processes" then
@@ -235,8 +250,17 @@ end
 local open_panel = ui.panel.open
 ui.panel.open = function(spec)
   if spec.id == "sessions" then
-    local render = spec.render
-    spec.render = function(ctx) return add_tab(render(ctx), ctx.width) end
+    local render, focused = spec.render, false
+    spec.render = function(ctx)
+      if (ctx.focused or false) ~= focused then
+        focused = ctx.focused or false
+        bone.defer(0, function()
+          local panel = ui.panel.get("sessions")
+          if panel then panel:update({}) end
+        end)
+      end
+      return add_tab(render(ctx), ctx.width)
+    end
     spec.keys = with_tab(spec.keys)
   end
   return open_panel(spec)
@@ -293,7 +317,7 @@ local function window(spec)
     local lines = draw({ width = margin and math.min(104, ctx.width) or ctx.width, height = height })
     if margin and lines and type(framed[lines]) == "number" and #lines + 2 <= ctx.height then
       local blank = { { (" "):rep(framed[lines]), "Normal" } }
-      paint({ blank }, true)
+      paint({ blank }, true, true)
       table.insert(lines, 1, blank)
       lines[#lines + 1] = blank
       if spec.catalog then spec.catalog.tab_row = 4 end
@@ -309,20 +333,20 @@ local function row(on, title, note, right, column, w)
   local lead = on and "› " or "  "
   right = right or ""
   if width(right) > w * 0.45 then right = "" end
-  local left = w - 2 - width(right) - (right == "" and 0 or 1)
+  local left = w - 3 - width(right) - (right == "" and 0 or 1)
   local label = pad(title, math.min(left, column))
   local detail = left - width(label)
   local rest = detail > 2 and "  " .. pad(note or "", detail - 2) or (" "):rep(math.max(0, detail))
   local hl = on and "Selection"
   return { { lead .. label, hl or "Normal" }, { rest, hl or "Dim" },
-    { right == "" and "" or " " .. right, hl or "Accent" } }
+    { right == "" and " " or " " .. right .. " ", hl or "Accent" } }
 end
 
 local function list(body, entries, sel, cap, draw)
   local lines, at, prev = {}, 1
   for i, m in ipairs(entries) do
     if m.section and m.section ~= prev then
-      if i > 1 and cap >= 12 then lines[#lines + 1] = {} end
+      if i > 1 and cap >= 8 then lines[#lines + 1] = {} end
       lines[#lines + 1] = { { m.section:upper(), "Dim" } }
     elseif prev and not m.section and cap >= 6 then
       lines[#lines + 1] = {}
@@ -348,7 +372,7 @@ local function picker(page)
     local inner = w - 4
     local h = math.min(opts.height or 22, ctx.height - (ctx.height >= 16 and 2 or 0))
     if st.ask then
-      return frame(bone.text.wrap({ { st.ask.text, "WarningMsg" } }, inner), { title = opts.prompt, width = w })
+      return frame(bone.text.wrap({ { st.ask.text .. " · enter " .. st.ask.enter .. " · esc back", "WarningMsg" } }, inner), { title = opts.prompt, width = w })
     end
     local entries = page.matches()
     st.sel = math.max(1, math.min(st.sel, #entries))
@@ -480,7 +504,28 @@ local function suggest(ctx)
     out[i] = row(ctx.selected == i, name, it.desc, nil, col, ctx.width)
   end
   paint(out, true)
+  local dim = bone.hl.get("StudioMenuDim")
+  if dim and (bone.hl.get("MenuAlias") or {}).bg ~= dim.bg then bone.hl.set("MenuAlias", { fg = dim.fg, bg = dim.bg }) end
   return out
+end
+
+local function plain(spans)
+  for _, s in ipairs(spans) do
+    local name = s.hl or s[2] or "Normal"
+    local group = "StudioPlain" .. name
+    local hl, current = bone.hl.get(name) or {}, bone.hl.get(group) or {}
+    if current.fg ~= hl.fg or current.bold ~= hl.bold then bone.hl.set(group, { fg = hl.fg, bold = hl.bold }) end
+    if s.fill then s.hl = group else s[2] = group end
+  end
+  return spans
+end
+
+local prompt = ui.prompt
+if prompt then
+  local prefix, top = prompt.prefix, prompt.top
+  prompt.background, prompt.continuation = "Normal", { { "  ", "Normal" } }
+  prompt.prefix = function(ctx) return plain(prefix(ctx)) end
+  prompt.top = function(ctx) return plain(top(ctx)) end
 end
 
 ui.box, ui.win = frame, window

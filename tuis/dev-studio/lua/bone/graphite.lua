@@ -4,7 +4,7 @@ M.names = { "blue", "purple", "green", "yellow", "red", "grey" }
 M.accents = { blue = "#4c8dff", purple = "#a78bfa", green = "#5fd08a", yellow = "#f0b84a", red = "#ff6b6b", grey = "#b0b0b0" }
 
 local dark = {
-  bg = "#000000", side = "#0a0a0a", panel = "#0f0f0f", raised = "#222222",
+  bg = "#000000", side = "#0a0a0a", panel = "#0f0f0f", menu = "#1a1a1a", raised = "#2c2c2c",
   line = "#141414", border = "#262626",
   fg = "#ededed", muted = "#b0b0b0", dim = "#8a8a8a",
   gutter = "#555555",
@@ -17,7 +17,7 @@ local dark = {
 }
 
 local light = {
-  bg = "#ffffff", side = "#f7f7f7", panel = "#fafafa", raised = "#e9e9e9",
+  bg = "#ffffff", side = "#f7f7f7", panel = "#fafafa", menu = "#f0f0f0", raised = "#dedede",
   line = "#ececec", border = "#dcdcdc",
   fg = "#171717", muted = "#4a4a4a", dim = "#6b6b6b",
   gutter = "#a3a3a3",
@@ -99,12 +99,12 @@ function M.apply(name)
   hl("PopupBorder", { fg = p.border })
   hl("PopupTitle", { fg = p.fg, bold = true })
   hl("Sidebar", { fg = p.muted, bg = p.side })
-  hl("Panel", { fg = p.fg, bg = p.panel })
-  hl("PanelDim", { fg = p.dim, bg = p.panel })
-  hl("PanelAccent", { fg = p.fg, bg = p.panel })
+  hl("Panel", { fg = p.fg, bg = p.menu })
+  hl("PanelDim", { fg = p.dim, bg = p.menu })
+  hl("PanelAccent", { fg = p.fg, bg = p.menu })
   hl("PanelSelected", { fg = p.fg, bg = p.raised })
   hl("PanelSelectedDim", { fg = p.muted, bg = p.raised })
-  hl("PanelRunning", { fg = accent, bg = p.panel })
+  hl("PanelRunning", { fg = accent, bg = p.menu })
   hl("SessionRunning", { fg = p.fg })
   hl("SessionWaiting", { fg = p.orange })
   hl("SessionUnread", { fg = accent })

@@ -85,6 +85,24 @@ function M.on_primary()
   return r and (0.299 * r + 0.587 * g + 0.114 * b) > 186 and "#000000" or "#ffffff"
 end
 
+function M.solid()
+  local r, g, b = rgb((bone.hl.get("Primary") or {}).fg)
+  if not r or M.on_primary() == "#000000" then return M.primary() end
+  local function linear(c)
+    c = c / 255
+    return c <= 0.04045 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4
+  end
+  while 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) > 0.18 do
+    r, g, b = r * 0.97, g * 0.97, b * 0.97
+  end
+  return ("#%02x%02x%02x"):format(math.floor(r), math.floor(g), math.floor(b))
+end
+
+function M.solid_hover()
+  local r, g, b = rgb(M.solid():sub(1, 7))
+  return ("#%02x%02x%02x"):format(math.floor(r * 0.86), math.floor(g * 0.86), math.floor(b * 0.86))
+end
+
 function M.pad(vertical, horizontal)
   return { vertical, horizontal, vertical, horizontal }
 end

@@ -95,7 +95,7 @@ local function buckets(r, first_key)
   elseif r.bucket == "day" or r.bucket == "week" then
     local step = r.bucket == "day" and 1 or 7
     local t = r.bucket == "day" and noon_plus(r.from, 0) or monday(r.from)
-    while t < r.to do
+    while midnight(t) < r.to do
       local d = os.date("*t", t)
       out[#out + 1] = { key = ymd(t), label = d.month .. "/" .. d.day }
       t = noon_plus(t, step)
@@ -361,6 +361,7 @@ local function cards(d, r, w)
   local gutter = current and 8 or 0
   w = w - gutter
   local per = math.max(1, math.min(#list, math.floor(w / 16)))
+  if #list - per == 1 then per = math.ceil(#list / 2) end
   local out = {}
   for start = 1, #list, per do
     local lines = current and { {}, {}, {}, {}, {}, {}, {} } or { {}, {}, {}, {} }
@@ -774,7 +775,7 @@ local function body(d, r, w, h)
   local out = {}
   local inner = w - 2
   if d.conversation then
-    append(out, { { { "Current: this chat, all time (unfiltered)", "Dim" } }, { { d.filtered and "All: filtered chats, selected period" or "All: all chats, selected period", "Dim" } } })
+    append(out, { { { cut("Current: this chat, all time (unfiltered)", w - 1), "Dim" } }, { { cut(d.filtered and "All: filtered chats, selected period" or "All: all chats, selected period", w - 1), "Dim" } } })
   end
   append(out, cards(d, r, inner))
   local two = inner >= 110
@@ -894,6 +895,8 @@ local function fetch(st, redraw, refresh)
   end
 end
 
+local SHORT = { d = "today", w = "week", m = "month", y = "year", a = "all" }
+
 local function dashboard(period, custom, redraw, close)
   setup_colors()
   local st = { period = period, custom = custom, scroll = 0, gen = 0, filters = {} }
@@ -931,24 +934,21 @@ local function dashboard(period, custom, redraw, close)
     add(" " .. r.label, "Normal")
     local note = st.loading and "loading…" or (st.updated and ("updated " .. os.date("%H:%M", st.updated)) or "")
     add(string.rep(" ", math.max(w - line_width(l1) - width(note) - 1, 1)) .. note, "Dim")
-    local l2, tab = builder()
-    tab(" ")
-    for i, p in ipairs(PERIODS) do
-      local on = not st.custom and st.period == p
-      local x = line_width(l2) + 1
-      tab(" " .. i .. " ", on and "Accent" or "Dim")
-      tab(TITLES[p] .. " ", on and "Selection" or "Normal")
-      tab(" ")
-      hit(l2, x, line_width(l2), { period = p }, TITLES[p])
+    local out, l, tab = { l1 }, nil, nil
+    local function control(key, text, on, action, label)
+      if not l or line_width(l) + 5 + width(text) > w then
+        l, tab = builder()
+        tab(" ")
+        out[#out + 1] = l
+      end
+      local x = line_width(l) + 1
+      tab(" " .. key .. " ", on and "Accent" or "Dim")
+      tab(text, on and "Selection" or "Normal")
+      tab("  ")
+      hit(l, x, line_width(l), action, label)
     end
-    local dates = st.custom and (r.label .. " ") or "Dates "
-    if line_width(l2) + 3 + width(dates) <= w then
-      local x = line_width(l2) + 1
-      tab(" t ", st.custom and "Accent" or "Dim")
-      tab(dates, st.custom and "Selection" or "Normal")
-      hit(l2, x, line_width(l2), { dates = true }, "Dates")
-    end
-    local out = { l1, l2 }
+    for i, p in ipairs(PERIODS) do control(i, TITLES[p], not st.custom and st.period == p, { period = p }, TITLES[p]) end
+    control("t", st.custom and r.label or "Dates", st.custom, { dates = true }, "Dates")
     for _, kind in ipairs({ "range", "model", "session", "clear" }) do
       local f = st.filters[kind]
       if kind == "range" then f = st.custom end
@@ -993,7 +993,7 @@ local function dashboard(period, custom, redraw, close)
 
   local function render(ctx)
     local w, h = math.max(ctx.width, 40), math.max(ctx.height, 12)
-    local out = header(w)
+    local out = header(ctx.width)
     local foot = close or st.input or st.note
     local view_h = h - #out - (foot and 2 or 0)
     local lines
@@ -1089,7 +1089,6 @@ local function dashboard(period, custom, redraw, close)
     to_top()
     load()
   end
-  local SHORT = { d = "today", w = "week", m = "month", y = "year", a = "all" }
   local function on_key(k)
     st.note = nil
     if st.input then
@@ -1305,16 +1304,20 @@ local function summary(d, r)
 end
 
 local function day_bars(d, r)
-  local out, any, now = {}, false, os.time()
+  local out, now, peak, total, active = {}, os.time(), nil, 0, 0
   local today = ({ hour = os.date("%H"), day = ymd(now), week = ymd(monday(now)), month = os.date("%Y-%m") })[r.bucket]
   for _, b in ipairs(buckets(r, d.series_first)) do
     local value = tonumber((d.series[b.key] or {})[1]) or 0
     local label = not ps.custom and ps.period == "week" and os.date("%a", parse_date(b.key)) or b.label
-    any = any or value > 0
+    if value > 0 then
+      total, active = total + value, active + 1
+      if not peak or value > peak.value then peak = { value = value, label = b.label } end
+    end
     out[#out + 1] = { label = label, value = value, current = b.key == today and (r.bucket ~= "hour" or not ps.custom),
       tip = b.label .. " · " .. num(value) .. " tokens", press = function() show_range(bucket_range(r, b.key)) end }
   end
-  return any and { bars = out } or nil
+  if not peak then return nil, "No requests in this period" end
+  return { bars = out }, ("Peak %s on %s · average %s per active %s"):format(num(peak.value), peak.label, num(total / active), r.bucket)
 end
 
 local function hour_grid(d)
@@ -1394,7 +1397,7 @@ local function page_view()
     overview = true, loading = not d, note = ps.err and { text = ps.err, bad = true } or nil,
     subtitle = range_label(r) .. (f.session and ", one chat" or ", all chats"),
     tabs = { items = titles, on = on, pick = function(i) show_period(PERIODS[i]) end },
-    hints = { { "1-5", "period" }, { "r", "refresh" }, filtered and { "c", "clear" } or nil },
+    hints = { { "←→/1-5", "period" }, { "r", "refresh" }, filtered and { "c", "clear" } or nil },
   }
   if not d then
     view.sections = { { empty = ps.err or "Loading…" } }
@@ -1402,6 +1405,12 @@ local function page_view()
   end
   local out, cards, spent, tool_calls = {}, summary(d, r)
   local function put(section) out[#out + 1] = section end
+  put({ title = "Period", rows = { { id = "dates", title = "Dates", desc = "First and last day to show", key = "t", hint = "dates",
+    value = (r.from > 0 and ymd(r.from) or "") .. ".." .. ymd(r.to - 1), set = function(value)
+      local range = parse_range(value)
+      if not range then return "dates: YYYY-MM-DD..YYYY-MM-DD, start on or before end" end
+      show_range(range)
+    end } } })
   local only = {}
   local function chosen(id, title, desc, press)
     only[#only + 1] = { id = "only:" .. id, title = title, desc = desc, button = { label = "Clear", press = press }, press = press }
@@ -1411,8 +1420,8 @@ local function page_view()
   if f.session then chosen("session", f.session[2], "Chat", function() filter("session", nil) end) end
   if #only > 0 then put({ title = "Showing only", rows = only }) end
   put({ chart = cards })
-  put({ title = "Tokens per " .. r.bucket, chart = day_bars(d, r), empty = "No requests in this period" })
-  if out[#out].chart then out[#out].empty = nil end
+  local bars, note = day_bars(d, r)
+  put({ title = "Tokens per " .. r.bucket, chart = bars, empty = note, always = true })
 
   local models = {}
   for i, m in ipairs(d.models) do
@@ -1446,22 +1455,17 @@ local function page_view()
   put({ title = "Hours", chart = chart, empty = text, always = true })
   chart, text = day_grid(d)
   put({ title = "All activity", chart = chart, empty = text, always = true })
-  local totals = {}
-  for _, m in ipairs(metrics(d, r)) do
-    totals[#totals + 1] = { id = "total:" .. m[1], title = m[1], desc = m[4], figure = m[2] .. (m[3] and "  " .. m[3] or "") }
+  local function metric_rows(id, list)
+    local rows = {}
+    for i, m in ipairs(list) do
+      rows[i] = { id = id .. ":" .. m[1], title = m[1], desc = m[4], figure = m[2] .. (m[3] and "  " .. m[3] or "") }
+    end
+    return rows
   end
-  put({ title = r.prev_from and "Compared with the period before" or "Totals", rows = totals })
+  put({ title = r.prev_from and "Compared with the period before" or "Totals", rows = metric_rows("total", metrics(d, r)) })
   if d.conversation then
-    local mine = metrics(d.conversation, { bucket = "day" })
-    put({ title = "This chat", rows = { { id = "this-chat", title = "Tokens, all time", figure = mine[1][2],
-      desc = mine[5][2] .. " requests · " .. mine[7][2] .. " tool calls" } } })
+    put({ title = "This chat, all time", rows = metric_rows("this-chat", metrics(d.conversation, { bucket = "day" })) })
   end
-  put({ title = "Options", rows = { { id = "dates", title = "Dates", desc = "First and last day to show", key = "t", hint = "dates",
-    value = (r.from > 0 and ymd(r.from) or "") .. ".." .. ymd(r.to - 1), set = function(value)
-      local range = parse_range(value)
-      if not range then return "dates: YYYY-MM-DD..YYYY-MM-DD, start on or before end" end
-      show_range(range)
-    end } } })
   view.sections, view.detail = out, ps.picked and side(d) or nil
   return view
 end
@@ -1489,6 +1493,14 @@ if bone.ui.page then
     end,
     on_key = function(k)
       if k:match("^[1-5]$") then show_period(PERIODS[tonumber(k)])
+      elseif SHORT[k] then show_period(SHORT[k])
+      elseif k == "left" or k == "right" then
+        for i, p in ipairs(PERIODS) do
+          if p == ps.period then
+            show_period(PERIODS[ps.custom and i or math.max(1, math.min(#PERIODS, i + (k == "left" and -1 or 1)))])
+            break
+          end
+        end
       elseif k == "c" then clear()
       elseif k == "r" then reload(true)
       else return false end

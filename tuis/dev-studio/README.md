@@ -8,13 +8,12 @@ settings window.
   and trim hints to fit small windows.
 * Desktop dialogs center over the window. The model picker stays next to the
   composer and chat menus stay next to the chat you clicked.
-* Desktop chats have an 800 px reading column by default. Click a tool card
-  to expand it; the tool detail setting still controls grouping and previews.
-
-* Settings fill the page in the desktop app, with the list of pages in place of
-  the chat sidebar, a search, and details in a panel on the right. A button
-  shrinks them to a window over the chat. The terminal has the same pages in the
-  same groups.
+* The desktop chat, its header and the message box are bone's own.
+* The desktop's chat sidebar has Config after Processes. Settings keep that
+  sidebar, at the same width, with the list of pages in place of the chats;
+  Chats and Processes go back. Details open in a panel on the right, and a button
+  at the bottom shrinks settings to a window over the chat. The terminal has the
+  same pages in the same groups.
 * In the terminal the panes are the list of pages, the page, and its detail.
   Up and down (or `j`/`k`) move in the focused one, right or Enter goes in,
   left goes back. Models and providers, Tools, Hooks, Installed, the Catalog
@@ -26,10 +25,12 @@ settings window.
   it, or press Tab or shift+Tab to reach it, and settings open with their list of
   pages in the sidebar's place. Esc goes back to the sidebar. A window too narrow
   for both shows settings alone.
-* Terminal menus and the `/` list have the message box's background, so they
-  stand out from the chat.
-  Usage and Context are the full dashboards, with the same keys as their
-  popups except that left returns to the list of pages.
+* The message box has the conversation's background. Menus and the `/` list have
+  a different one, so they stand out from the chat.
+* In the terminal, Usage and Context are the full dashboards with the keys of
+  their popups, except that left returns to the list of pages and right does
+  nothing: change the period or the view with the numbers (Tab too in Context).
+  On the desktop, left and right change them.
 * `/subagents`, `/mcp`, `/usage`, `/context`, `/catalog` and `/help` open settings
   on their page. The first four show only while their plugin is on; the library
   needs none of them. Other plugins are under Installed.

@@ -37,7 +37,7 @@ local function apply(theme)
 end
 
 function M.setup()
-  bone.o.define("accent", "blue", { desc = "colour of buttons, switches and the chosen item", choices = graphite.names,
+  bone.o.define("accent", "blue", { desc = "color of buttons, switches and the chosen item", choices = graphite.names,
     on_change = function() use(bone.api.colors_name() == SCHEMES.light and "light" or "dark") end })
   bone.o.define("theme", "dark", { desc = "dark, light, or the same as the system", choices = { "system", "dark", "light" },
     on_change = apply })

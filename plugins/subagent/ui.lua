@@ -112,7 +112,7 @@ local function apply(inp)
   elseif inp.key == "rename" or inp.key == "new" then
     value = trim(value)
     if not value:match("^[%w][%w_-]*$") or #value > 64 then
-      return "names are letters, digits, - and _ (start with a letter or digit)"
+      return "names are up to 64 letters, digits, - and _ (start with a letter or digit)"
     end
     if st.agents[value] and value ~= inp.name then
       return "there is already an agent named " .. value

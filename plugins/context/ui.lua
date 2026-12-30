@@ -458,7 +458,8 @@ local NAMES = { system = "System prompt", summary = "Earlier summary", user = "Y
 local ROLES = { system = { "system", "System prompt" }, user = { "user", "Your message" }, assistant = { "assistant", "Reply" }, tool = { "results", "Tool result" } }
 local VERBS = { read_file = "Read", write_file = "Wrote", edit_file = "Edited", shell = "Ran" }
 local WINDOWS = { 0, 32000, 64000, 128000, 200000, 256000, 400000, 1000000 }
-local picked, compacting, note
+local FEW_TOOLS, FEW_MESSAGES = 5, 3
+local picked, compacting, note, every_tool, every_message
 
 local function message_title(m)
   if m.call then
@@ -482,6 +483,29 @@ local function message_rows(d, limit, kind)
         current = not kind and picked == m.index, press = function() return pick(m.index) end }
     end
   end
+  return rows
+end
+
+local function more_row(id, count, few, open, word, toggle)
+  if count <= few then return end
+  return { id = id, title = open and "Fewer " .. word or ("All %d %s"):format(count, word), go = true, press = toggle }
+end
+
+local function tool_rows(d)
+  local rows = {}
+  for i, t in ipairs(d.tools) do
+    if i > FEW_TOOLS and not every_tool then break end
+    rows[i] = { id = "tool:" .. t.name, title = t.name, figure = num(tokens(t.bytes)),
+      desc = ("Definition %s · arguments %s · results %s"):format(num(tokens(t.definitions)), num(tokens(t.calls)), num(tokens(t.results))) }
+  end
+  rows[#rows + 1] = more_row("all-tools", #d.tools, FEW_TOOLS, every_tool, "tools", function() every_tool = not every_tool end)
+  return rows
+end
+
+local function largest_rows(d)
+  local rows = message_rows(d, every_message and #d.largest or FEW_MESSAGES)
+  rows[#rows + 1] = more_row("all-messages", #d.largest, FEW_MESSAGES, every_message, "messages",
+    function() every_message = not every_message end)
   return rows
 end
 
@@ -615,7 +639,7 @@ local function page_view()
   local view = {
     overview = true, loading = loading and not data, note = note, chip = data and (data.title or data.session_id) or nil,
     subtitle = mode == "request" and d and "What the last request sent, " .. ago(data.request_at) or nil,
-    hints = { { "1/2", "now/last" }, { "c", "compact" }, { "r", "refresh" } },
+    hints = { { "tab/←→/1/2", "now/last" }, { "c", "compact" }, { "r", "refresh" } },
     tabs = { items = { "Now", "Last request" }, on = mode == "current" and 1 or 2, pick = function(i) mode, picked = i == 1 and "current" or "request", nil end },
   }
   local options = { title = "Options", rows = { window_row() } }
@@ -642,7 +666,8 @@ local function page_view()
     { chart = { total = { value = num(total), text = text, bad = scale > 0 and total >= scale,
       button = { label = compacting and "Compacting…" or "Compact this chat", press = compact } }, stack = stack } },
     { title = "Breakdown", rows = rows, empty = "Nothing yet" },
-    { title = "Largest messages", rows = message_rows(d, 3), empty = "No messages yet" },
+    { title = "Tool costs, in tokens", rows = tool_rows(d), empty = "No tools yet" },
+    { title = "Largest messages", rows = largest_rows(d), empty = "No messages yet" },
     options,
     { title = "This chat", rows = chat_facts(d) },
   }
@@ -656,12 +681,14 @@ if bone.ui.page then
     view = page_view,
     screen = screen,
     enter = function(arg)
-      mode, picked, note = arg == "request" and "request" or "current", nil, nil
+      mode, picked, note, every_tool, every_message = arg == "request" and "request" or "current", nil, nil, nil, nil
       load()
     end,
     leave = function() serial = serial + 1 end,
-    on_key = function(k)
+    on_key = function(k, row)
       if k == "1" or k == "2" then mode, picked = k == "1" and "current" or "request", nil
+      elseif k == "tab" or k == "shift+tab" or k == "backtab" then mode, picked = mode == "current" and "request" or "current", nil
+      elseif (k == "left" or k == "right") and not (row and row.choices) then mode, picked = k == "left" and "current" or "request", nil
       elseif k == "c" then compact()
       elseif k == "r" then load()
       else return false end
