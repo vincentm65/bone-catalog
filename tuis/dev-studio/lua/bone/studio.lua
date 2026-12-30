@@ -365,6 +365,21 @@ local function list(body, entries, sel, cap, draw)
   end
 end
 
+local function levels(strip, w)
+  local spans = { { strip.label .. "  ", "Normal" } }
+  local used = width(strip.label) + 2
+  for i, name in ipairs(strip.names) do
+    spans[#spans + 1] = { " " .. name .. " ", i == strip.current and "Selection" or "Dim" }
+    used = used + width(name) + 2
+  end
+  if used > w then
+    local short = strip.label .. "  ‹ " .. strip.names[strip.current] .. " ›"
+    return { { cut(short, math.max(1, w)), "Normal" } }
+  end
+  if used + 2 + width(strip.note) <= w then spans[#spans + 1] = { "  " .. strip.note, "Dim" } end
+  return spans
+end
+
 local function picker(page)
   local st, opts = page.st, page.opts
   return { lines = function(ctx)
@@ -388,7 +403,8 @@ local function picker(page)
       body[1] = { { "/  ", "Primary" }, { pad(query, inner - 4 - width(pos)), st.query ~= "" and "Normal" or "Dim" }, { " " .. pos, "Dim" } }
     end
     if h >= 8 then body[#body + 1] = { { ("─"):rep(inner), "PopupBorder" } } end
-    local cap = math.max(1, h - #body - 2 - (footer and h >= 6 and (h >= 12 and 2 or 1) or 0))
+    local strip = h >= 8 and opts.strip and opts.strip(entries[st.sel])
+    local cap = math.max(1, h - #body - 2 - (footer and h >= 6 and (h >= 12 and 2 or 1) or 0) - (strip and (h >= 12 and 2 or 1) or 0))
     st.rows = cap
     if st.loading or #entries == 0 then
       body[#body + 1] = { { st.loading and "Loading…" or #st.items == 0 and (opts.empty or "Nothing to pick") or "No matches", "Dim" } }
@@ -397,6 +413,10 @@ local function picker(page)
       local r = m.row or { title = m.text }
       return row(on, r.title, r.note, r.right or r.key or r.check and "✓" or r.go and "›", col, inner)
     end)
+    if strip then
+      if h >= 12 then body[#body + 1] = {} end
+      body[#body + 1] = levels(strip, inner)
+    end
     if footer and h >= 6 then
       if #body < h - 3 then body[#body + 1] = {} end
       body[#body + 1] = M.hints(footer, inner)

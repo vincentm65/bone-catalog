@@ -140,15 +140,23 @@ function M.remove(model, provider, done)
   end)
 end
 
+local LEVELS = { { "default", "Default" }, { "low", "Low" }, { "medium", "Medium" }, { "high", "High" },
+  { "xhigh", "XHigh" }, { "max", "Max" }, { "none", "Off" } }
+
 function M.pick()
-  local here, base, picker
+  local here, base, picker, closed
   local by_name, defaults = {}, {}
+  local thinking, queue, busy, fills = {}, {}, false, 0
   local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
   local function fill()
+    fills = fills + 1
+    local mine = fills
     default_list(function(all)
       defaults = {}
       for _, p in ipairs(all) do defaults[p.name] = p end
       list(function(providers)
+        if closed or mine ~= fills then return end
+        if not busy then thinking = {} end
         here = current(providers)
         base = here and defaults[here.name]
         local items = {}
@@ -165,10 +173,30 @@ function M.pick()
       end)
     end)
   end
+  local function save()
+    local name, level = next(queue)
+    busy = name ~= nil
+    if not busy then return not closed and fill() end
+    queue[name] = nil
+    local path = "providers." .. name .. ".reasoning_effort"
+    local function saved(_, err)
+      if err then bone.notify("cannot save: " .. tostring(err), "error") end
+      save()
+    end
+    if level == "default" then
+      bone.settings.reset(path, saved)
+    else
+      bone.settings.set(path, level, saved)
+    end
+  end
+  local function think(name, level)
+    thinking[name], queue[name] = level, level
+    if not busy then save() end
+  end
   picker = bone.ui.select({}, {
     prompt = "Model",
     placeholder = "Search models",
-    place = { width = 380, height = 440, above = "composer-model", shift = -30 },
+    place = { width = 400, height = 520, above = "composer-model", shift = -30 },
     loading = true,
     row = function(it)
       if it.edit then return { title = "Manage models", icon = "gear", go = true, pin = true } end
@@ -183,7 +211,25 @@ function M.pick()
         return "+ add " .. query, M.title(here.name)
       end
     end,
+    strip = function(match)
+      local it = match and match.item
+      local name = it and it.provider or here and here.name
+      local p = name and by_name[name]
+      if not p then return end
+      local level, at, names = thinking[name] or p.reasoning_effort or "default", nil, {}
+      for i, l in ipairs(LEVELS) do
+        names[i] = l[2]
+        if l[1] == level then at = i end
+      end
+      if not at then
+        at = #names + 1
+        names[at] = level
+      end
+      return { label = "Thinking", note = "for " .. M.title(name), names = names, current = at,
+        pick = function(i) think(name, LEVELS[i] and LEVELS[i][1] or level) end }
+    end,
     on_create = function(query)
+      closed = true
       local name, model = here.name, trim(query)
       local models = { unpack(base.models) }
       if not index(models, model) then models[#models + 1] = model end
@@ -193,13 +239,14 @@ function M.pick()
       end)
     end,
     on_choice = function(it)
+      closed = true
       if it and it.edit then return require("bone.config").open("providers") end
       if it and not it.current then M.use(it.provider, it.model) end
     end,
     on_delete = function(it)
       if it.provider then M.remove(it.model, it.provider, fill) end
     end,
-    footer = "type to filter or name a model to add · enter switch · del remove · esc close",
+    footer = "type to filter or name a model to add · ←→ thinking · enter switch · del remove · esc close",
     question = function(match)
       if match.create then
         return trim(match.create) .. " is not in the provider's list", "add anyway"

@@ -399,14 +399,14 @@
     "name": "dev-studio",
     "title": "Dev Studio",
     "kind": "tui",
-    "version": "1.5.3",
+    "version": "1.6.0",
     "description": "Shared dialogs for both apps, grouped menus, full-page settings, a desktop chat menu, light and dark themes and accent colors",
     "min_bone_version": "3.0.17",
     "capabilities": [],
     "files": [
       {
         "path": "README.md",
-        "sha256": "89a3de5c58a41af92cd79aa4250f81f2c0d357ee7a1571f265d692088fc6f9a1"
+        "sha256": "1dc56ffdc909885e3878f6624aa3f4dafcf1376bff1c2f116bd409a341626c81"
       },
       {
         "path": "colors/black.lua",
@@ -454,7 +454,7 @@
       },
       {
         "path": "lua/bone/desktop/pick.lua",
-        "sha256": "26f43bcc308b24959932a5f9f0721f996e2f1121725636a30633058402c1f6df"
+        "sha256": "e6ac62fbc94462e07b92c8d9334479fb6adbb80829e319c7e4d6822440b25630"
       },
       {
         "path": "lua/bone/desktop/settings.lua",
@@ -494,7 +494,7 @@
       },
       {
         "path": "lua/bone/models.lua",
-        "sha256": "d1929da99f9e2db93baf6c03b29c20e25ece7d562a72732330dd07fb521a5ce0"
+        "sha256": "1196f74989f720b4d0990c77576c6edb199efcb8b347ccbaff04f982fa2e2620"
       },
       {
         "path": "lua/bone/nodes/charts.lua",
@@ -538,11 +538,11 @@
       },
       {
         "path": "lua/bone/studio.lua",
-        "sha256": "3401528239153016bd83b0c50e71c7a9be77f8aaaff9a0fb33d5a3b790724de7"
+        "sha256": "f92077a35ae1cdd1bb3c41f718277a5c64f13e627d7e606aeb0c7d3e3fdfb89d"
       },
       {
         "path": "manifest.json",
-        "sha256": "b7f49c1d1d2bc617f0c8523f37e54372181a90f02288895ec27f05813bc1c2f6"
+        "sha256": "3c2f270278f9842a4a4ab03b6f178e8b88345a99eeded2eee9307c036e681525"
       },
       {
         "path": "tui/defaults.lua",
@@ -550,7 +550,7 @@
       },
       {
         "path": "ui/api.lua",
-        "sha256": "6bf0323a97d9645f2494e6759568e301fcfee4a74a803610d3dba97471b66ee3"
+        "sha256": "e1ff8ffaeeeef5ddec107068c2614eaf36751051609fafedd3094e90111f4b99"
       }
     ]
   },

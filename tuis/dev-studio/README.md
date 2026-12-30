@@ -36,7 +36,8 @@ settings window.
   needs none of them. Other plugins are under Installed.
 * A command menu that searches commands, settings and chats: `/menu`, or
   ctrl+shift+p.
-* A new model picker in both apps.
+* A new model picker in both apps. Left and right (or a click on the desktop) set
+  the thinking level, which is saved for the selected model's provider.
 * A menu for each chat in the desktop sidebar: rename, copy as Markdown,
   archive, fork (with the Fork plugin) and delete, which asks first.
 * A light theme and a choice of accent colors.

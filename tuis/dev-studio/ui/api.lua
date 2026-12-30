@@ -69,6 +69,13 @@ function bone.ui.select(items, opts)
       if list[st.sel] then choose(list[st.sel]) end
     elseif k == "esc" or k == "ctrl+c" then
       finish(nil)
+    elseif (k == "left" or k == "right") and opts.strip then
+      local strip = opts.strip(list[math.min(st.sel, #list)])
+      local to = strip and strip.current + (k == "left" and -1 or 1)
+      if to and strip.names[to] then
+        strip.pick(to)
+        bone.ui.update(id, {})
+      end
     elseif k == "delete" and opts.on_delete then
       local m = list[math.min(st.sel, #list)]
       if m and not m.create then opts.on_delete(m.item, m.index) end

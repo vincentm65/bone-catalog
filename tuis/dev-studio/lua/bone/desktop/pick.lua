@@ -97,8 +97,22 @@ function M.select(page)
       footer and widgets.footer(hints(footer)) or nil }
     out.place = { width = place.width or 620, height = place.height or 520, top = place.top or 130, above = place.above,
       shift = place.shift, dim = tall, close = close }
+    local strip = opts.strip and opts.strip(list[st.sel])
+    if strip then
+      local line = rule()
+      line.margin = { 5, 4, 0, 4 }
+      out[#out + 1] = line
+      out[#out + 1] = { direction = "column", shrink = 0, height = 64, gap = 6, padding = { 8, 4, 0, 4 },
+        { direction = "row", align = "center", gap = 8, padding = { 0, 6 },
+          { text = strip.label, hl = "Normal", size = style.size.body, wrap = false, shrink = 0 },
+          { text = strip.note, hl = "Dim", size = style.size.small, grow = 1, width = 0, wrap = false, text_overflow = "ellipsis" } },
+        widgets.segmented(strip.names, strip.current, function(i)
+          strip.pick(i)
+          bone.ui.update(page.id, {})
+        end) }
+    end
     if not footer then
-      out.place.rows = { fixed = head.height + 1 + above + (#pinned > 0 and 11 + 34 * #pinned or 0), height = 34 }
+      out.place.rows = { fixed = head.height + 1 + above + (strip and 70 or 0) + (#pinned > 0 and 11 + 34 * #pinned or 0), height = 34 }
     end
     if #pinned > 0 then
       local line = rule()
