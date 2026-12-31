@@ -76,7 +76,7 @@ local function node_window(p)
     if place.full then
       page.bg = not place.clear and "Normal" or nil
       page[1] = content
-      return page, true
+      return page, true, true
     end
     local anchor = place.above and bone.gui.rect(place.above)
     if anchor then
@@ -195,13 +195,13 @@ function M.nodes()
   local out = {}
   local placed = bone.gui.popups()
   local dimmed = false
-  local function add(node, id)
-    node.id, node.transition = "win:" .. id, not style.plain and style.appear(8) or nil
+  local function add(node, id, still)
+    node.id, node.transition = "win:" .. id, not (still or style.plain) and style.appear(8) or nil
     out[#out + 1] = node
   end
   for _, p in ipairs(placed) do
-    local node, clear
-    if p.node then node, clear = node_window(p)
+    local node, clear, still
+    if p.node then node, clear, still = node_window(p)
     elseif #p.lines > 0 then node = lines_window(p, placed.cell) end
     if node then
       if not clear and not dimmed and not style.plain then
@@ -209,7 +209,7 @@ function M.nodes()
         add({ position = "absolute", left = 0, top = 0, right = 0, bottom = 0,
           z = M.chrome.z + p.z - 1, bg = style.scrim.dialog }, "scrim")
       end
-      add(node, p.id)
+      add(node, p.id, still)
     end
   end
   return out
