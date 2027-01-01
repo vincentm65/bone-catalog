@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 TITLES = {
     "ask_user": "Ask User",
     "behavior": "Behavior",
-    "canvas": "Canvas",
     "chat-titler": "Chat Titler",
     "claude-code": "Claude Code",
     "codex": "Codex",
