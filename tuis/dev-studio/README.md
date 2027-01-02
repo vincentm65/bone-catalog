@@ -34,8 +34,6 @@ settings window.
 * `/subagents`, `/mcp`, `/usage`, `/context`, `/catalog` and `/help` open settings
   on their page. The first four show only while their plugin is on; the library
   needs none of them. Other plugins are under Installed.
-* A command menu that searches commands, settings and chats: `/menu`, or
-  ctrl+shift+p.
 * A new model picker in both apps. Left and right (or a click on the desktop) set
   the thinking level, which is saved for the selected model's provider.
 * A menu for each chat in the desktop sidebar: rename, copy as Markdown,

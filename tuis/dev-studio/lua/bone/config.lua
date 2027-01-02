@@ -826,7 +826,7 @@ function M.open(want, keep, option, arg)
   end
 
   local function search()
-    if st.host and not st.page_view.search then return require("bone.palette").open(true) end
+    if st.host and not st.page_view.search then return require("bone.settings_search").open() end
     st.side = false
     page.on_key("/")
   end

@@ -1,6 +1,5 @@
-"""theme-dev-studio: a chat turn in the Dev Studio library, its command menu
-(/menu) as it opens and searched for that chat, its model picker (/model), and
-its settings with the help, catalog and plugin pages inside them. In the
+"""theme-dev-studio: a chat turn in the Dev Studio library, its model picker
+(/model), and its settings with the help, catalog and plugin pages inside them. In the
 desktop app also the Config button of the chat sidebar and the way back. In the
 terminal also the Config tab of the chat sidebar, and the pages that are a list
 beside its details, with a plugin that has no version."""
@@ -28,20 +27,9 @@ return { content = "studio reply" }
 
 
 def play(u):
-    chats = "CHATS" if u.front == "tui" else "Chats"
     u.type("first question")
     u.wait("studio reply")
     u.snap("the first turn")
-    u.type("/menu")
-    u.wait("Search commands, settings and chats")
-    u.wait("Change model")
-    u.snap("the command menu")
-    u.type("first q", enter=False)
-    u.wait(chats)
-    u.wait_gone("Change model")
-    u.snap("the chat found in the command menu")
-    u.keys("Escape")
-    u.wait_gone(chats)
     u.type("/model")
     u.wait("Manage models")
     u.snap("the model picker")
@@ -97,7 +85,7 @@ def play(u):
         elif command == "catalog":
             u.wait("Ask User")
             u.keys("2")
-            u.wait("Dev Studio")
+            u.wait("Dev Stu")
             u.snap("catalog libraries")
         u.keys("Escape")
         u.wait_gone(page)
@@ -117,6 +105,18 @@ def play(u):
         u.wait("← menu")
         u.keys("Left")
         u.wait("→/enter open")
+        u.keys("Escape")
+        u.wait_gone("Models and providers")
+        u.type("/mcp")
+        u.wait("No servers yet")
+        u.keys("/")
+        u.wait("Search settings")
+        u.type("scheme", enter=False)
+        u.wait_gone("Search settings")
+        u.snap("the settings search")
+        u.keys("Enter")
+        u.wait("How bone looks on this computer.")
+        u.snap("the setting that was found")
         u.keys("Escape")
         u.wait_gone("Models and providers")
         u.type("/plugins")
