@@ -2,10 +2,23 @@
 local saved, command, prepare, notice, fail
 local commands, rpcs, page = {}, {}
 local retry_hook
+local limits_on, shutdown, deferred = false, nil, nil
+local events = {}
+local function plain_line(ctx) return { { "model", "StatusLine" }, { " " .. ctx.width, "StatusLineDim" } } end
 bone = {
+  side = "tui",
+  api_info = function() return { os = "linux" } end,
+  on = function(name, fn) events[name] = fn end,
+  defer = function(_, fn) deferred = fn end,
+  strwidth = function(s) return #s:gsub("[\128-\191]", "") end,
+  plugin = { on_shutdown = function(fn) shutdown = fn end },
   hook = function(name, fn) assert(name == "request_error"); retry_hook = fn end,
   settings = {
-    get = function(path) assert(path == "codex.fast"); return saved end,
+    get = function(path)
+      if path == "codex.status_limits" then return limits_on end
+      assert(path == "codex.fast")
+      return saved
+    end,
     set = function(path, value, cb)
       assert(path == "codex.fast")
       if not fail then saved = value end
@@ -14,7 +27,7 @@ bone = {
   },
   cmd = { create = function(name, fn) commands[name] = fn; if name == "fast" then command = fn end end },
   rpc = { register = function(name, fn) rpcs[name] = fn end },
-  ui = { pager = function(lines) page = lines end },
+  ui = { statusline = plain_line, pager = function(lines) page = lines end },
   notify = function(text, level) notice = { text, level } end,
   config = { providers = { codex = {} } },
   provider = { register = function(name, spec) assert(name == "codex"); prepare = spec.prepare end },
@@ -86,6 +99,50 @@ assert(meters[1].value == 0 and meters[1].tone == "error" and meters[1].label ==
 bone.rpc.call = function(name, args, cb) cb(nil, "login expired") end
 commands["codex-usage"]()
 assert(notice[1] == "login expired" and notice[2] == "error")
+local function bar(width)
+  local out = {}
+  for _, item in ipairs(bone.ui.statusline({ width = width })) do out[#out + 1] = type(item) == "table" and item[1] or item end
+  return table.concat(out)
+end
+assert(bar(120) == "model 120")
+quota.rate_limit.primary_window.used_percent = 25
+local calls, reply, failure = 0, quota, nil
+bone.rpc.call = function(name, _, cb) assert(name == "codex.usage"); calls = calls + 1; cb(reply, failure) end
+events["turn/finished"]()
+assert(calls == 0)
+limits_on = true
+events["settings/changed"]({ path = "codex.status_limits" })
+assert(calls == 1)
+assert(bar(120):find("%= Codex 5h 75% wk 20% ", 1, true), bar(120))
+assert(bar(60) == "model 60")
+events["turn/finished"]()
+assert(calls == 1)
+deferred()
+assert(calls == 2)
+reply, failure = nil, "no login"
+events.ready()
+assert(bar(120):find("Codex limits unavailable", 1, true))
+shutdown()
+assert(bone.ui.statusline == plain_line)
+deferred()
+assert(calls == 3)
+for _, case in ipairs({ { "android", false }, { "ios", false }, { "linux", true } }) do
+  local slot
+  calls, reply, failure = 0, quota, nil
+  bone.side = "gui"
+  bone.api_info = function() return { os = case[1] } end
+  bone.gui = { invalidate = function() end, slots = { add = function(_, spec) slot = spec end, remove = function() end } }
+  for _, name in ipairs({ "codex", "claude-code" }) do
+    bone.settings.get = function(path) return path == name .. ".status_limits" end
+    bone.rpc.call = function(_, _, cb) calls = calls + 1; cb(reply, failure) end
+    calls = 0
+    dofile("plugins/" .. name .. "/ui.lua")
+    events["turn/finished"]()
+    assert((slot.node() ~= nil) == case[2], name .. " on " .. case[1])
+    assert((calls > 0) == case[2], name .. " asks for limits on " .. case[1])
+  end
+end
+bone.settings.get = function() return saved end
 -- Mock auth without reading the user's real credentials.
 local open = io.open
 io.open = function() return { read = function() return "auth" end, close = function() end } end

@@ -1,7 +1,16 @@
 {
-  "version": "1.6.1",
+  "version": "1.7.0",
   "title": "Codex",
   "description": "Model provider for OpenAI's Responses API: your ChatGPT plan through the Codex CLI login, or an OpenAI API key",
   "capabilities": ["provider", "command", "network"],
-  "min_bone_version": "3.0.4"
+  "min_bone_version": "3.0.4",
+  "settings": [
+    {
+      "key": "status_limits",
+      "label": "Show limits in the status bar",
+      "type": "boolean",
+      "default": false,
+      "desc": "What is left of the ChatGPT plan's 5-hour and weekly Codex limits; needs a Codex CLI login"
+    }
+  ]
 }

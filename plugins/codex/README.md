@@ -37,6 +37,13 @@ This requires your Codex CLI login, not an OpenAI API key. It fetches the
 account quotas, not the token totals for the current Bone conversation.
 The endpoint is undocumented and its availability may change.
 
+Turn on **Show limits in the status bar** in `/config` → Plugins → Codex to
+always see what is left of the 5-hour and weekly limits, such as
+`Codex 5h 75% wk 20%`. It is off by default. While on, it fetches
+the quotas every 5 minutes and after a turn, at most once a minute for turns.
+In the terminal it is left out when the window is too narrow, and the phone
+apps never show it.
+
 Run `codex login` once first. The token is read on every request, and the
 Codex CLI refreshes it in place; if a turn fails with HTTP 401, run `codex`
 once to refresh it.

@@ -107,9 +107,9 @@
     "name": "claude-code",
     "title": "Claude Code",
     "kind": "plugin",
-    "version": "1.3.7",
+    "version": "1.4.0",
     "description": "Claude subscription model provider through your installed Claude Code CLI; Bone retains tools and approvals",
-    "min_bone_version": "3.0.0",
+    "min_bone_version": "3.0.4",
     "capabilities": [
       "provider",
       "command"
@@ -117,7 +117,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "3e8349241e6b64362006847ba2a8e0675140eaf829023e21e98a9862f9d4b0ec"
+        "sha256": "664cea9cbeba46ef0d02d2d5fc048e78d8c3be6bf6445770e4f04fe2e5dc0c48"
       },
       {
         "path": "core.lua",
@@ -125,11 +125,11 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "1154277d2c9168acbfe0d3d12f767f0e82512c3dd23b0e0ff6fca2d8c78afe19"
+        "sha256": "62347969d5d7130a5d7c0facc623e2dd5b53a7ddb8acaf50e2cb66a1720b7dac"
       },
       {
         "path": "ui.lua",
-        "sha256": "f3d7ac9b0078460d8da77e16c74cf9fcc3673fcf211015b8fe489fa35d947274"
+        "sha256": "aec0b72915162c93e8efe3827764d95af4f80e163fb3eeb782f25f3af191a69a"
       },
       {
         "path": "usage-report.py",
@@ -172,7 +172,7 @@
     "name": "codex",
     "title": "Codex",
     "kind": "plugin",
-    "version": "1.6.1",
+    "version": "1.7.0",
     "description": "Model provider for OpenAI's Responses API: your ChatGPT plan through the Codex CLI login, or an OpenAI API key",
     "min_bone_version": "3.0.4",
     "capabilities": [
@@ -183,7 +183,7 @@
     "files": [
       {
         "path": "README.md",
-        "sha256": "fdae89a20e39dcb05efe73afe91405edc01d46b8f126c22290eba78fbc1d9fcf"
+        "sha256": "eb7ddad1204bd818fd53aacde021559341e54835bd33556630b8e1f5ffc6af90"
       },
       {
         "path": "core.lua",
@@ -191,11 +191,11 @@
       },
       {
         "path": "manifest.json",
-        "sha256": "5ad7701a64fd05d887342d439b2b69ad5ecf9ca7ac571cc4a0b5813116aefa3e"
+        "sha256": "418a974ba328c4f454966ae669cf4a361040eada0bad1f29d59d0126804626bb"
       },
       {
         "path": "ui.lua",
-        "sha256": "c6033afca7ae60810c1babb6b77f876afaba2da74eae0fdfbb4ecb8dbf2c880b"
+        "sha256": "a4fa4932a76dd995a1316910b7a43e58f525abc9e2265caadcd5cdb3c0bc9727"
       }
     ]
   },

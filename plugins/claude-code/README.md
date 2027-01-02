@@ -34,6 +34,7 @@ The CLI's normal HOME / CLAUDE_CONFIG_DIR is retained. API keys, injected OAuth-
 
 - **Images.** Pasted images and images in tool results reach Claude. New messages go to the CLI as one stream-json user message: the Bone messages as JSON, each image replaced by an `[image N]` label, followed by the images themselves after their labels.
 - **`/claude-usage`** shows your plan and each usage window (5-hour, weekly) with what is left and when it resets. Every Claude Code request reports these, so the page shows the latest request's figures and costs nothing to open. When a window's limit stops a request, the error says which one and when it resets.
+- **Limits in the status bar.** Turn on **Show limits in the status bar** in `/config` → Plugins → Claude Code to always see what is left of the 5-hour and weekly limits, such as `Claude 5h 92% wk 73%`. It is off by default, updates with every Claude Code request and makes none of its own. A window that has reset since the latest request reads `reset`. In the terminal it is left out when the window is too narrow, and the phone apps never show it.
 
 ## Cache and usage
 

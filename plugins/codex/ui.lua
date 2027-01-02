@@ -52,3 +52,109 @@ local function show_usage()
   end)
 end
 bone.cmd.create("codex-usage", show_usage, { desc = "show Codex plan usage and reset times" })
+
+local host = bone.api_info().os
+local showing = host ~= "android" and host ~= "ios"
+
+local function limits_on()
+  return showing and bone.settings.get("codex.status_limits") == true
+end
+
+local function tone_of(left)
+  return left <= 10 and "ErrorMsg" or (left <= 30 and "WarningMsg" or "StatusLineDim")
+end
+
+local latest
+local failed = false
+local fetched_at = -math.huge
+
+local function limit_spans()
+  local limit = latest and type(latest.rate_limit) == "table" and latest.rate_limit or {}
+  local out = {}
+  for _, key in ipairs({ "primary_window", "secondary_window" }) do
+    local w = limit[key]
+    local seconds = type(w) == "table" and tonumber(w.limit_window_seconds)
+    local used = type(w) == "table" and tonumber(w.used_percent)
+    if seconds and used then
+      local name = seconds == 604800 and "wk"
+        or (seconds >= 86400 and string.format("%gd", seconds / 86400) or string.format("%gh", seconds / 3600))
+      local left = 100 - math.max(0, math.min(100, used))
+      out[#out + 1] = { #out == 0 and "Codex " or " ", "StatusLineDim" }
+      out[#out + 1] = { string.format("%s %.0f%%", name, left), tone_of(left) }
+    end
+  end
+  if #out == 0 then
+    out[1] = { (latest or failed) and "Codex limits unavailable" or "Codex limits…", "StatusLineDim" }
+  end
+  return out
+end
+
+local function refresh_limits()
+  if not limits_on() then return end
+  fetched_at = os.time()
+  bone.rpc.call("codex.usage", {}, function(u, err)
+    if u then latest = u end
+    failed = err ~= nil
+    if failed then latest = nil end
+    if bone.side == "gui" then bone.gui.invalidate() end
+  end)
+end
+
+if bone.side == "gui" then
+  bone.gui.slots.add("statusbar.right", { id = "codex-limits", order = 21, node = function()
+    if not limits_on() then return nil end
+    local row = { direction = "row", align = "center" }
+    for _, span in ipairs(limit_spans()) do
+      row[#row + 1] = { text = span[1], hl = span[2], size = 12, wrap = false }
+    end
+    return row
+  end })
+  bone.plugin.on_shutdown(function()
+    showing = false
+    bone.gui.slots.remove("statusbar.right", "codex-limits")
+  end)
+elseif bone.ui.statusline then
+  local inner = bone.ui.statusline
+  local function statusline(ctx)
+    if not limits_on() then return inner(ctx) end
+    local spans, width = limit_spans(), 2
+    for _, span in ipairs(spans) do width = width + bone.strwidth(span[1]) end
+    local room = (ctx.width or 0) - width
+    if room < 40 then return inner(ctx) end
+    local line = inner(setmetatable({ width = room }, { __index = ctx }))
+    if type(line) ~= "table" then line = { line } end
+    local out, stretches = {}, false
+    for i, item in ipairs(line) do
+      out[i] = item
+      stretches = stretches or item == "%=" or (type(item) == "table" and item.fill ~= nil)
+    end
+    if not stretches then out[#out + 1] = "%=" end
+    out[#out + 1] = { " ", "StatusLineDim" }
+    for _, span in ipairs(spans) do out[#out + 1] = span end
+    out[#out + 1] = { " ", "StatusLineDim" }
+    return out
+  end
+  bone.ui.statusline = statusline
+  bone.plugin.on_shutdown(function()
+    showing = false
+    if bone.ui.statusline == statusline then bone.ui.statusline = inner end
+  end)
+end
+
+for _, event in ipairs({ "ready", "server/reconnected", "core/reloaded" }) do
+  bone.on(event, function() refresh_limits() end)
+end
+bone.on("settings/changed", function(ev)
+  local path = ev and ev.path or ""
+  if path == "" or path == "codex.status_limits" then refresh_limits() end
+end)
+bone.on("turn/finished", function()
+  if os.time() - fetched_at >= 60 then refresh_limits() end
+end)
+
+local function poll()
+  if not showing then return end
+  refresh_limits()
+  bone.defer(300000, poll)
+end
+poll()
